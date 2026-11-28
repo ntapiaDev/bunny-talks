@@ -9,3 +9,10 @@ Object.defineProperty(globalThis.crypto, 'getRandomValues', {
   value: getRandomValues,
   configurable: true,
 });
+
+/** Promise adapter for the same Expo CSPRNG used by the SDK Web Crypto entry point. */
+export const expoCryptographicRandomSource = Object.freeze({
+  async fill(bytes: Uint8Array): Promise<void> {
+    getRandomValues(bytes);
+  },
+});

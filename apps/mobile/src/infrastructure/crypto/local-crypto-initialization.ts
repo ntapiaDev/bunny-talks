@@ -39,6 +39,7 @@ import {
   createBootstrapOperationMetadataStore,
   validBootstrapStoreContext,
 } from './bootstrap-operation-metadata.ts';
+import { LocalStoreCloseError } from './local-store-close-error.ts';
 import {
   createRestrictedSignalStore,
   initialBootstrapOperationMetadataKey,
@@ -127,7 +128,7 @@ async function releaseStore(store: SqliteIdentityStore): Promise<void> {
     await store.close();
   } catch {
     // A failed close leaves custody uncertain for this store object.
-    throw new LocalCryptoInitializationError('UNAVAILABLE');
+    throw new LocalStoreCloseError();
   }
   ownedStores.delete(store);
 }
@@ -153,7 +154,9 @@ async function withExistingBootstrapStore<T>(
     if (attempt.status !== 'ready') throw new LocalCryptoInitializationError('STATE');
     return await work(owned, attempt);
   } catch (error) {
-    if (error instanceof LocalCryptoInitializationError) throw error;
+    if (error instanceof LocalCryptoInitializationError || error instanceof LocalStoreCloseError) {
+      throw error;
+    }
     throw new LocalCryptoInitializationError('UNAVAILABLE');
   } finally {
     if (owned) await releaseStore(owned);
@@ -166,6 +169,33 @@ export async function readExistingBootstrapAttempt(
   dependencies: Pick<Dependencies, 'openExistingStore'>,
 ): Promise<ExistingBootstrapAttempt> {
   return readBootstrapAttempt(snapshotContext(expected), dependencies);
+}
+
+/** Reads durable attempt state for startup routing without opening the SDK client or mutating data. */
+export async function inspectExistingLocalInitialization(
+  expected: LocalInitializationContext,
+  dependencies: Pick<Dependencies, 'openExistingStore'>,
+): Promise<{ readonly status: 'pending' | 'ready'; readonly operationMetadata: string | null }> {
+  const context = snapshotContext(expected);
+  let owned: SqliteIdentityStore | undefined;
+  try {
+    owned = acquireStore(await dependencies.openExistingStore(context));
+    requireProtectedStore(owned);
+    const raw = await owned.getMetadata(initializationMetadataKey);
+    if (raw === null) throw new LocalCryptoInitializationError('STATE');
+    const attempt = readAttempt(raw, context);
+    return {
+      status: attempt.status,
+      operationMetadata: await owned.getMetadata(initialBootstrapOperationMetadataKey),
+    };
+  } catch (error) {
+    if (error instanceof LocalCryptoInitializationError || error instanceof LocalStoreCloseError) {
+      throw error;
+    }
+    throw new LocalCryptoInitializationError('UNAVAILABLE');
+  } finally {
+    if (owned) await releaseStore(owned);
+  }
 }
 
 function readBootstrapAttempt(
@@ -643,7 +673,9 @@ export async function initializeLocalCrypto(
     };
   } catch (error) {
     if (owned) await releaseStore(owned);
-    if (error instanceof LocalCryptoInitializationError) throw error;
+    if (error instanceof LocalCryptoInitializationError || error instanceof LocalStoreCloseError) {
+      throw error;
+    }
     throw new LocalCryptoInitializationError('UNAVAILABLE');
   } finally {
     recoveryKey?.fill(0);

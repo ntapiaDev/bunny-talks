@@ -21,6 +21,14 @@ pnpm --filter @bunny-talks/api prisma:migrate
 
 `pnpm db:up` vérifie d'abord les identités, les mots de passe, les URL et la configuration effectivement résolue par Compose, puis attend le healthcheck et teste les trois authentifications TCP. `docker compose config --quiet` vérifie la syntaxe mais ne détecte ni les valeurs d'exemple ni la cohérence des mots de passe avec les URL. Une commande Compose directe contourne cette prévalidation. Les variables déjà présentes dans le shell ont priorité. Les valeurs validées par Node sont transmises identiquement à la résolution et au démarrage Compose ; la comparaison tient compte du doublement des caractères `$` dans le JSON produit par Compose.
 
+Pour consulter l’état du projet Compose depuis la racine sans modifier les ressources, fournir explicitement le même fichier d’environnement, le même fichier Compose et le même nom de projet :
+
+```sh
+docker compose --env-file apps/api/.env -f compose.yaml -p bunny-talks ps
+```
+
+Sans `--env-file apps/api/.env`, Compose peut échouer à interpoler les variables requises avant même d’interroger les conteneurs. `pnpm db:up` lit ce fichier explicitement dans `apps/api/db-up.mjs`.
+
 Si l'authentification échoue sur un volume existant, son mot de passe administrateur enregistré peut différer de `POSTGRES_PASSWORD` dans le fichier courant : changer ce fichier ne modifie pas le rôle PostgreSQL. Vérifier les identifiants précédemment utilisés et les variables du shell, sans les afficher ni les remplacer automatiquement. Une installation incomplète doit être inspectée selon la procédure ci-dessous ; ne pas supprimer le volume pour corriger les identifiants. La commande ne provisionne pas les rôles et n'applique aucune migration.
 
 Le volume nommé est monté sur `/var/lib/postgresql`, avec PGDATA PostgreSQL 18 sous `/var/lib/postgresql/18/docker`. Son nom physique dépend du projet Compose : conserver le même projet pour retrouver les données. Le healthcheck TCP est borné ; il ne prouve ni les migrations ni la disponibilité fonctionnelle de l'API. Le port hôte reste `127.0.0.1:15432`.

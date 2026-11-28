@@ -35,6 +35,17 @@ describe('native randomness installation', () => {
     expect(bytes).toEqual(new Uint8Array([42, 42, 42, 42]));
   });
 
+  it('fills the requested destination directly without allocating another random buffer', async () => {
+    await import('../src/infrastructure/crypto/random-provider');
+    const bytes = new Uint8Array(32);
+    await (
+      await import('../src/infrastructure/crypto/random-provider')
+    ).expoCryptographicRandomSource.fill(bytes);
+    expect(native.getRandomValues).toHaveBeenCalledOnce();
+    expect(native.getRandomValues).toHaveBeenCalledWith(bytes);
+    expect(bytes).toEqual(new Uint8Array(32).fill(42));
+  });
+
   it('propagates native failures rather than using predictable output', async () => {
     Object.defineProperty(globalThis, 'crypto', { value: {}, configurable: true });
     native.getRandomValues.mockImplementationOnce(() => {

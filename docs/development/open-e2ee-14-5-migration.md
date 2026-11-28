@@ -6,6 +6,8 @@ Jalon du 14 novembre 2026 : migration validée pour poursuivre les expériences 
 
 La dépendance du moteur est épinglée exactement à 14.5.0. L'alias de développement `@bunny-talks/open-e2ee-14-4` désigne le package npm officiel 14.4.0 et conserve la preuve comparative. Aucun autre package résolu n'est actualisé. Les versions partagées restent Noble 2.4.0, post-quantum 0.7.1 et SQLCipher Node via `better-sqlite3-multiple-ciphers` 13.0.3. Environnement : Node 24.22.2, pnpm 10.34.9, Linux dans l'environnement de travail WSL.
 
+Avant toute future mise à jour d’OpenE2EE, réconcilier les conventions Expo actuellement consommées par `apps/mobile/src/infrastructure/crypto/expo-local-store.ts` avec la version candidate : nom de la base, suffixe réservé `.oe2e-convert`, slots SecureStore principal et en attente, création et fermeture de la base de coordination. Inclure dans les scénarios de reprise une base principale absente avec fichiers auxiliaires ou traces de conversion, une clé orpheline et une réservation divergente. Ces noms restent confinés à l’adaptateur mobile et ne forment pas un contrat de composition.
+
 ## Provenance et comparaison
 
 Les deux archives ont été obtenues du registre npm officiel, séparément du code applicatif, avec scripts désactivés. Les SHA-512 calculés correspondent aux valeurs `dist.integrity` du registre et aux résolutions du lockfile :

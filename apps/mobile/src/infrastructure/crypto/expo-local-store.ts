@@ -10,6 +10,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { defaultDatabaseDirectory, openDatabaseAsync } from 'expo-sqlite';
 import type { LocalInitializationContext } from './local-crypto-initialization';
+import { LocalStoreCloseError } from './local-store-close-error';
 
 const coordinationName = 'bunny-local-crypto-reservations.db';
 const secureOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
@@ -51,6 +52,106 @@ export function localExpoStorePaths(context: LocalInitializationContext) {
     pendingSlot: `signal_protocol_sqlite_pending_key.${name}`,
     conversionName: `${name}.oe2e-convert`,
   };
+}
+
+export type LocalStoreReservation =
+  | { readonly status: 'none' }
+  | { readonly status: 'reserved'; readonly context: LocalInitializationContext }
+  | { readonly status: 'partial' }
+  | { readonly status: 'unavailable' };
+
+/** Reads the existing account/device reservation without creating or changing local state. */
+export async function discoverLocalStoreReservation(
+  account: string,
+  device: string,
+): Promise<LocalStoreReservation> {
+  let paths: ReturnType<typeof localExpoStorePaths>;
+  try {
+    paths = localExpoStorePaths({ account, device, vaultId: `${'A'.repeat(21)}A` });
+  } catch {
+    return { status: 'unavailable' };
+  }
+  let db: SQLiteDatabase | undefined;
+  try {
+    const root = directory();
+    const entries = root.list();
+    const localArtifacts = [
+      paths.name,
+      `${paths.name}-wal`,
+      `${paths.name}-shm`,
+      `${paths.name}-journal`,
+      paths.conversionName,
+      `${paths.conversionName}-pending`,
+    ];
+    const coordinationArtifacts = [
+      `${coordinationName}-wal`,
+      `${coordinationName}-shm`,
+      `${coordinationName}-journal`,
+    ];
+    const hasCoordinationSidecar = entries.some((entry) =>
+      coordinationArtifacts.includes(entry.name),
+    );
+    const hasLocalArtifact = entries.some((entry) =>
+      localArtifacts.some(
+        (name) =>
+          entry.name === name ||
+          (name === paths.conversionName && entry.name.startsWith(`${name}-`)),
+      ),
+    );
+    const coordinationInfo = new File(root, coordinationName).info();
+    const coordinationFile = coordinationInfo.exists;
+    const localFile = new File(root, paths.name).info().exists;
+    const hasSecureKey = async () => {
+      const [key, pendingKey] = await Promise.all([
+        SecureStore.getItemAsync(paths.slot, secureOptions),
+        SecureStore.getItemAsync(paths.pendingSlot, secureOptions),
+      ]);
+      return key !== null || pendingKey !== null;
+    };
+    if (hasLocalArtifact && !localFile) return { status: 'partial' };
+    if (hasCoordinationSidecar && !coordinationFile) return { status: 'partial' };
+    if (coordinationFile && (coordinationInfo.size ?? 0) === 0) {
+      return { status: 'partial' };
+    }
+    if (!coordinationFile) {
+      const hasKey = await hasSecureKey();
+      return localFile || hasKey ? { status: 'partial' } : { status: 'none' };
+    }
+    db = await openDatabaseAsync(coordinationName, { useNewConnection: true });
+    await db.execAsync('PRAGMA query_only = ON; PRAGMA busy_timeout = 0;');
+    const table = await db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reservation'",
+    );
+    if (!table) {
+      const hasKey = await hasSecureKey();
+      return localFile || hasKey ? { status: 'partial' } : { status: 'none' };
+    }
+    const row = await db.getFirstAsync<{ name: string; vaultId: string }>(
+      'SELECT name, vault_id AS vaultId FROM reservation WHERE scope = ?',
+      paths.scope,
+    );
+    if (!row) {
+      const hasKey = await hasSecureKey();
+      return localFile || hasKey ? { status: 'partial' } : { status: 'none' };
+    }
+    if (
+      row.name !== paths.name ||
+      typeof row.vaultId !== 'string' ||
+      !/^[A-Za-z0-9_-]{21}[AQgw]$/u.test(row.vaultId)
+    ) {
+      return { status: 'partial' };
+    }
+    return {
+      status: 'reserved',
+      context: Object.freeze({ account, device, vaultId: row.vaultId }),
+    };
+  } catch {
+    return { status: 'unavailable' };
+  } finally {
+    await db?.closeAsync().catch(() => {
+      throw new LocalStoreCloseError();
+    });
+  }
 }
 
 type StorePaths = ReturnType<typeof localExpoStorePaths>;
@@ -116,6 +217,7 @@ async function openGuardedStore(
   let key: Uint8Array | undefined;
   let transaction = false;
   let vaultFailure = false;
+  let coordinationCloseStarted = false;
   try {
     const root = directory();
     if (!fresh) {
@@ -215,12 +317,21 @@ async function openGuardedStore(
     if (fresh && mayProvision) throw new ExpoLocalStoreError('KEY');
     await db.execAsync('COMMIT');
     transaction = false;
+    coordinationCloseStarted = true;
     await db.closeAsync();
     return store;
   } catch (error) {
-    await store?.close().catch(() => undefined);
+    let closeFailed = coordinationCloseStarted;
+    await store?.close().catch(() => {
+      closeFailed = true;
+    });
     if (transaction) await db?.execAsync('ROLLBACK').catch(() => undefined);
-    await db?.closeAsync().catch(() => undefined);
+    if (!coordinationCloseStarted) {
+      await db?.closeAsync().catch(() => {
+        closeFailed = true;
+      });
+    }
+    if (closeFailed) throw new LocalStoreCloseError();
     if (error instanceof ExpoLocalStoreError) throw error;
     throw new ExpoLocalStoreError('UNAVAILABLE');
   } finally {

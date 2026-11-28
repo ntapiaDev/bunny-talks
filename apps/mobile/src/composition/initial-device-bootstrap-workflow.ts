@@ -6,6 +6,7 @@ import type {
 } from '../infrastructure/crypto/bootstrap-operation-metadata';
 import type { LocalBootstrapAttempt } from '../infrastructure/crypto/local-crypto-initialization';
 import { isOwnedBootstrapCapability } from '../infrastructure/crypto/local-crypto-initialization';
+import { LocalStoreCloseError } from '../infrastructure/crypto/local-store-close-error';
 import type { ApplicationHttpResponse } from '../infrastructure/http/application-http';
 import { createBootstrapOperationPersistence } from './bootstrap-operation-persistence';
 import type { BootstrapRejectionCode, InitialBootstrapContext } from './bootstrap-operation-record';
@@ -199,6 +200,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
         expectedStatuses: receipt ? [200, 202] : [200],
       });
     } catch (error) {
+      if (error instanceof LocalStoreCloseError) throw error;
       if (isHttpStatus(error, 401)) {
         operation.requireRevalidation();
         return { status: receipt ? 'receipt-unavailable' : 'activation-auth-refused' };
@@ -228,7 +230,8 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
       );
       operation.metadata.assertAvailable();
       if (saved.status === 'not-written') return { status: 'emission-uncertain' };
-    } catch {
+    } catch (error) {
+      if (error instanceof LocalStoreCloseError) throw error;
       return { status: 'emission-uncertain' };
     }
     switch (status) {
@@ -313,7 +316,8 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
               });
               if (emitting.status !== 'saved') return { status: 'not-sent' };
               raw = emitting.raw;
-            } catch {
+            } catch (error) {
+              if (error instanceof LocalStoreCloseError) throw error;
               return { status: 'not-sent' };
             }
             return emit(operation, prepared, raw, { password });
@@ -386,7 +390,8 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
             )
               return { status: 'not-sent' };
             raw = emitting.raw;
-          } catch {
+          } catch (error) {
+            if (error instanceof LocalStoreCloseError) throw error;
             return { status: 'not-sent' };
           }
           return emit(operation, saved.prepared, raw, { password });
