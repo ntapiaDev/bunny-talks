@@ -1,6 +1,34 @@
-# Amorçage applicatif du premier appareil — étape 3A
+# Clôture de la préparation de l'hôte Android de qualification — étape 3C1
 
-**Étape 3A acceptée par revue indépendante dans son périmètre expérimental Node.** Les corrections D1 à D3 ont été relues sur GitHub et jugées satisfaisantes. Cette acceptation couvre les workflows applicatifs réels exercés sur le banc Node et les frontières simulées des adaptateurs Expo ; elle ne constitue pas une qualification native ni une aptitude à la production. Aucun travail du jalon suivant n’est commencé.
+**État du pilotage : 3C1 accepté après revue indépendante finale. Prochain jalon : préparation de l'environnement de qualification (3C2), non commencé.** 3C1 se limite à la préparation expérimentale de l'hôte Android dans le profil `initialization`. Cette acceptation n'étend pas les preuves au processus natif, à un APK, à HTTPS métier ou à un appareil. L'étape 3A demeure acceptée dans son périmètre expérimental Node. L'identifiant 3B reste réservé à l'étape historique d'initialisation cryptographique Android. La préparation de 3C2 attend la clôture présente et commencera comme jalon distinct.
+
+## Étape 3A — acceptée avant ce jalon
+
+Les corrections D1 à D3 ont été relues sur GitHub et jugées satisfaisantes. Cette acceptation couvre les workflows applicatifs réels exercés sur le banc Node et les frontières simulées des adaptateurs Expo ; elle ne constitue pas une qualification native ni une aptitude à la production.
+
+## Périmètre accepté de 3C1
+
+Le profil Android `initialization` conserve le banc crypto existant et propose aussi le parcours d'amorçage à l'écran. Le module `initial-device-qualification-host.ts` possède au plus une façade pour le runtime JavaScript ; un rendu, Strict Mode, un basculement d'écran ou un remontage ne la reconstruit ni ne la ferme. L'arrêt est une action explicite et tous ses appels partagent le même résultat de fermeture, y compris en cas d'échec. React Native ne fournit pas ici de crochet fiable d'arrêt avant la mort forcée du processus : aucun cleanup React n'est présenté comme fermeture native. En arrière-plan, l'écran efface les valeurs transitoires du mot de passe, du jeton et de la clé dans son état React; cela ne garantit pas l'effacement des copies de chaînes ou de la mémoire native et ne ferme, ne reprend ni ne relance aucune opération.
+
+Le parcours permet les demandes/finalisations d'inscription, connexion, validation explicite de session, découverte, initialisation et reprises locales, activation, abandon, reçu chaud/froid et rejeu. Après remontage, la validation explicite demeure accessible sans login et alimente account/device depuis la session persistée; la découverte alimente le contexte depuis son résultat réel. Les résultats absents, invalides, partiels, indisponibles et divergents retirent les identifiants ou coffres périmés selon leur portée. Aucune validation réseau, création de session ou création de coffre n'est automatique. La création locale nécessite un identifiant au format existant de 16 octets aléatoires encodés en base64url sans padding; l'écran permet de le générer avec le CSPRNG Expo ou de le saisir.
+
+Le bouton de reçu appelle directement `recoverReceipt()`. Après redémarrage, la façade valide elle-même la session persistée et retrouve la réservation. Activation et rejeu s'appuient sur la tentative détenue par la façade. Le contexte du formulaire sert uniquement à la création et aux reprises locales.
+
+Les opérations métier sont gardées au propriétaire de l'hôte. Les commandes d'abandon et d'arrêt ont des états et résultats séparés et restent utilisables pendant une action; abandon réutilise `abandonLocalAttempt()` et arrêt réutilise `close()`, qui attend les opérations engagées. Cela ne revendique pas l'annulation d'un KDF natif ou d'une requête déjà engagée. Le changement de panneau est interdit pendant une action, un contrôle ou un arrêt. Le présentateur de confirmation est enregistré par bail et libéré au démontage; ce démontage annule une confirmation en attente mais ne ferme pas la façade. L'hôte n'emploie aucune fixture des diagnostics : le contexte local est issu des résultats de session/découverte et le store existant reste cloisonné par compte/appareil.
+
+La clé générée est affichée seulement pour sa conservation explicite; une clé saisie pour une reprise ou une activation reste masquée. La clé générée est conservée à travers la création pour permettre sa sauvegarde et l'activation séparée. Les actions transmettant un buffer cèdent un `Uint8Array` neuf à la façade et cessent de le réutiliser. Les secrets de formulaire sont effacés après abandon, arrêt et passage en arrière-plan; l'effacement UI ou du buffer mutable ne prouve pas l'effacement des chaînes JavaScript, des copies du moteur ou des buffers natifs.
+
+La façade est créée seulement en développement Android si `EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN` contient une origine HTTPS valide. Aucun endpoint n'est configuré dans ce jalon; les actions qui exigent la façade restent indisponibles tant que cette configuration expérimentale n'existe pas. La génération locale du vaultId reste disponible sans cette configuration. Les champs secrets et la génération de clé de récupération sont désactivés si le parcours est indisponible, notamment après une fermeture incertaine ou un arrêt. L'implémentation réutilise le transport HTTPS natif métier et ses refus de redirection, limites et TLS; aucun fallback `fetch`, HTTP clair ou accès à une API de production n'est introduit. Aucun secret n'est inclus dans les résultats de l'écran ou les logs.
+
+Metro exige une résolution additionnelle confinée au profil Android `initialization` : si un import relatif `.js` échoue dans ce graphe, le résolveur réessaie le chemin sans suffixe pour ses sources TypeScript NodeNext. Le défaut a été reproduit par l'export du nouveau graphe sans modifier la façade 3A, qui reste inchangée. Les exports antérieurs vers `/tmp` comptaient 714 modules produit, 1 155 synthétique et 1 295 `initialization`; après les corrections hôte, le seul graphe `initialization` a été réexporté et compte 1 297 modules. Les tests statiques conservent les contrôles de séparation des entrées. C'est une preuve de graphe JavaScript Metro, pas d'APK ni d'exécution native.
+
+La consolidation acceptée couvre six suites et 156 tests, le typecheck mobile, ESLint et Prettier ciblés. Le test Node de redémarrage instancie une nouvelle façade avec la session conservée. Le reçu est appelé directement et confirme le résultat avec une validation réseau simulée, deux ouvertures et fermetures du store et zéro KDF supplémentaire. Les tests du reducer et du runtime ainsi que les assertions de câblage JSX ne simulent pas les interactions React Native. Une commande large antérieure a lancé la suite mobile : 383 tests ont réussi, 16 ont été ignorés et deux suites HTTPS historiques ont échoué au lancement de `bash` avec `spawnSync EPERM`. Ce résultat hors périmètre n'est pas une régression de l'hôte et ces suites n'ont pas été modifiées. Les exports Metro Android des trois graphes réussissaient avant les corrections; seul `initialization` a été réexporté après, car lui seul était affecté.
+
+La revue indépendante finale accepte F1 à F3, les simplifications et les tests associés. Les cinq fichiers de composition sont passés de 1 015 à 858 lignes. Le reçu froid est directement accessible avec une session persistée, sans validation manuelle ni découverte préalable. Dans le scénario de redémarrage simulé, la nouvelle façade a retrouvé l'opération, effectué deux ouvertures et fermetures SQLCipher, zéro KDF supplémentaire et aucun client OpenE2EE. Cela démontre une reconstruction contrôlée de façade dans le test Node. Cela ne simule pas une interruption native réelle du processus.
+
+La propriété de la façade reste au niveau du runtime JavaScript. Les gardes empêchent les opérations concurrentes, l'arrêt partagé réutilise le résultat de fermeture, l'abandon attend les opérations engagées et aucune recréation n'a lieu après fermeture incertaine. Les secrets de formulaire sont effacés aux frontières documentées et le buffer mutable cédé est distinct de toute garantie sur les chaînes ou la mémoire native. Le profil `initialization` garde son graphe de qualification isolé des graphes produit et synthétique.
+
+Restent `NOT_RUN` : lancement ou modification d'émulateur, Android natif/Hermes, APK, persistance SecureStore/SQLCipher, Argon2id natif, HTTPS métier, API/DB, interruption réelle du processus, reprise après arrêt forcé, mesure énergie/mémoire et toute qualification iOS/release/production. Pixel_8 et les preuves B1/3B sont préservés et ne sont pas requalifiés par 3C1. Aucune dépendance n'a été ajoutée. Nettoyage obligatoire identifié : aucun; recommandé pour 3C3/3C4 : vérifier l'interruption d'opération native et l'arrêt forcé sur AVD dédié. Aucun nettoyage global n'a été engagé.
 
 ## PostgreSQL — preuve manuelle et portée
 
@@ -16,7 +44,7 @@ La revue indépendante de `a023f3df5349da80a25860bf0cdeb6b66eea516d` accepte l�
 
 Cette acceptation ne constitue pas une qualification native du parcours complet ni une aptitude à la production. OpenE2EE 14.5.0 et le coffre V1 restent expérimentaux ; SEC-CRYPTO-002 et SEC-CRYPTO-003 restent bloquants avant production.
 
-## Étape 3A — composition mobile réelle
+## Étape 3A — composition mobile réelle acceptée
 
 La façade `createInitialDeviceApplication` dans `apps/mobile/src/composition/initial-device-application.ts` assemble `createMobileApplicationHttpClient`, `createExpoSessionPersistence`, `createSessionService` / `createSessionWorkflow`, `initializeLocalCrypto`, `openFreshStore` / `openExistingStore`, le fournisseur aléatoire Expo, le fournisseur Argon2id natif avec coordinateur partagé et `createInitialDeviceBootstrapWorkflow`.
 
@@ -36,11 +64,11 @@ Deux scénarios sur le banc Node existant traversent la façade, les véritables
 
 La consolidation a passé 212 tests dans neuf suites mobiles ciblées. La correction finale D1/D3 a passé 166 tests dans cinq suites directement affectées (`local-crypto-initialization`, `initial-device-bootstrap-workflow`, `bootstrap-operation-persistence`, `initial-device-application` et `expo-local-store`), ainsi que le typecheck mobile, ESLint ciblé et Prettier sur les fichiers concernés. Ces résultats sont deux campagnes distinctes et ne sont pas additionnés. La qualification Expo sur appareil, le transport HTTPS de la façade, l’API et PostgreSQL pendant cette passe, Android et iOS restent `NOT_RUN`.
 
-## Clôture et jalon suivant
+## Clôture de l'étape 3A et préparation du jalon suivant
 
-La revue indépendante accepte l’étape 3A dans le seul périmètre expérimental Node décrit ci-dessus. Les compteurs, le scénario de reçu froid, les limites des adaptateurs simulés et les preuves antérieures restent consignés sans modification dans leurs sections et rapports de référence. L’hôte applicatif futur devra posséder une façade unique au niveau applicatif, la construire une fois et en piloter l’arrêt ; un remontage d’écran ne doit ni créer ni fermer une seconde façade. Toute fermeture incertaine reste bloquante pour les accès locaux et de session de cette instance. La reprise après interruption du processus devra repartir du journal durable et être qualifiée dans un runtime natif.
+La revue indépendante accepte l’étape 3A dans le seul périmètre expérimental Node décrit ci-dessus. Les compteurs, le scénario de reçu froid, les limites des adaptateurs simulés et les preuves antérieures restent consignés sans modification dans leurs sections et rapports de référence. Le jalon 3C1 concrétise le propriétaire unique, son arrêt explicite et le parcours hôte décrits ci-dessous. Toute fermeture incertaine reste bloquante pour les accès locaux et de session de cette instance. La reprise après interruption du processus devra repartir du journal durable et être qualifiée dans un runtime natif.
 
-Le prochain jalon à préparer est la **préparation de l’hôte Android** : définir le propriétaire applicatif de la façade, son intégration au cycle de vie et le protocole de qualification/reprise, en respectant les préconditions et la préservation de Pixel_8 déjà documentées. Son implémentation n’est pas commencée. Le verrou iOS demeure en vigueur. OpenE2EE 14.5.0 et le coffre V1 restent expérimentaux ; SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production.
+Le jalon courant est la **préparation de l’hôte Android (3C1)**. L’étape 3C2 préparera ensuite l’environnement HTTPS, API, PostgreSQL et Android. Les étapes 3C3 et 3C4 resteront séparées pour la qualification nominale puis la résilience. Le verrou iOS demeure en vigueur. OpenE2EE 14.5.0 et le coffre V1 restent expérimentaux ; SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production.
 
 ## Conditions de la campagne Android suivante
 
@@ -48,8 +76,9 @@ Avant l’exécution, il faudra fournir un endpoint HTTPS expérimental contrôl
 
 ## Limites et hygiène
 
-- **Obligatoire avant revue d’intégration UI :** fournir une vraie capacité hôte de confirmation/affichage de sauvegarde et un endpoint expérimental contrôlé. Aucun faux chemin de confirmation n’est utilisable par cette façade.
-- **Recommandé :** confronter le contrat de fermeture au cycle de vie de l’hôte Android pendant la campagne, y compris l’interruption du processus et la reprise du journal.
+- **Réalisé en 3C1 :** capacité hôte de présentation et de confirmation explicite de sauvegarde indépendante; elle ne met pas en place une sauvegarde/export produit.
+- **Obligatoire avant 3C3 :** endpoint HTTPS expérimental contrôlé et environnement serveur/Android dédié préparés en 3C2.
+- **Recommandé :** confronter le contrat de fermeture au cycle de vie Android pendant 3C3/3C4, y compris l’interruption du processus et la reprise du journal.
 - **Hygiène :** le double suivi de la session et les suivis imbriqués de découverte sont retirés. Les tests remplacent les attentes non bornées par des barrières. Aucun nettoyage supplémentaire de dépendance, preuve ou prototype n’a été identifié.
 
 Références : [sessions HTTP](http-sessions.md), [inscription HTTP](http-email-registration.md), [contrat d’amorçage HTTP](http-initial-device-bootstrap.md), [rapport Android 3B](android-crypto-initialization-3b.md), [historique des jalons](milestone-history.md).

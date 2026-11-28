@@ -321,6 +321,12 @@ Les fonctionnalités cryptographiques et de stockage sécurisé sont accessibles
 
 Cette séparation doit permettre de tester les comportements sans dépendre systématiquement de l'interface graphique.
 
+#### Principes durables de l'interface produit
+
+L'interface produit privilégie des composants de taille raisonnable, modulaires et à responsabilités claires, ainsi qu'une réutilisation maximale lorsqu'elle reste pertinente. Les fonctionnalités métier organisent leurs propres composants; présentation, logique applicative et infrastructure gardent des frontières explicites. La composition est préférée aux abstractions génériques excessives. Aucune classification Atomic Design en atomes, molécules, organismes ou templates, limite arbitraire de lignes ni multiplication artificielle de composants n'est imposée.
+
+Bunny Talks se dotera de son propre design system cohérent, centralisant les design tokens, thèmes, couleurs, typographies, espacements et règles visuelles. Sa conception et son implémentation feront l'objet d'un périmètre ultérieur; aucun dossier, composant produit ni dépendance n'est créé par anticipation. Les choix UI doivent aussi favoriser la simplicité de maintenance, la mutualisation Android/iOS, l'accessibilité, la fluidité et la maîtrise de la consommation énergétique. `InitialDeviceQualificationApp` et les autres écrans de qualification restent expérimentaux et ne constituent pas des modèles d'organisation de l'interface produit.
+
 ### 7.1. Stockage local
 
 Le stockage local doit prendre en charge :

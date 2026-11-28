@@ -130,6 +130,52 @@ describe('mobile architecture boundaries', () => {
       '../diagnostics/diagnostics',
     );
   });
+  it('keeps the initial-device façade owned by the initialization runtime, outside React renders', () => {
+    const host = path.join(
+      qualification,
+      'crypto/composition/initial-device-qualification-host.ts',
+    );
+    const screen = path.join(qualification, 'crypto/composition/InitialDeviceQualificationApp.tsx');
+    const hostSource = readFileSync(host, 'utf8');
+    const screenSource = readFileSync(screen, 'utf8');
+    const runtimeSource = readFileSync(
+      path.join(qualification, 'crypto/composition/initial-device-qualification-runtime.ts'),
+      'utf8',
+    );
+    expect(hostSource.match(/createInitialDeviceApplication\(/g)).toHaveLength(1);
+    expect(hostSource).toContain("if (!__DEV__ || Platform.OS !== 'android')");
+    expect(hostSource).toContain('!origin ||');
+    expect(hostSource).toContain('createInitialDeviceQualificationRuntime');
+    expect(screenSource).not.toContain('createInitialDeviceApplication(');
+    expect(screenSource).toContain('registerConfirmationPresenter');
+    expect(screenSource).toContain('validateOriginalSession()');
+    expect(screenSource).toContain("type: 'session-validation-result'");
+    expect(screenSource).toContain("type: 'discovery-result'");
+    expect(screenSource).toContain('Oui, j’ai sauvegardé la clé indépendamment');
+    expect(screenSource).toContain('Annuler l’activation');
+    expect(screenSource).toContain("state !== 'active'");
+    expect(screenSource).toContain('operationInProgress');
+    expect(runtimeSource).toContain('stopPromise');
+    expect(runtimeSource).toContain('activePresenterLease');
+    expect(screenSource).not.toContain('fetch(');
+    expect(screenSource).not.toContain('application.close()');
+    expect(screenSource).not.toContain('application?.close()');
+  });
+  it('wires receipt and owned operations without form context prerequisites', () => {
+    const screen = readFileSync(
+      path.join(qualification, 'crypto/composition/InitialDeviceQualificationApp.tsx'),
+      'utf8',
+    );
+    expect(screen).toMatch(
+      /disabled=\{disableActions\}\s+title="Récupérer le reçu à chaud ou à froid"\s+onPress=\{\(\) => void act\('Reçu', \(\) => application!\.recoverReceipt\(\)\)\}/u,
+    );
+    for (const title of ['Activer le premier appareil', 'Rejouer explicitement l’activation']) {
+      expect(screen).toMatch(new RegExp(`disabled=\\{disableActions\\}\\s+title="${title}"`, 'u'));
+    }
+    expect(screen.match(/editable=\{!disableActions\}\s+secureTextEntry/gu)).toHaveLength(
+      screen.match(/secureTextEntry/gu).length,
+    );
+  });
   it('has no cycles among mobile source imports', () => {
     const sourceFiles = files(path.join(mobile, 'src'));
     const byStem = new Map(sourceFiles.map((file) => [file.replace(/\.[^.]+$/, ''), file]));

@@ -240,7 +240,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       dependencies,
     );
 
-  it.each(['commit', 'lost response'] as const)(
+  it.each(['commit', 'lost response', 'restart after lost response'] as const)(
     'exercises the real session, initializer and bootstrap through the façade after %s',
     async (outcome) => {
       const { createInitialDeviceApplication } =
@@ -257,27 +257,30 @@ describe('local cryptographic initialization with SQLCipher', () => {
         sessionId: bootstrapContext.sessionId,
         expiresAt: '2099-12-16T12:00:00.000Z',
       };
+      const restarted = outcome === 'restart after lost response';
       let deviceState: SessionDto['deviceState'] = 'pending';
       let bearer: string | null = null;
       let metadata: string | null = null;
-      const persistence = createSessionPersistence({
-        secret: {
-          async read() {
-            return bearer;
+      const createPersistence = () =>
+        createSessionPersistence({
+          secret: {
+            async read() {
+              return bearer;
+            },
+            async write(value) {
+              bearer = value;
+            },
           },
-          async write(value) {
-            bearer = value;
+          metadata: {
+            async read() {
+              return metadata;
+            },
+            async write(value) {
+              metadata = value;
+            },
           },
-        },
-        metadata: {
-          async read() {
-            return metadata;
-          },
-          async write(value) {
-            metadata = value;
-          },
-        },
-      });
+        });
+      const persistence = createPersistence();
       await persistence.saveLogin({ sessionToken, session: { ...identity, deviceState } });
       appAdapters.createExpoSessionPersistence.mockReturnValue(persistence);
       const derive = vi.fn(fixture.argon2.derive);
@@ -307,7 +310,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       });
       appAdapters.requestWithStatus.mockReset().mockImplementation(async (request) => {
         expect(request.bearerToken).toBe(sessionToken);
-        if (outcome === 'lost response' && !request.path.endsWith('/receipt')) {
+        if (outcome !== 'commit' && !request.path.endsWith('/receipt')) {
           throw new ApplicationHttpError('timeout');
         }
         return committedReceipt(request.body);
@@ -323,12 +326,14 @@ describe('local cryptographic initialization with SQLCipher', () => {
           };
         },
       );
-      const app = createInitialDeviceApplication({
-        origin: 'https://api.fixture.invalid',
-        timeoutMs: 1_000,
-        maxResponseBytes: 131_072,
-        recoveryBackupConfirmation: { confirmRecoveryBackup: confirmation },
-      });
+      const createApp = () =>
+        createInitialDeviceApplication({
+          origin: 'https://api.fixture.invalid',
+          timeoutMs: 1_000,
+          maxResponseBytes: 131_072,
+          recoveryBackupConfirmation: { confirmRecoveryBackup: confirmation },
+        });
+      const app = createApp();
       close.push(app.close);
 
       // Each buffer is transferred separately. Success after immediate wiping requires both real copies.
@@ -364,21 +369,31 @@ describe('local cryptographic initialization with SQLCipher', () => {
       expect(appAdapters.request).toHaveBeenCalledOnce();
       expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
 
-      if (outcome === 'lost response') {
+      if (outcome !== 'commit') {
         await app.abandonLocalAttempt();
         expect(closes).toHaveBeenCalledOnce();
         deviceState = 'authorized';
-        await expect(app.discoverLocalContext()).resolves.toMatchObject({
-          status: 'operation-prepared-or-uncertain',
-        });
-        expect(closes).toHaveBeenCalledTimes(2);
+        let receiptApp = app;
+        if (restarted) {
+          await app.close();
+          appAdapters.createExpoSessionPersistence.mockReturnValue(createPersistence());
+          receiptApp = createApp();
+          close.push(receiptApp.close);
+        } else {
+          await expect(app.discoverLocalContext()).resolves.toMatchObject({
+            status: 'operation-prepared-or-uncertain',
+          });
+        }
+        expect(closes).toHaveBeenCalledTimes(restarted ? 1 : 2);
         expect(derive).toHaveBeenCalledTimes(3);
-        await expect(app.recoverReceipt()).resolves.toEqual({
+        const providerCalls = appAdapters.createVaultNativeProvider.mock.calls.length;
+        await expect(receiptApp.recoverReceipt()).resolves.toEqual({
           status: 'committed',
           source: 'server',
         });
-        expect(appAdapters.openExistingStore).toHaveBeenCalledTimes(3);
-        expect(closes).toHaveBeenCalledTimes(4);
+        expect(appAdapters.openExistingStore).toHaveBeenCalledTimes(restarted ? 2 : 3);
+        expect(closes).toHaveBeenCalledTimes(restarted ? 3 : 4);
+        expect(appAdapters.createVaultNativeProvider).toHaveBeenCalledTimes(providerCalls);
         expect(derive).toHaveBeenCalledTimes(3);
         const [activation, receipt] = appAdapters.requestWithStatus.mock.calls;
         expect(receipt?.[0].path).toMatch(/\/receipt$/u);
@@ -391,7 +406,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       }
 
       await app.close();
-      expect(closes).toHaveBeenCalledTimes(outcome === 'commit' ? 1 : 4);
+      expect(closes).toHaveBeenCalledTimes(outcome === 'commit' ? 1 : restarted ? 3 : 4);
       expect(derive).toHaveBeenCalledTimes(3);
     },
     15_000,

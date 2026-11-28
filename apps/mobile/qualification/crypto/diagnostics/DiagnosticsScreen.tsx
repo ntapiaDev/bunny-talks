@@ -4,6 +4,7 @@ import type { DiagnosticEntry } from './diagnostic-entry';
 
 type Report = (entry: DiagnosticEntry) => void;
 type DiagnosticsScreenProps = {
+  onActivityChange?: (active: boolean) => void;
   createNativeVaultDiagnostics: () => {
     label: () => string;
     next: (report: Report) => Promise<void>;
@@ -19,6 +20,7 @@ export function DiagnosticsScreen(
     | DiagnosticsScreenProps
     | {
         initializationActions: readonly { label: string; run: (report: Report) => Promise<void> }[];
+        onActivityChange?: (active: boolean) => void;
       },
 ) {
   const [vaultDiagnostic] = useState(() =>
@@ -32,12 +34,14 @@ export function DiagnosticsScreen(
     if (runningRef.current) return;
     runningRef.current = true;
     setRunning(true);
+    props.onActivityChange?.(true);
     setEntries([]);
     try {
       await action((entry) => setEntries((current) => [...current, entry]));
     } finally {
       runningRef.current = false;
       setRunning(false);
+      props.onActivityChange?.(false);
     }
   };
   const feedback = (
