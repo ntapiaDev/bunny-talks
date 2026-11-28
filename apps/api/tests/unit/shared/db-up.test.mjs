@@ -30,6 +30,12 @@ const resolved = (env) => ({
     },
   },
 });
+const qualificationFixture = () => {
+  const env = fixture();
+  env.DATABASE_URL = `postgresql://bunny_dev:${dev}@127.0.0.1:15433/bunny_talks`;
+  env.TEST_DATABASE_URL = `postgresql://bunny_test:${test}@127.0.0.1:15433/bunny_talks_test`;
+  return env;
+};
 const doubles = (env = fixture()) => ({
   compose: vi.fn((args) => (args[0] === 'config' ? JSON.stringify(resolved(env)) : '')),
   authenticate: vi.fn(async () => {}),
@@ -103,6 +109,63 @@ describe('local database startup', () => {
     });
     expect(env.POSTGRES_USER).toBe('bunny_admin');
     expect(env.POSTGRES_DB).toBe('postgres');
+  });
+  it('keeps the permanent profile as the default and rejects qualification shell overrides', () => {
+    expect(validateConfiguration(fixture()).dev.port).toBe('15432');
+    expect(() =>
+      effectiveEnvironment(
+        'DATABASE_URL=dedicated\n',
+        {
+          DATABASE_URL: 'permanent',
+        },
+        'qualification',
+      ),
+    ).toThrow('Conflicting inherited qualification environment value');
+  });
+  it('accepts only the dedicated persistent qualification project, volume and replaced port', async () => {
+    const env = qualificationFixture();
+    const config = resolved(env);
+    config.name = 'bunny-talks-3c2-qualification';
+    config.volumes.bunny_postgres_data.name = 'bunny-talks-3c2-qualification-data';
+    config.services.postgres.labels = { 'bunny-talks.profile': 'qualification' };
+    config.services.postgres.ports = [
+      { host_ip: '127.0.0.1', published: '15433', target: 5432, protocol: 'tcp' },
+    ];
+    const tools = doubles(env);
+    const events = [];
+    tools.postflight = vi.fn(async () => events.push('postflight'));
+    tools.authenticate.mockImplementation(async () => events.push('authenticate'));
+    tools.compose.mockImplementation((args) =>
+      args[0] === 'config' ? JSON.stringify(config) : '',
+    );
+    await startLocalDatabase(env, tools, 'qualification');
+    expect(tools.compose.mock.calls[1][0]).toContain('up');
+    expect(tools.postflight).toHaveBeenCalledOnce();
+    expect(events[0]).toBe('postflight');
+    expect(events.slice(1)).toEqual(['authenticate', 'authenticate', 'authenticate']);
+    expect(tools.authenticate.mock.calls.map(([value]) => value.port)).toEqual([
+      15433, 15433, 15433,
+    ]);
+    for (const mutate of [
+      (bad) => {
+        bad.name = 'bunny-talks';
+      },
+      (bad) => {
+        bad.volumes.bunny_postgres_data.name = 'bunny-talks_bunny_postgres_data';
+      },
+      (bad) => {
+        bad.services.postgres.ports[0].published = '15432';
+      },
+    ]) {
+      const bad = JSON.parse(JSON.stringify(config));
+      mutate(bad);
+      const rejected = doubles(env);
+      rejected.compose.mockReturnValue(JSON.stringify(bad));
+      await expect(startLocalDatabase(env, rejected, 'qualification')).rejects.toThrow(
+        'Configuration Docker Compose incohérente',
+      );
+      expect(rejected.compose).toHaveBeenCalledTimes(1);
+    }
   });
   it('rejects Compose interpolation differences before starting', async () => {
     const env = fixture();

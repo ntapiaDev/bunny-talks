@@ -11,6 +11,7 @@ export interface HttpConfig {
   readonly host: string;
   readonly port: number;
   readonly mode: 'development' | 'test' | 'production';
+  readonly tls?: { readonly certFile: string; readonly keyFile: string };
   readonly registration?: RegistrationConfig;
   readonly login?: LoginConfig;
   readonly bootstrap?: BootstrapConfig;
@@ -30,6 +31,64 @@ export function readHttpConfig(env: Readonly<Record<string, string | undefined>>
   const port = Number(portText);
   if (port > 65535 || (port === 0 && mode !== 'test')) fail();
   const databaseUrl = env.DATABASE_URL;
+  const qualificationTestRun = (() => {
+    if (
+      env.BUNNY_API_PROFILE !== 'qualification' ||
+      mode !== 'test' ||
+      !/^\d+$/.test(env.VITEST_POOL_ID ?? '') ||
+      !/^\d+$/.test(env.VITEST_WORKER_ID ?? '') ||
+      host !== '127.0.0.1' ||
+      env.API_PORT === undefined ||
+      (port !== 0 && port < 1024) ||
+      port === 30443 ||
+      !databaseUrl
+    )
+      return false;
+    try {
+      const url = new URL(databaseUrl);
+      return (
+        ['postgres:', 'postgresql:'].includes(url.protocol) &&
+        url.hostname === '127.0.0.1' &&
+        url.port === '15433' &&
+        url.username === 'bunny_test' &&
+        url.pathname === '/bunny_talks_test' &&
+        /^test_[a-f0-9]{32}$/.test(url.searchParams.get('schema') ?? '') &&
+        url.searchParams.size === 1 &&
+        !url.hash
+      );
+    } catch {
+      return false;
+    }
+  })();
+  const tlsCertFile = env.API_TLS_CERT_FILE;
+  const tlsKeyFile = env.API_TLS_KEY_FILE;
+  const tlsMode = env.API_TLS_MODE;
+  if (
+    !qualificationTestRun &&
+    ((tlsCertFile === undefined) !== (tlsKeyFile === undefined) ||
+      (tlsMode !== undefined && tlsMode !== 'https') ||
+      (tlsCertFile !== undefined || tlsKeyFile !== undefined) !== (tlsMode === 'https'))
+  )
+    fail();
+  if (
+    env.BUNNY_API_PROFILE === 'qualification' &&
+    !qualificationTestRun &&
+    (host !== '127.0.0.1' ||
+      port !== 30443 ||
+      !tlsCertFile ||
+      !tlsKeyFile ||
+      env.REGISTRATION_ENABLED !== 'true' ||
+      env.LOGIN_ENABLED !== 'true' ||
+      env.VAULT_BOOTSTRAP_ENABLED !== 'true' ||
+      env.REGISTRATION_SMTP_HOST !== '127.0.0.1' ||
+      env.REGISTRATION_SMTP_PORT !== '2465' ||
+      env.REGISTRATION_SMTP_SECURE !== 'true' ||
+      !env.REGISTRATION_SMTP_USER ||
+      !env.REGISTRATION_SMTP_PASSWORD ||
+      !env.REGISTRATION_SMTP_FROM ||
+      !env.NODE_EXTRA_CA_CERTS)
+  )
+    fail();
   if (!databaseUrl) fail();
   try {
     const url = new URL(databaseUrl!);
@@ -57,10 +116,32 @@ export function readHttpConfig(env: Readonly<Record<string, string | undefined>>
     )
       fail();
     if (mode === 'production' && url.searchParams.get('sslmode') !== 'verify-full') fail();
+    if (
+      env.BUNNY_API_PROFILE === 'qualification' &&
+      !qualificationTestRun &&
+      (url.hostname !== '127.0.0.1' ||
+        url.port !== '15433' ||
+        url.username !== 'bunny_dev' ||
+        url.pathname !== '/bunny_talks' ||
+        url.search ||
+        url.hash)
+    )
+      fail();
   } catch {
     fail();
   }
   const registration = readRegistrationConfig(env);
+  if (
+    qualificationTestRun &&
+    registration &&
+    (registration.smtp.host !== '127.0.0.1' ||
+      !registration.smtp.secure ||
+      env.REGISTRATION_SMTP_PORT === undefined ||
+      registration.smtp.port < 1024 ||
+      registration.smtp.port === 2465 ||
+      !env.NODE_EXTRA_CA_CERTS)
+  )
+    fail();
   const login = readLoginConfig(env);
   const bootstrap = readBootstrapConfig(env);
   return {
@@ -68,6 +149,9 @@ export function readHttpConfig(env: Readonly<Record<string, string | undefined>>
     host,
     port,
     mode: mode as HttpConfig['mode'],
+    ...(!qualificationTestRun && tlsCertFile && tlsKeyFile
+      ? { tls: { certFile: tlsCertFile, keyFile: tlsKeyFile } }
+      : {}),
     ...(registration ? { registration } : {}),
     ...(login ? { login } : {}),
     ...(bootstrap ? { bootstrap } : {}),

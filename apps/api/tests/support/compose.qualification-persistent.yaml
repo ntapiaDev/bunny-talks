@@ -1,0 +1,10 @@
+# Persistent, isolated 3C2 qualification project. Never combine with the disposable overlay.
+services:
+  postgres:
+    labels:
+      bunny-talks.profile: qualification
+    ports: !override
+      - '127.0.0.1:15433:5432'
+volumes:
+  bunny_postgres_data:
+    name: bunny-talks-3c2-qualification-data

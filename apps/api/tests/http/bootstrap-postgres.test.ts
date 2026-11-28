@@ -777,6 +777,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
         API_HOST: '127.0.0.1',
         LOGIN_ENABLED: 'false',
         REGISTRATION_ENABLED: 'false',
+        NODE_EXTRA_CA_CERTS: undefined,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

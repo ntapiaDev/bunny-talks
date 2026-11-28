@@ -4,8 +4,14 @@ import process from 'node:process';
 import { URL, pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { loadLocalEnv } from './local-env.mjs';
+import {
+  validateQualificationContainer,
+  validateQualificationVolume,
+} from './qualification-postgres-guard.mjs';
+import { fileURLToPath } from 'node:url';
 
-export function validateLocalMigrationUrl(value) {
+export function validateLocalMigrationUrl(value, profile = 'permanent') {
+  const port = profile === 'qualification' ? '15433' : '15432';
   let url;
   try {
     url = new URL(value);
@@ -15,7 +21,7 @@ export function validateLocalMigrationUrl(value) {
   assert.ok(
     ['postgres:', 'postgresql:'].includes(url.protocol) &&
       ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
-      url.port === '15432' &&
+      url.port === port &&
       url.pathname === '/bunny_talks' &&
       url.username === 'bunny_dev' &&
       url.password &&
@@ -40,13 +46,62 @@ export async function verifyLocalMigrationConnection(client) {
   );
 }
 
+export const verifyQualificationContainer = validateQualificationContainer;
+
+function verifyQualificationDockerIdentity() {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const envFile = process.env.BUNNY_API_ENV_FILE;
+  const base = [
+    'compose',
+    '--project-directory',
+    root,
+    '--env-file',
+    envFile,
+    '-f',
+    `${root}compose.yaml`,
+    '-f',
+    `${root}apps/api/tests/support/compose.qualification-persistent.yaml`,
+    '-p',
+    'bunny-talks-3c2-qualification',
+  ];
+  const ids = execFileSync('docker', [...base, 'ps', '--all', '--quiet', 'postgres'], {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: 'pipe',
+  })
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (ids.length !== 1) throw new Error('Qualification container identity mismatch');
+  const container = JSON.parse(
+    execFileSync('docker', ['inspect', ids[0]], { encoding: 'utf8', stdio: 'pipe' }),
+  )[0];
+  verifyQualificationContainer(container, { requireRunning: true });
+  const volume = JSON.parse(
+    execFileSync('docker', ['volume', 'inspect', 'bunny-talks-3c2-qualification-data'], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+    }),
+  )[0];
+  validateQualificationVolume(volume);
+}
+
 export async function migrateLocal() {
   loadLocalEnv();
-  const url = validateLocalMigrationUrl(process.env.DATABASE_URL);
+  const args = process.argv.slice(2);
+  if (args.some((value) => value !== '--qualification') || args.length > 1)
+    throw new Error('Unsupported migration profile');
+  const profile = args.includes('--qualification') ? 'qualification' : 'permanent';
+  if (profile === 'qualification' && process.env.BUNNY_API_PROFILE !== 'qualification')
+    throw new Error('Qualification requires an explicitly selected environment file');
+  if (profile === 'permanent' && process.env.BUNNY_API_PROFILE === 'qualification')
+    throw new Error('An explicitly selected environment file requires --qualification');
+  if (profile === 'qualification') verifyQualificationDockerIdentity();
+  const url = validateLocalMigrationUrl(process.env.DATABASE_URL, profile);
   const client = new pg.Client({ connectionString: url.toString() });
   try {
     await client.connect();
-    await verifyLocalMigrationConnection(client);
+    await verifyLocalMigrationConnection(client, profile);
   } finally {
     await client.end();
   }

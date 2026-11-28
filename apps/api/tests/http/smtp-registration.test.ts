@@ -238,6 +238,8 @@ describe('real SMTP adapter protocol over verified TLS', () => {
           API_HOST: '127.0.0.1',
           API_PORT: '0',
           REGISTRATION_ENABLED: 'true',
+          LOGIN_ENABLED: 'false',
+          VAULT_BOOTSTRAP_ENABLED: 'false',
           REGISTRATION_SMTP_HOST: '127.0.0.1',
           REGISTRATION_SMTP_PORT: String(f.port),
           REGISTRATION_SMTP_SECURE: 'true',

@@ -629,6 +629,10 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
         NODE_ENV: 'test',
         API_HOST: '127.0.0.1',
         API_PORT: String(port),
+        REGISTRATION_ENABLED: 'false',
+        LOGIN_ENABLED: 'false',
+        VAULT_BOOTSTRAP_ENABLED: 'false',
+        NODE_EXTRA_CA_CERTS: undefined,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

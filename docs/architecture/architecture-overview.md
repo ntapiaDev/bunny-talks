@@ -548,7 +548,7 @@ Les tests doivent couvrir plusieurs niveaux.
 - Ajout et révocation d'appareils.
 - Tests de charge et de mémoire.
 
-Les tests doivent être conservés et réutilisables dans le produit final.
+Les tests et les bancs de qualification doivent rester réutilisables au fil des évolutions techniques. Leurs environnements expérimentaux restent isolés du produit.
 
 ## 14. Déploiement et exploitation
 
@@ -562,6 +562,8 @@ Les principes retenus :
 - Construction des applications.
 
 L'infrastructure de production, l'hébergement, les environnements et la stratégie de déploiement restent à définir.
+
+Les diagnostics de production seront conçus séparément, assainis et proportionnés aux besoins d'exploitation. Aucun secret, contenu privé ou matériel cryptographique sensible ne doit être transmis à un système de diagnostic. Toute collecte récurrente devra justifier son coût en batterie, en réseau et en mémoire.
 
 Aucune dépendance à Kubernetes ou à une architecture distribuée n'est introduite sans justification.
 

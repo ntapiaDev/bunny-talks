@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { URL } from 'node:url';
 import pg from 'pg';
 
-export function validateTestDatabaseUrl(value) {
+export function validateTestDatabaseUrl(
+  value,
+  profile = process.env.BUNNY_API_PROFILE ?? 'permanent',
+) {
+  const portValid = profile === 'qualification' ? (url) => url.port === '15433' : () => true;
   let url;
   try {
     url = new URL(value);
@@ -12,6 +17,7 @@ export function validateTestDatabaseUrl(value) {
   assert.ok(
     ['postgres:', 'postgresql:'].includes(url.protocol) &&
       ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+      portValid(url) &&
       url.pathname === '/bunny_talks_test' &&
       url.username === 'bunny_test' &&
       url.password &&

@@ -53,6 +53,8 @@ Le transport impose TLS avec validation du certificat et TLS 1.2 minimum : TLS i
 
 Le message demande de copier la preuve dans Bunny Talks. **Aucune URL n’est produite** : ni origine dérivée de Host, ni endpoint GET de consommation, ni interface mobile. Une intégration future de liens devra choisir une origine approuvée et protéger fragment, logs et navigation.
 
+La qualification 3C2 réutilise uniquement `smtp-server` déjà présent en dépendance de développement pour un puits TLS local, authentifié, à boîte mémoire bornée. Cette fixture n'est ni un fournisseur ni un composant de production. Toute demande réelle de finalisation conserve `PwnedPasswords` : elle nécessite une sortie HTTPS vers `api.pwnedpasswords.com` (requête de préfixe SHA-1 paddée), limitée à deux secondes, sans redirection; une indisponibilité produit un échec fermé `POLICY_UNAVAILABLE`. Aucun service externe n'est appelé par les tests du puits SMTP seuls.
+
 Chaque demande admise effectue la même sonde de connexion/authentification, avant toute décision dépendant de l’adresse. L’API publique documentée `SMTPConnection` permet de fermer effectivement la sonde à son délai total ; `sendMail` utilise un `AbortSignal` qui ferme la connexion d’envoi dans la version installée. Les délais DNS, connexion, bannière et socket sont également bornés. Le code public et les types installés ont été examinés ; aucun accès à une propriété privée Nodemailer n’est utilisé.
 
 Références : [transport SMTP](https://nodemailer.com/smtp), [API SMTPConnection](https://nodemailer.com/extras/smtp-connection), [options des messages et annulation](https://nodemailer.com/message).

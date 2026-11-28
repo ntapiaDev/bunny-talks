@@ -437,7 +437,8 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
         REGISTRATION_ENABLED: 'false',
         LOGIN_ENABLED: 'true',
         LOGIN_HMAC_KEY: 'c'.repeat(64),
-        REGISTRATION_HMAC_KEY: '',
+        VAULT_BOOTSTRAP_ENABLED: 'false',
+        NODE_EXTRA_CA_CERTS: undefined,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

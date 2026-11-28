@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import process from 'node:process';
 import type { ExecutionContext } from '@nestjs/common';
 import { BadRequestException, HttpException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -155,5 +156,117 @@ describe('HTTP startup configuration', () => {
         API_HOST: '::1',
       }).mode,
     ).toBe('production');
+  });
+  it('requires the exact loopback HTTPS listener for qualification', () => {
+    const qualification = {
+      DATABASE_URL: 'postgresql://bunny_dev:fixture@127.0.0.1:15433/bunny_talks',
+      BUNNY_API_PROFILE: 'qualification',
+      API_HOST: '127.0.0.1',
+      API_PORT: '30443',
+      API_TLS_MODE: 'https',
+      API_TLS_CERT_FILE: '/tmp/server.pem',
+      API_TLS_KEY_FILE: '/tmp/server.key',
+      NODE_EXTRA_CA_CERTS: '/tmp/ca.pem',
+      NODE_ENV: 'development',
+      REGISTRATION_ENABLED: 'true',
+      REGISTRATION_SMTP_HOST: '127.0.0.1',
+      REGISTRATION_SMTP_PORT: '2465',
+      REGISTRATION_SMTP_SECURE: 'true',
+      REGISTRATION_SMTP_USER: 'fixture',
+      REGISTRATION_SMTP_PASSWORD: 'fixture-password',
+      REGISTRATION_SMTP_FROM: 'security@example.test',
+      REGISTRATION_HMAC_KEY: 'a'.repeat(64),
+      LOGIN_ENABLED: 'true',
+      LOGIN_HMAC_KEY: 'b'.repeat(64),
+      VAULT_BOOTSTRAP_ENABLED: 'true',
+      VAULT_BOOTSTRAP_QUOTA_KEY: 'c'.repeat(64),
+      VAULT_RECEIPT_ACTIVE_KEY_ID: 'fixture',
+      VAULT_RECEIPT_KEYS: JSON.stringify([{ id: 'fixture', key: 'd'.repeat(64) }]),
+    };
+    expect(readHttpConfig(qualification)).toMatchObject({
+      host: '127.0.0.1',
+      port: 30443,
+      tls: { certFile: '/tmp/server.pem', keyFile: '/tmp/server.key' },
+    });
+    for (const patch of [
+      { API_TLS_KEY_FILE: undefined },
+      { API_HOST: '0.0.0.0' },
+      { API_PORT: '3000' },
+    ])
+      expect(() => readHttpConfig({ ...qualification, ...patch })).toThrow(
+        'Invalid HTTP server configuration',
+      );
+  });
+  it('keeps isolated qualification integration subprocesses on their disposable test schema and HTTP listener', () => {
+    const fixture = {
+      VITEST_POOL_ID: process.env.VITEST_POOL_ID,
+      VITEST_WORKER_ID: process.env.VITEST_WORKER_ID,
+      BUNNY_API_PROFILE: 'qualification',
+      NODE_ENV: 'test',
+      DATABASE_URL:
+        'postgresql://bunny_test:fixture@127.0.0.1:15433/bunny_talks_test?schema=test_0123456789abcdef0123456789abcdef',
+      API_HOST: '127.0.0.1',
+      API_PORT: '0',
+      API_TLS_MODE: 'https',
+      API_TLS_CERT_FILE: '/tmp/server.pem',
+      API_TLS_KEY_FILE: '/tmp/server.key',
+    };
+    const config = readHttpConfig(fixture);
+    expect(config).toMatchObject({ mode: 'test', port: 0 });
+    expect(config.tls).toBeUndefined();
+    expect(readHttpConfig({ ...fixture, API_PORT: '49152' }).port).toBe(49152);
+    for (const patch of [{ API_PORT: '30443' }, { API_HOST: '0.0.0.0' }])
+      expect(() => readHttpConfig({ ...fixture, ...patch })).toThrow(
+        'Invalid HTTP server configuration',
+      );
+    const smtp = {
+      ...fixture,
+      REGISTRATION_ENABLED: 'true',
+      REGISTRATION_SMTP_HOST: '127.0.0.1',
+      REGISTRATION_SMTP_PORT: '49153',
+      REGISTRATION_SMTP_SECURE: 'true',
+      REGISTRATION_SMTP_USER: 'fixture',
+      REGISTRATION_SMTP_PASSWORD: 'fixture-only',
+      REGISTRATION_SMTP_FROM: 'security@example.test',
+      REGISTRATION_HMAC_KEY: 'a'.repeat(64),
+      NODE_EXTRA_CA_CERTS: '/tmp/fixture-ca.pem',
+    };
+    expect(readHttpConfig(smtp).registration?.smtp.port).toBe(49153);
+    for (const patch of [
+      { REGISTRATION_SMTP_PORT: '2465' },
+      { REGISTRATION_SMTP_HOST: 'smtp.example.test' },
+      { REGISTRATION_SMTP_SECURE: 'false' },
+      { NODE_EXTRA_CA_CERTS: undefined },
+    ])
+      expect(() => readHttpConfig({ ...smtp, ...patch })).toThrow(
+        'Invalid HTTP server configuration',
+      );
+  });
+  it('requires an isolated test SQL destination even with Vitest markers', () => {
+    const base = {
+      BUNNY_API_PROFILE: 'qualification',
+      NODE_ENV: 'test',
+      API_TLS_MODE: 'https',
+      DATABASE_URL: 'postgresql://bunny_dev:fixture@127.0.0.1:15433/bunny_talks',
+    };
+    expect(() => readHttpConfig(base)).toThrow('Invalid HTTP server configuration');
+    expect(() =>
+      readHttpConfig({
+        ...base,
+        VITEST_POOL_ID: '1',
+        VITEST_WORKER_ID: '1',
+        API_PORT: '0',
+        DATABASE_URL:
+          'postgresql://bunny_test:fixture@127.0.0.1:15433/bunny_talks_test?schema=test_0123456789abcdef0123456789abcdef',
+      }),
+    ).not.toThrow();
+    expect(() =>
+      readHttpConfig({
+        ...base,
+        VITEST_POOL_ID: '1',
+        VITEST_WORKER_ID: '1',
+        DATABASE_URL: 'postgresql://bunny_dev:fixture@127.0.0.1:15433/bunny_talks',
+      }),
+    ).toThrow('Invalid HTTP server configuration');
   });
 });
