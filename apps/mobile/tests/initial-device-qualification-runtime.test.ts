@@ -74,6 +74,93 @@ describe('initial-device qualification runtime ownership', () => {
     expect(runtime.operationInProgress).toBe(false);
   });
 
+  it('reserves HTTPS synchronously and releases the shared gate after success or failure', async () => {
+    const host = createInitialDeviceQualificationRuntime(async () => undefined);
+    const request = deferred<void>();
+    const run = vi.fn(() => request.promise);
+    expect(host.beginAction('login')).toBe(true);
+    expect(host.runHttpsDiagnostic(run)).toBeUndefined();
+    host.finishAction('login');
+
+    const diagnostic = host.runHttpsDiagnostic(run);
+    expect(host.operationInProgress).toBe(true);
+    expect(host.runHttpsDiagnostic(run)).toBeUndefined();
+    expect(host.beginAction('login')).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+    request.resolve();
+    await diagnostic;
+    expect(run).toHaveBeenCalledOnce();
+    expect(host.operationInProgress).toBe(false);
+
+    const failure = new Error('diagnostic failure');
+    await expect(host.runHttpsDiagnostic(() => Promise.reject(failure))).rejects.toBe(failure);
+    expect(host.operationInProgress).toBe(false);
+  });
+
+  it('cancels on abandon and keeps the owner busy until both activities settle', async () => {
+    const host = createInitialDeviceQualificationRuntime(async () => undefined);
+    const request = deferred<void>();
+    const run = vi.fn<(signal: AbortSignal) => Promise<void>>(() => request.promise);
+    const diagnostic = host.runHttpsDiagnostic(run);
+    await Promise.resolve();
+    expect(host.beginAbandon()).toBe(true);
+    const cancelled = host.cancelHttpsDiagnostic();
+    expect(run.mock.calls[0]?.[0].aborted).toBe(true);
+    expect(host.operationInProgress).toBe(true);
+    expect(host.beginAction('login')).toBe(false);
+    request.resolve();
+    await cancelled;
+    await diagnostic;
+    expect(host.operationInProgress).toBe(true);
+    host.finishAbandon();
+    expect(host.operationInProgress).toBe(false);
+  });
+
+  it('cancels a reserved diagnostic on unmount and updates the remounted subscriber', async () => {
+    const host = createInitialDeviceQualificationRuntime(async () => undefined);
+    const run = vi.fn(async () => undefined);
+    const originalListener = vi.fn();
+    const unsubscribe = host.subscribeToActivity(originalListener);
+    const diagnostic = host.runHttpsDiagnostic(run);
+    expect(originalListener).toHaveBeenCalledOnce();
+    unsubscribe();
+    const cancelled = host.cancelHttpsDiagnostic();
+    const remountedListener = vi.fn(() => host.operationInProgress);
+    host.subscribeToActivity(remountedListener);
+    expect(host.operationInProgress).toBe(true);
+    await cancelled;
+    await diagnostic;
+    expect(run).not.toHaveBeenCalled();
+    expect(originalListener).toHaveBeenCalledOnce();
+    expect(remountedListener).toHaveReturnedWith(false);
+    expect(host.beginAction('login')).toBe(true);
+  });
+
+  it('stop interrupts the series and waits for settlement before the close that may fail', async () => {
+    const failure = new Error('close failed');
+    const close = vi.fn(() => Promise.reject(failure));
+    const host = createInitialDeviceQualificationRuntime(close);
+    const request = deferred<void>();
+    const run = vi.fn<(signal: AbortSignal) => Promise<void>>(() => request.promise);
+    const diagnostic = host.runHttpsDiagnostic(run);
+    await Promise.resolve();
+
+    const stop = host.stop();
+    expect(host.stop()).toBe(stop);
+    expect(run.mock.calls[0]?.[0].aborted).toBe(true);
+    expect(host.operationInProgress).toBe(true);
+    expect(host.beginAction('login')).toBe(false);
+    expect(host.runHttpsDiagnostic(run)).toBeUndefined();
+    await Promise.resolve();
+    expect(close).not.toHaveBeenCalled();
+    request.reject(new Error('cancelled'));
+    await expect(diagnostic).rejects.toThrow('cancelled');
+    await expect(stop).rejects.toBe(failure);
+    expect(close).toHaveBeenCalledOnce();
+    expect(host.operationInProgress).toBe(false);
+    expect(host.beginAbandon()).toBe(false);
+  });
+
   it('does not let a stale presenter cleanup remove the current presenter', async () => {
     const runtime = createInitialDeviceQualificationRuntime(async () => undefined);
     const presenter = vi.fn(async () => null);

@@ -1,0 +1,42 @@
+def profile = System.getenv('BUNNY_CRYPTO_QUALIFICATION')
+def publicProfile = System.getenv('EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION')
+def origin = System.getenv('EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN')
+if (profile != 'initialization' || publicProfile != profile ||
+    origin != 'https://10.0.2.2:30443' ||
+    System.getenv('EXPO_PUBLIC_BUNNY_HTTPS_QUALIFICATION') != null ||
+    System.getenv('BUNNY_HTTPS_STANDARD_JSON') != null ||
+    System.getenv('BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION') != null ||
+    System.getenv('BUNNY_CRYPTO_HISTORICAL_ENTRY') != null) {
+  throw new GradleException('Initialization HTTPS build profile is inconsistent')
+}
+
+gradle.beforeProject { project ->
+  if (project.path != ':app') return
+  project.plugins.withId('com.android.application') {
+    def components = project.extensions.getByName('androidComponents')
+    components.beforeVariants(components.selector().withBuildType('release')) { variant ->
+      variant.enable = false
+    }
+    components.finalizeDsl { android ->
+      if (android.defaultConfig.applicationId != 'fr.bunnytalks.mobile.cryptoinitialization') {
+        throw new GradleException('Initialization HTTPS application identity mismatch')
+      }
+      def generatedPath = project.findProperty('bunnyInitializationHttpsResources')
+      if (!generatedPath) throw new GradleException('Provide the public initialization HTTPS CA resource')
+      def generated = new File(generatedPath.toString()).canonicalFile
+      def ca = new File(generated, 'raw/bunny_initialization_qualification_ca.pem')
+      def networkConfig = new File(generated, 'xml/bunny_initialization_qualification_network_security.xml')
+      if ([ca, networkConfig].any { !it.isFile() || it.length() == 0 }) {
+        throw new GradleException('Provide both initialization HTTPS resources')
+      }
+
+      def debug = android.sourceSets.getByName('debug')
+      debug.manifest.srcFile(new File(project.rootDir.parentFile,
+          'qualification/android/initialization-https-AndroidManifest.xml'))
+      debug.res.srcDir(generated)
+
+      def react = project.extensions.getByName('react')
+      react.debuggableVariants.set([])
+    }
+  }
+}

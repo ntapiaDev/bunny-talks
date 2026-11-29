@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:usesCleartextTraffic="false"
+      android:networkSecurityConfig="@xml/bunny_initialization_qualification_network_security">
+    <meta-data android:name="EXDevClientEmbeddedBundle" android:value="true" />
+  </application>
+</manifest>

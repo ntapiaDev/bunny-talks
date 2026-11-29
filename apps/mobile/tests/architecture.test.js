@@ -143,8 +143,10 @@ describe('mobile architecture boundaries', () => {
       'utf8',
     );
     expect(hostSource.match(/createInitialDeviceApplication\(/g)).toHaveLength(1);
-    expect(hostSource).toContain("if (!__DEV__ || Platform.OS !== 'android')");
-    expect(hostSource).toContain('!origin ||');
+    expect(hostSource).toContain(
+      "process.env.EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION !== 'initialization'",
+    );
+    expect(hostSource).toContain("origin === 'https://10.0.2.2:30443'");
     expect(hostSource).toContain('createInitialDeviceQualificationRuntime');
     expect(screenSource).not.toContain('createInitialDeviceApplication(');
     expect(screenSource).toContain('registerConfirmationPresenter');

@@ -5,15 +5,14 @@ import { createInitialDeviceQualificationRuntime } from './initial-device-qualif
 type Application = ReturnType<typeof createInitialDeviceApplication>;
 
 function configuredOrigin(): string | undefined {
-  if (!__DEV__ || Platform.OS !== 'android') return undefined;
-  const origin = process.env.EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN;
   if (
-    !origin ||
-    !/^https:\/\/(?:\[[a-f0-9:.]+\]|[^:/?#\\%[\]\s@]+)(?::[0-9]+)?\/?$/i.test(origin)
+    process.env.EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION !== 'initialization' ||
+    Platform.OS !== 'android'
   ) {
     return undefined;
   }
-  return origin;
+  const origin = process.env.EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN;
+  return origin === 'https://10.0.2.2:30443' ? origin : undefined;
 }
 
 const origin = configuredOrigin();

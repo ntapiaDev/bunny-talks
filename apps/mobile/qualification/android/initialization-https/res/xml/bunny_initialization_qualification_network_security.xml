@@ -1,0 +1,14 @@
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false">
+    <trust-anchors>
+      <certificates src="system" />
+    </trust-anchors>
+  </base-config>
+  <domain-config cleartextTrafficPermitted="false">
+    <domain includeSubdomains="false">10.0.2.2</domain>
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="@raw/bunny_initialization_qualification_ca" />
+    </trust-anchors>
+  </domain-config>
+</network-security-config>

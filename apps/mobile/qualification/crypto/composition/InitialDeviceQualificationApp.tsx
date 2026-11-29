@@ -5,6 +5,7 @@ import { generateVaultId } from '@bunny-talks/crypto-backup';
 import type { LocalBootstrapDiscovery } from '../../../src/composition/initial-device-application';
 import type { RecoveryBackupConfirmation } from '../../../src/composition/initial-device-bootstrap';
 import { expoCryptographicRandomSource } from '../../../src/infrastructure/crypto/random-provider';
+import type { DiagnosticEntry } from '../diagnostics/diagnostic-entry';
 import { initialDeviceQualificationHost } from './initial-device-qualification-host';
 import {
   initialDeviceQualificationReducer,
@@ -70,7 +71,11 @@ function Section(props: { title: string; children: ReactNode }) {
 }
 
 export default function InitialDeviceQualificationApp(props: {
-  readonly onActivityChange: (active: boolean) => void;
+  readonly isActivePanel: () => boolean;
+  readonly runHttpsDiagnostic: (
+    report: (entry: DiagnosticEntry) => void,
+    signal: AbortSignal,
+  ) => Promise<void>;
 }) {
   const host = initialDeviceQualificationHost;
   const { application } = host;
@@ -79,10 +84,20 @@ export default function InitialDeviceQualificationApp(props: {
     initialDeviceQualificationState,
   );
   const [result, setResult] = useState('Aucune action exécutée');
+  const [httpsEntries, setHttpsEntries] = useState<DiagnosticEntry[]>([]);
   const [controlResult, setControlResult] = useState('Aucune commande de cycle de vie exécutée');
   const [stopResult, setStopResult] = useState('Arrêt non demandé');
   const [confirming, setConfirming] = useState(false);
   const activeConfirmation = useRef<((value: boolean) => void) | undefined>(undefined);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void host.cancelHttpsDiagnostic();
+    };
+  }, [host]);
 
   const finishConfirmation = useCallback((confirmed: boolean) => {
     const finish = activeConfirmation.current;
@@ -138,8 +153,12 @@ export default function InitialDeviceQualificationApp(props: {
       after?: (value: T) => void,
       requiresApplication = true,
     ) => {
-      if ((requiresApplication && !application) || !host.beginAction(label)) return;
-      props.onActivityChange(true);
+      if (
+        !props.isActivePanel() ||
+        (requiresApplication && !application) ||
+        !host.beginAction(label)
+      )
+        return;
       setResult(`${label}…`);
       try {
         const value = await work();
@@ -166,7 +185,6 @@ export default function InitialDeviceQualificationApp(props: {
           dispatch({ type: 'password', value: '' });
         }
         host.finishAction(label);
-        props.onActivityChange(host.operationInProgress);
       }
     },
     [application, host, props],
@@ -174,6 +192,24 @@ export default function InitialDeviceQualificationApp(props: {
 
   const disableLocalActions = host.operationInProgress || host.stopped || host.closeUncertain;
   const disableActions = disableLocalActions || !application;
+  const runHttpsCheck = async () => {
+    if (!mounted.current || !props.isActivePanel()) return;
+    const diagnostic = host.runHttpsDiagnostic((signal) =>
+      props.runHttpsDiagnostic(
+        (entry) => setHttpsEntries((current) => [...current, entry]),
+        signal,
+      ),
+    );
+    if (!diagnostic) return;
+    setHttpsEntries([]);
+    try {
+      await diagnostic;
+    } catch {
+      if (mounted.current) {
+        setHttpsEntries([{ label: 'Diagnostic HTTPS indisponible', status: 'fail' }]);
+      }
+    }
+  };
   const context =
     form.account && form.device && isValidQualificationVaultId(form.vaultId)
       ? { account: form.account, device: form.device, vaultId: form.vaultId }
@@ -207,6 +243,17 @@ export default function InitialDeviceQualificationApp(props: {
         origine HTTPS expérimentale explicitement configurée. N’utilisez que des comptes
         synthétiques.
       </Text>
+      <Button
+        disabled={disableLocalActions}
+        title="Vérifier HTTPS et refus TLS OkHttp"
+        onPress={() => void runHttpsCheck()}
+      />
+      {httpsEntries.map((entry, index) => (
+        <Text key={`${entry.label}-${index}`} style={styles.result}>
+          {entry.status === 'pass' ? 'OK' : entry.status === 'info' ? 'À corroborer' : 'Échec'} :{' '}
+          {entry.label}
+        </Text>
+      ))}
       <Text accessibilityRole="summary" style={styles.result}>
         {result}
       </Text>
@@ -412,11 +459,18 @@ export default function InitialDeviceQualificationApp(props: {
           disabled={!application || host.stopped || host.closeUncertain || host.abandoning}
           title="Abandonner la tentative locale (attend la résolution en cours)"
           onPress={async () => {
-            if (!application || !host.beginAbandon()) return;
-            props.onActivityChange(true);
+            if (!props.isActivePanel() || !application || !host.beginAbandon()) return;
             setControlResult('Abandon demandé. Attente de la tentative engagée.');
             dispatch({ type: 'clear-secrets' });
             try {
+              const diagnostic = host.cancelHttpsDiagnostic();
+              if (diagnostic) {
+                await diagnostic;
+                if (host.stopped) {
+                  setControlResult('Arrêt demandé pendant l’abandon.');
+                  return;
+                }
+              }
               await application.abandonLocalAttempt();
               setControlResult('Abandon terminé.');
             } catch (error) {
@@ -424,7 +478,6 @@ export default function InitialDeviceQualificationApp(props: {
               setControlResult(`Abandon incertain : ${codeOf(error)}`);
             } finally {
               host.finishAbandon();
-              props.onActivityChange(host.operationInProgress);
             }
           }}
         />
@@ -497,19 +550,14 @@ export default function InitialDeviceQualificationApp(props: {
         disabled={host.stopped}
         title="Arrêter la façade et attendre les opérations engagées"
         onPress={() => {
+          if (!props.isActivePanel() || host.stopped) return;
           dispatch({ type: 'clear-secrets' });
           setStopResult('Arrêt demandé; la façade attend les opérations déjà engagées.');
-          props.onActivityChange(true);
-          void initialDeviceQualificationHost
-            .stop()
-            .then(
-              () => setStopResult('Façade arrêtée; aucune recréation ne sera tentée.'),
-              (error: unknown) =>
-                setStopResult(`Arrêt incertain : ${codeOf(error)}. La façade reste inutilisable.`),
-            )
-            .finally(() => {
-              props.onActivityChange(host.operationInProgress);
-            });
+          void initialDeviceQualificationHost.stop().then(
+            () => setStopResult('Façade arrêtée; aucune recréation ne sera tentée.'),
+            (error: unknown) =>
+              setStopResult(`Arrêt incertain : ${codeOf(error)}. La façade reste inutilisable.`),
+          );
         }}
       />
     </ScrollView>

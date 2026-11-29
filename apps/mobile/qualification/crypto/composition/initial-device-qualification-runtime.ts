@@ -5,6 +5,7 @@ type ConfirmationResult = Awaited<
   ReturnType<CancellableRecoveryConfirmation['confirmRecoveryBackup']>
 >;
 type ConfirmationPresenter = (input: ConfirmationRequest) => Promise<ConfirmationResult>;
+const httpsAction = 'HTTPS diagnostic';
 
 /** Runtime state owned by the Android qualification host, shared across screen mounts. */
 export function createInitialDeviceQualificationRuntime(close: () => Promise<void>) {
@@ -16,10 +17,19 @@ export function createInitialDeviceQualificationRuntime(close: () => Promise<voi
   let presenterLease = 0;
   let stopPromise: Promise<void> | undefined;
   let stopping = false;
+  let httpsDiagnostic: { controller: AbortController; settled: Promise<void> } | undefined;
+  const activityListeners = new Set<() => void>();
+  const notifyActivity = () => activityListeners.forEach((listener) => listener());
 
-  return {
+  const runtime = {
     get operationInProgress() {
       return action !== undefined || abandoning || stopping;
+    },
+    subscribeToActivity(listener: () => void): () => void {
+      activityListeners.add(listener);
+      return () => {
+        activityListeners.delete(listener);
+      };
     },
     get stopped() {
       return stopPromise !== undefined;
@@ -37,18 +47,44 @@ export function createInitialDeviceQualificationRuntime(close: () => Promise<voi
       if (action !== undefined || abandoning || closeUncertain || stopPromise !== undefined)
         return false;
       action = name;
+      notifyActivity();
       return true;
     },
     finishAction(name: string) {
-      if (action === name) action = undefined;
+      if (action !== name) return;
+      action = undefined;
+      notifyActivity();
+    },
+    runHttpsDiagnostic(run: (signal: AbortSignal) => Promise<void>): Promise<void> | undefined {
+      if (!runtime.beginAction(httpsAction)) return undefined;
+      const controller = new AbortController();
+      const settled = Promise.resolve()
+        .then(() =>
+          controller.signal.aborted || runtime.stopped || runtime.abandoning
+            ? undefined
+            : run(controller.signal),
+        )
+        .finally(() => {
+          httpsDiagnostic = undefined;
+          runtime.finishAction(httpsAction);
+        });
+      httpsDiagnostic = { controller, settled };
+      return settled;
+    },
+    cancelHttpsDiagnostic(): Promise<void> | undefined {
+      const diagnostic = httpsDiagnostic;
+      diagnostic?.controller.abort();
+      return diagnostic?.settled.catch(() => undefined);
     },
     beginAbandon() {
       if (abandoning || closeUncertain || stopPromise) return false;
       abandoning = true;
+      notifyActivity();
       return true;
     },
     finishAbandon() {
       abandoning = false;
+      notifyActivity();
     },
     registerConfirmationPresenter(next: ConfirmationPresenter): () => void {
       const lease = ++presenterLease;
@@ -68,13 +104,19 @@ export function createInitialDeviceQualificationRuntime(close: () => Promise<voi
     stop(): Promise<void> {
       if (!stopPromise) {
         stopping = true;
-        stopPromise = Promise.resolve()
+        const diagnostic = httpsDiagnostic;
+        stopPromise = Promise.resolve(diagnostic?.settled)
+          .catch(() => undefined)
           .then(close)
           .finally(() => {
             stopping = false;
+            notifyActivity();
           });
+        diagnostic?.controller.abort();
+        notifyActivity();
       }
       return stopPromise;
     },
   };
+  return runtime;
 }

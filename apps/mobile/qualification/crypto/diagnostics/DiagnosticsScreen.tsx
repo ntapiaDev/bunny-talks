@@ -20,6 +20,7 @@ export function DiagnosticsScreen(
     | DiagnosticsScreenProps
     | {
         initializationActions: readonly { label: string; run: (report: Report) => Promise<void> }[];
+        canStart: () => boolean;
         onActivityChange?: (active: boolean) => void;
       },
 ) {
@@ -31,7 +32,7 @@ export function DiagnosticsScreen(
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
   const runExclusive = async (action: (report: Report) => Promise<void>) => {
-    if (runningRef.current) return;
+    if (runningRef.current || ('canStart' in props && !props.canStart())) return;
     runningRef.current = true;
     setRunning(true);
     props.onActivityChange?.(true);
