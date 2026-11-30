@@ -1,6 +1,8 @@
 # Prérequis de qualification mobile
 
-Le workspace demande Node 24.7 à 24.x et pnpm 10.34.9. Le manifeste mobile fixe Expo 57.0.25, React Native 0.86.3, React 19.2.3, expo-sqlite 57.0.3 et expo-secure-store 57.0.4. Le Development Build intègre Hermes, SQLCipher via le plugin Expo SQLite, SecureStore et les modules natifs. Préparer les packages depuis la racine avec `pnpm -r --if-present build`. Sur Android, utiliser le SDK et le JDK compatibles avec le projet généré et sélectionner l’émulateur de test par son identifiant ADB. Sur iOS, les workflows Apple définissent la matrice macOS/Xcode et produisent des rapports limités à leur simulateur. Le minimum déclaré est iOS 16.4. Son exécution reste à vérifier.
+Le workspace demande Node 24.7 à 24.x et pnpm 10.34.9. Le manifeste mobile fixe Expo 57.0.25, React Native 0.86.3, React 19.2.3, expo-sqlite 57.0.3 et expo-secure-store 57.0.4. Le Development Build intègre Hermes, SQLCipher via le plugin Expo SQLite, SecureStore et les modules natifs. Préparer les packages depuis la racine avec `pnpm -r --if-present build`. Sur Android, utiliser le SDK et le JDK compatibles et confirmer le nom de l’AVD à partir du serial ADB de la session. Sur iOS, les workflows Apple définissent la matrice macOS/Xcode et produisent des rapports limités à leur simulateur. Le minimum déclaré est iOS 16.4. Son exécution reste à vérifier.
+
+Pour le démarrage courant, la CA durable et les builds, utiliser le [guide de développement local](local-development.md). Les sections 3C2-A et 3C2-B documentent l’inventaire, les choix et les constats de leurs campagnes.
 
 ## Étape 3C2 — préparation de l'environnement
 
@@ -99,9 +101,9 @@ ss -ltn
 
 `ps` identifie le service sans afficher la configuration résolue ni les mots de passe. En 3C2-A, aucun `up`, `stop`, migration ou commande de volume n'a été exécuté. L'état rapporté du développeur et la limite Docker de Codex sont consignés séparément.
 
-Après revue indépendante des garde-fous, générer les certificats une fois dans `/tmp` avec le script existant. Ses certificats serveur ont les SAN `10.0.2.2`, `127.0.0.1` et `localhost`, une durée de sept jours, et les clés sont créées sous `umask 077`. L'API vérifie SAN, paire, fenêtre de validité et permissions privées; SMTP réutilise le même certificat et son contrôle de nom Nodemailer. Copier uniquement `ca.pem` dans la configuration debug Android ultérieure; ne jamais copier la clé dans le dépôt. Au renouvellement, la procédure remplace explicitement et atomiquement les références TLS/CA, refuse les doublons et préserve les valeurs PostgreSQL/HMAC/reçu. Si l'APK Debug existe déjà, mettre à jour sa CA, reconstruire et répéter les refus TLS avant tout envoi.
+La préparation 3C2-B utilisait des certificats temporaires sous `/tmp`, créés avec `umask 077`. La recette historique couvre des certificats de sept jours avec les SAN `10.0.2.2`, `127.0.0.1` et `localhost`. La [procédure TLS courante](local-development.md#ca-durable-et-renouvellement) décrit la CA durable et le renouvellement du certificat serveur.
 
-3C2-B a préparé l'instance PostgreSQL persistante isolée, la sélection des variables dédiées, le serveur HTTPS Nest et le récepteur SMTP local. Après revue et confirmations opérationnelles du développeur, le jalon est accepté dans son périmètre serveur local. La première campagne 3C2-C a vérifié les ports depuis Windows et WSL et utilisé l'AVD dédié. Après J1, restent à contrôler le démarrage du bundle Hermes `--dev false`, le trajet HTTPS applicatif et les refus TLS. Toute identité ou route différente arrête la campagne. Pixel_8, ses applications et ses données B1/3B sont hors cible.
+3C2-B a préparé l’instance PostgreSQL isolée, la sélection des variables dédiées, NestJS HTTPS et le récepteur SMTP local. La [clôture 3C2-C](#clôture-technique-3c2-c) consigne les validations Android ultérieures sur l’AVD dédié. Pixel_8, ses applications et ses données B1/3B restent hors du périmètre de la campagne.
 
 Les constats manuels précédents documentent 3C2-A et restent distincts des observations Codex. Le relevé Windows ultérieur des exclusions de ports est négatif pour les cinq ports listés, mais leur réservation effective reste à vérifier. 3C2-A est accepté. La clôture 3C2-B conserve les résultats opérationnels transmis séparément ci-dessous; les rapports historiques ne sont ni modifiés ni requalifiés.
 
@@ -131,7 +133,7 @@ La connexion SMTP vérifiée avec la CA dédiée a négocié TLS 1.3, `TLS_AES_2
 
 ### Procédure après revue et prochain jalon
 
-La procédure opérationnelle ci-dessous reste conservée pour référence. Les opérations de démarrage, tests, certificats et contrôles décrits ont été confirmés comme exécutés par le développeur. 3C2-C est le prochain jalon, non commencé. Il préparera l'environnement Android dédié et vérifiera le trajet HTTPS, le confinement de la CA, l'identité de l'APK et la configuration effective du bundle Hermes. Le trajet WSL–Windows–AVD, la confiance TLS Android, l'APK et son bundle Hermes `initialization`, l'inscription depuis le téléphone, l'amorçage cryptographique natif complet, la résilience et les ressources mobiles, iOS, l'infrastructure et l'observabilité de production restent hors périmètre ou non exécutés.
+La procédure ci-dessous conserve la référence des opérations confirmées par le développeur pour 3C2-B. La validation Android ultérieure, du trajet WSL–Windows–AVD au bundle Hermes et aux refus TLS, figure dans la [clôture 3C2-C](#clôture-technique-3c2-c). L’inscription depuis le téléphone, l’amorçage cryptographique natif complet, la résilience, iOS et l’infrastructure de production restent ouverts.
 
 Le rapport 3C2-B ne modifie ni les preuves historiques, ni Pixel_8, ni les données B1/3B, ni le volume permanent. L'hôte de qualification 3C1 reste stabilisé. OpenE2EE 14.5.0 et le coffre V1 restent expérimentaux; SEC-CRYPTO-002/003 restent ouverts et le verrou iOS demeure.
 
@@ -229,73 +231,17 @@ BUNNY_API_ENV_FILE="$BUNNY_QUAL_ENV" pnpm --filter @bunny-talks/api test:http
 
 `db-up` vérifie l'identité Docker et du volume avant Compose puis inspecte à nouveau le conteneur réellement démarré et le volume avant toute authentification SQL. Les contrôles SQL restent une preuve distincte : rôles, bases, version, attributs et ACL. Les commandes `inspect` et `psql` fournissent une preuve lisible complémentaire; ne conserver que leur sortie assainie. Le script de migration applique le même validateur d'identité avant toute connexion SQL et reste l'unique entrée pour la migration persistante.
 
-### 8–10. Certificats, SMTP TLS et Nest HTTPS
+### 8–11. Certificats, SMTP TLS et Nest HTTPS
 
-Après les tests serveur et avant les lancements, dans un terminal WSL conservé pour la session :
+La campagne 3C2-B utilisait des certificats à sept jours produits par `apps/mobile/qualification/certificates.sh` et deux terminaux séparés pour Nest et SMTP. La [procédure locale maintenue](local-development.md#ca-durable-et-renouvellement) utilise la CA durable et `pnpm dev:up --qualification`. La recette temporaire reste disponible pour la [fixture historique](native-https-foundation.md#préparer-la-fixture-et-requalifier-android).
 
-```sh
-umask 077
-export BUNNY_3C2_WORK="$(mktemp -d /tmp/bunny-talks-3c2.XXXXXXXX)"
-bash apps/mobile/qualification/certificates.sh "$BUNNY_3C2_WORK/certs"
-BUNNY_API_ENV_FILE="$BUNNY_QUAL_ENV" node --input-type=module - "$BUNNY_3C2_WORK/certs" <<'NODE'
-import { replaceQualificationTlsFiles } from './apps/api/local-env.mjs';
-import { resolve } from 'node:path';
-const directory = resolve(process.argv[2]);
-replaceQualificationTlsFiles(process.env.BUNNY_API_ENV_FILE, {
-  certFile: `${directory}/server.pem`,
-  keyFile: `${directory}/server.key`,
-  caFile: `${directory}/ca.pem`,
-});
-NODE
-```
+Le contrôle nominal serveur utilise `GET https://127.0.0.1:30443/health/live` avec la CA publique et la consultation SMTP sur `http://127.0.0.1:8025/messages`. Les contrôles négatifs historiques vérifiaient l’autorité, le nom du serveur, la restriction TLS 1.2+ et l’absence de réponse HTTP claire sur le port HTTPS. Le [relevé 3C2-B](#https-smtp-et-refus-tls) consigne les résultats et les limites du diagnostic OpenSSL.
 
-Les certificats/clefs temporaires sont sous `/tmp`, valides sept jours. Le renouvellement opérationnel du serveur est décrit ci-dessous; la passe 3C2-C ne le réalise pas. Si une CA renouvelée est fournie plus tard, reconstruire l'APK en repassant uniquement le nouveau chemin public à `build-initialization-debug.sh`; la ressource injectée est la CA du `domain-config` initialization Debug, jamais `debug-overrides`. Refaire l'inspection des empreintes et des refus TLS avant requête. La procédure serveur refuse les clés dupliquées et conserve les valeurs PostgreSQL, HMAC et reçu. Elle ne touche pas au volume ou aux migrations. Après génération, confirmer les SAN et les modes avant démarrage :
+`pnpm dev:down --qualification` arrête la session API et SMTP. Conserver le fichier privé `api.env` et son volume PostgreSQL ensemble.
 
-```sh
-openssl x509 -in "$BUNNY_3C2_WORK/certs/server.pem" -noout -ext subjectAltName -dates
-stat -c '%a %n' "$BUNNY_3C2_WORK/certs/server.key" "$BUNNY_QUAL_ENV"
-```
+### Prérequis historiques de preuve 3C2-C
 
-Dans chaque terminal WSL séparé, redéfinir explicitement les chemins de session et charger la CA publique comme confiance du processus. Les exports d'un terminal ne sont pas partagés :
-
-```sh
-export BUNNY_QUAL_ENV="$HOME/.config/bunny-talks/qualification/api.env"
-export BUNNY_3C2_WORK="$(BUNNY_API_ENV_FILE="$BUNNY_QUAL_ENV" node --input-type=module -e "import { dirname } from 'node:path'; import { readQualificationEnvironment } from './apps/api/local-env.mjs'; console.log(dirname(dirname(readQualificationEnvironment(process.env.BUNNY_API_ENV_FILE).API_TLS_CERT_FILE)))")"
-BUNNY_API_ENV_FILE="$BUNNY_QUAL_ENV" NODE_EXTRA_CA_CERTS="$BUNNY_3C2_WORK/certs/ca.pem" node apps/api/tests/support/qualification-smtp-sink.mjs
-```
-
-```sh
-export BUNNY_QUAL_ENV="$HOME/.config/bunny-talks/qualification/api.env"
-export BUNNY_3C2_WORK="$(BUNNY_API_ENV_FILE="$BUNNY_QUAL_ENV" node --input-type=module -e "import { dirname } from 'node:path'; import { readQualificationEnvironment } from './apps/api/local-env.mjs'; console.log(dirname(dirname(readQualificationEnvironment(process.env.BUNNY_API_ENV_FILE).API_TLS_CERT_FILE)))")"
-BUNNY_API_ENV_FILE="$BUNNY_QUAL_ENV" NODE_EXTRA_CA_CERTS="$BUNNY_3C2_WORK/certs/ca.pem" pnpm --filter @bunny-talks/api dev
-```
-
-Contrôles locaux :
-
-```sh
-curl --fail --silent --show-error --cacert "$BUNNY_3C2_WORK/certs/ca.pem" https://127.0.0.1:30443/health/live
-curl --fail --silent --show-error http://127.0.0.1:8025/messages
-openssl s_client -connect 127.0.0.1:2465 -servername localhost -CAfile "$BUNNY_3C2_WORK/certs/ca.pem" -verify_return_error </dev/null
-if curl --silent --show-error --cacert "$BUNNY_3C2_WORK/certs/unknown-ca.pem" https://127.0.0.1:30443/health/live; then exit 1; fi
-if curl --silent --show-error --resolve wrong.invalid:30443:127.0.0.1 --cacert "$BUNNY_3C2_WORK/certs/ca.pem" https://wrong.invalid:30443/health/live; then exit 1; fi
-if curl --silent --show-error --tlsv1.0 --tls-max 1.1 --cacert "$BUNNY_3C2_WORK/certs/ca.pem" https://127.0.0.1:30443/health/live; then exit 1; fi
-```
-
-La véritable requête d'inscription de 3C3/3C4 est distincte : elle conserve PwnedPasswords et requiert l'accès HTTPS sortant décrit plus haut. Aucun message ne doit être envoyé vers une boîte réelle.
-
-### 11. Arrêt et conservation
-
-Arrêter Nest et SMTP avec `Ctrl-C` dans leurs terminaux. Arrêter PostgreSQL sans supprimer le conteneur ni le volume :
-
-```sh
-BUNNY_API_ENV_FILE="$BUNNY_QUAL_ENV" docker compose --env-file "$BUNNY_QUAL_ENV" -f compose.yaml -f apps/api/tests/support/compose.qualification-persistent.yaml -p bunny-talks-3c2-qualification stop
-```
-
-Ne pas exécuter `down -v`, `volume rm`, `migrate reset` ou `migrate dev`. Garder `api.env` et son volume ensemble; les certificats temporaires peuvent expirer/disparaître sans rendre PostgreSQL inaccessible. La qualification Android ne commence qu'après 3C2-C.
-
-### Prérequis de preuve 3C2-C
-
-3C2-C conserve `BUNNY_CRYPTO_QUALIFICATION=initialization`, `EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization` et l'origine HTTPS `https://10.0.2.2:30443`; aucun cleartext ni confiance globale n'est ajouté. La préparation statique de ce jalon est décrite ci-dessous. Le contrôle Android reste à exécuter après revue : trust limité au nom d'hôte, refus de CA et de nom incorrects, absence de requête après redirection, écoute API/SMTP strictement loopback, identité et provenance APK, bundle Hermes embarqué et `__DEV__ = false` à l'exécution. La configuration seule ne constitue pas ces preuves.
+3C2-C conserve `BUNNY_CRYPTO_QUALIFICATION=initialization`, `EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization` et l'origine HTTPS `https://10.0.2.2:30443`; aucun cleartext ni confiance globale n'est ajouté. La préparation statique de ce jalon est décrite ci-dessous. La campagne Android prévoyait de vérifier : trust limité au nom d'hôte, refus de CA et de nom incorrects, absence de requête après redirection, écoute API/SMTP strictement loopback, identité et provenance APK, bundle Hermes embarqué et `__DEV__ = false` à l'exécution. La configuration seule ne constitue pas ces preuves.
 
 ### Résultats du premier lancement 3C2-C — 29 novembre 2026
 
@@ -303,13 +249,13 @@ Le premier APK Debug de qualification a été construit puis inspecté avec succ
 
 Au lancement du bundle, Expo Dev Launcher a affiché `Cannot create devtools websocket connections in embedded environments` avant le rendu de l’hôte. Le diagnostic HTTPS n’a pas été déclenché. Le démarrage est `FAIL` et les essais TLS de cette invocation sont `NOT_RUN`.
 
-J1 supprime le réglage Gradle `devEnabled=true`, conserve le profil `initialization` existant et utilise le bundle Hermes embarqué `--dev false`. L’activation de l’hôte est séparée de `__DEV__` et reste conditionnée au profil explicite, à Android et à l’origine exacte `https://10.0.2.2:30443`. La correction est préparée, le nouveau build et le runtime sont `NOT_RUN`. L’APK initial en échec et ses empreintes restent conservés dans `/tmp/bunny-talks-3c2c.LXxHjO2B`.
+J1 supprime le réglage Gradle `devEnabled=true`, conserve le profil `initialization` existant et utilise le bundle Hermes embarqué `--dev false`. L’activation de l’hôte est séparée de `__DEV__` et reste conditionnée au profil explicite, à Android et à l’origine exacte `https://10.0.2.2:30443`. La [clôture technique](#clôture-technique-3c2-c) consigne les observations du nouveau build et du runtime. Le répertoire de travail d’origine a disparu après les interruptions et redémarrages.
 
-### Préparation statique Android 3C2-C — après revue seulement
+### Préparation statique Android 3C2-C
 
 Le transport applicatif reste le module Expo `ApplicationHttps` et OkHttp. L'action **Vérifier HTTPS et refus TLS OkHttp** de l'écran existant `initialization` envoie une seule série de GET sans identifiant : succès `/health/live` sur l'origine réelle, puis essais contre une autorité inconnue, un SAN incorrect, le HTTP en clair et une redirection. Aucun écran, module natif ou profil Expo supplémentaire n'est créé. L’action rapporte la vraie valeur de `__DEV__`, distincte de l’autorisation du profil. Dans cette campagne, le bundle embarqué est compilé `--dev false`; le profil explicite initialization active l’hôte. Le propriétaire d’activité 3C1 réserve la série avant la première requête et bloque les autres actions et le changement de panneau. L’arrêt, l’abandon local et le démontage interrompent la série. L’arrêt et l’abandon attendent que le diagnostic se termine côté JavaScript avant de poursuivre leurs opérations sur la façade. L’adaptateur transmet la demande d’annulation native. La fermeture effective sur le réseau reste à observer. Le nominal peut être `PASS`; les refus négatifs restent `INFO` tant que l'oracle fixture côté serveur ne les a pas corroborés. Une exception OkHttp isolée ne prouve pas sa cause, et le rejet client d'une redirection ne prouve pas la non-livraison.
 
-L'init Gradle historique `qualification/android/https-qualification.init.gradle` reste réservé à son APK fixture : il change l'identifiant, l'entrée JS et le profil natif, et autorise du HTTP. La nouvelle configuration 3C2-C est distincte. Le XML 3C2-C réside sous `qualification/android/initialization-https/res/xml`. Le script le place avec le certificat public normalisé dans le répertoire transmis explicitement au source set Debug. L’init dédié raccorde aussi l’overlay de manifeste et désactive Release. Le banc historique conserve son overlay et ses sources sous `qualification/android/res`. Le [`base-config` et le `domain-config` Android](https://developer.android.com/privacy-and-security/security-config) conservent les ancres système, interdisent le cleartext et ajoutent la CA de qualification au seul hôte exact `10.0.2.2`; il n'y a ni `includeSubdomains` ni `debug-overrides`. La CA est ainsi limitée au nom d'hôte par la sélection Android de configuration; Network Security Config ne sélectionne pas le port, donc cette confiance couvre toutes les connexions TLS à `10.0.2.2`, notamment les ports 30443 et 29443–29447, pas l'origine complète. OkHttp conserve les contrôles système de chaîne et de nom. Le XML Android accepte une chaîne hôte littérale comme valeur `<domain>` et le code plateforme sélectionne la règle par égalité exacte; la prise en charge IP effective reste à confirmer sur API 37 par l'essai nominal et les refus.
+L'init Gradle historique `qualification/android/https-qualification.init.gradle` reste réservé à son APK fixture : il change l'identifiant, l'entrée JS et le profil natif, et autorise du HTTP. La nouvelle configuration 3C2-C est distincte. Le XML 3C2-C réside sous `qualification/android/initialization-https/res/xml`. Le script le place avec le certificat public normalisé dans le répertoire transmis explicitement au source set Debug. L’init dédié raccorde aussi l’overlay de manifeste et désactive Release. Le banc historique conserve son overlay et ses sources sous `qualification/android/res`. Le [`base-config` et le `domain-config` Android](https://developer.android.com/privacy-and-security/security-config) conservent les ancres système, interdisent le cleartext et ajoutent la CA de qualification au seul hôte exact `10.0.2.2`; il n'y a ni `includeSubdomains` ni `debug-overrides`. La CA est ainsi limitée au nom d'hôte par la sélection Android de configuration; Network Security Config ne sélectionne pas le port, donc cette confiance couvre toutes les connexions TLS à `10.0.2.2`, notamment les ports 30443 et 29443–29447, pas l'origine complète. OkHttp conserve les contrôles système de chaîne et de nom. Le XML Android accepte une chaîne hôte littérale comme valeur `<domain>` et le code plateforme sélectionne la règle par égalité exacte; l’essai nominal J1 et les refus documentent l’usage de cette adresse sur API 37.
 
 Avec React Native **0.86.3** installé et le `bundleCommand = "export:embed"` généré par Expo 57.0.25, le plugin Gradle utilise par défaut `debuggableVariants=["debug"]`, donc omet le bundle Debug. Une fois `debuggableVariants=[]`, la tâche `createBundleDebugJsAndAssets` inclut Hermes mais positionne par défaut `devEnabled=false` et lance l'export avec `--dev false`. L’init 3C2-C laisse le mode de bundle natif par défaut à `--dev false`. Le plugin React Native utilise `debuggableVariants=[]` pour embarquer le bundle Hermes dans le Debug. La variable Expo publique `EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization`, déjà limitée à l’entrée embarquée de qualification, autorise l’hôte même avec `__DEV__ = false`. Le diagnostic doit rapporter séparément le profil autorisé et cette valeur réelle. L’APK Debug embarque Hermes et le marqueur `EXDevClientEmbeddedBundle=true`. Le manifeste reprend le marqueur `EXDevClientEmbeddedBundle=true` de la qualification HTTPS historique afin de sélectionner le bundle embarqué au démarrage sans Metro. Le profil historique `initialization` continue de choisir le paquet `fr.bunnytalks.mobile.cryptoinitialization` et l'entrée `qualification/crypto/entry.tsx` au moyen de son init Gradle existant.
 
@@ -323,7 +269,7 @@ Get-ChildItem "$Sdk\system-images" -Directory | Where-Object Name -in @('android
 & "$Sdk\platform-tools\adb.exe" devices -l
 ```
 
-Procédure historique de création envisagée avant J1 : dans Android Studio, créer `Bunny_Talks_Qualification_API_37` avec l'image Google Play x86_64 API 37, 4 CPU, 4096 MB RAM et 8192 MB de stockage. L'AVD utilisé ensuite pour J1 a été rapporté avec 2 CPU, MemTotal 4007044 kB, 4 Gio de RAM configurée et 10 Go de stockage configuré. Ces observations remplacent les paramètres proposés pour cette campagne. WHPX est déjà rapporté utilisable; ne modifier ni hyperviseur, ni image système, ni pare-feu. La procédure détaillée d'identité ADB ci-dessous ne s'exécute qu'après création et démarrage ultérieurs, après revue.
+Procédure historique de création envisagée avant J1 : dans Android Studio, créer `Bunny_Talks_Qualification_API_37` avec l'image Google Play x86_64 API 37, 4 CPU, 4096 MB RAM et 8192 MB de stockage. L'AVD utilisé ensuite pour J1 a été rapporté avec 2 CPU, MemTotal 4007044 kB, 4 Gio de RAM configurée et 10 Go de stockage configuré. Ces observations remplacent les paramètres proposés pour cette campagne. WHPX est déjà rapporté utilisable; ne modifier ni hyperviseur, ni image système, ni pare-feu. La procédure d’identité ci-dessous s’applique à chaque démarrage manuel.
 
 Après création et démarrage manuel de ce seul AVD, confirmer son nom et son identité avant toute commande ADB opérationnelle :
 
@@ -338,50 +284,9 @@ $Serial = '<serial affiché pour Bunny_Talks_Qualification_API_37 après confirm
 
 Contrôles d'identité conservés pour chaque session ADB : continuer uniquement si le nom retourné est celui de l'AVD dédié, l'état ADB est `device`, l'API est `37` et l'ABI est `x86_64`. Toutes les commandes ADB opérationnelles utilisent le serial relevé au début de la session avec `-s $Serial`. Le nom retourné par `adb emu avd name` vérifie l'identité de l'AVD; un serial observé antérieurement tel que `emulator-5554` ne doit pas être supposé permanent. Arrêter si le nom ne désigne pas l'AVD dédié.
 
-#### Préconditions du premier build de qualification
+#### Build et inspection
 
-Attendre la revue de ces corrections avant tout build. Disposer de Node, du JDK, du SDK/NDK et des dépendances installées du workspace. Prévoir l’espace temporaire pour la copie du workspace et les sorties natives. La copie seule a occupé environ 900 Mio sur l’environnement inspecté. Utiliser la CA publique déjà émise pour l’API et la fixture, vérifier la validité des certificats pour la campagne et fournir au script le chemin absolu de ce seul PEM sous `/tmp`. Le script refuse les liens symboliques, les fichiers du dépôt, les certificats non-CA et toute entrée contenant du contenu supplémentaire, dont les chaînes et clés. Il vérifie le DER et produit un PEM contenant un unique certificat.
-
-```sh
-cd /home/nicolas/bunny-talks
-bash apps/mobile/qualification/android/build-initialization-debug.sh '/tmp/<répertoire-certificats>/ca.pem'
-```
-
-Le staging conserve l’arborescence pnpm, ses liens relatifs et les fichiers de workspace reconnus par Metro. Les dépendances installées sont copiées avec leurs sources natives, en excluant les sorties de build Android et les caches Gradle de projet. Expo est lancé directement par son entrée Node dans cette copie et génère Android. Gradle s’exécute depuis `apps/mobile/android` avec les deux init sous `../qualification` et la tâche `:app:assembleDebug`. Le répertoire de travail et les ressources de préparation sont supprimés en sortie. L’APK, le manifeste fusionné, les versions, l’empreinte de la CA et le journal restent dans un répertoire `/tmp/bunny-talks-3c2c.*` privé. Le script ne lit ni clé privée opérationnelle ni configuration backend.
-
-#### Inspection de l’APK de qualification avant installation
-
-Avant installation, définir `APK` sur le chemin `/tmp/.../app-debug.apk` affiché par le script et `PUBLIC_CA` sur le même chemin explicite fourni en entrée. Inspecter l'APK avec Android Studio **Build → Analyze APK** ou les outils SDK du même build. Sous WSL, les contrôles d'inventaire et d'empreinte sont :
-
-```sh
-RUN_DIR='/tmp/bunny-talks-3c2c.<identifiant-imprimé>'
-APK="$RUN_DIR/app-debug.apk"
-PUBLIC_CA='/tmp/<répertoire-certificats>/ca.pem'
-SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Définir ANDROID_HOME ou ANDROID_SDK_ROOT}}
-AAPT="$SDK/build-tools/36.0.0/aapt"
-"$AAPT" dump badging "$APK" | rg 'package:|application-debuggable|native-code:'
-unzip -Z1 "$APK" | rg 'assets/index.android.bundle|lib/x86_64/.*hermes.*\.so|bunny_initialization_qualification'
-set -o pipefail
-unzip -p "$APK" res/raw/bunny_initialization_qualification_ca.pem \
-  | cmp - <(openssl x509 -in "$PUBLIC_CA" -outform PEM)
-unzip -p "$APK" res/raw/bunny_initialization_qualification_ca.pem \
-  | openssl x509 -noout -fingerprint -sha256 \
-  | cmp - "$RUN_DIR/ca-fingerprint.txt"
-(cd "$RUN_DIR" && sha256sum -c SHA256SUMS)
-unzip -p "$APK" assets/index.android.bundle > "$RUN_DIR/index.android.bundle"
-sha256sum "$RUN_DIR/index.android.bundle"
-strings "$RUN_DIR/index.android.bundle" | rg -F 'https://10.0.2.2:30443'
-rg 'networkSecurityConfig|EXDevClientEmbeddedBundle|android:debuggable' "$RUN_DIR/merged-AndroidManifest.xml"
-if unzip -Z1 "$APK" | rg -i '\.(key|p12|pfx|jks|keystore)$'; then
-  echo 'Unexpected private-key artifact in APK' >&2
-  exit 1
-fi
-```
-
-- `aapt dump badging <APK>` : paquet exact `fr.bunnytalks.mobile.cryptoinitialization`, `application-debuggable`, version 0.1.0 et ABI native x86_64; l'inventaire ZIP : bibliothèques Hermes/SQLite attendues et `assets/index.android.bundle` embarqué.
-- `apkanalyzer manifest print <APK>` ou `aapt dump xmltree <APK> AndroidManifest.xml` : `networkSecurityConfig` attendu, permission Internet, application Debug, aucune permission/option cleartext supplémentaire. Inspecter aussi le manifeste fusionné `merged-AndroidManifest.xml` conservé par le script, dont le `networkSecurityConfig` et le marqueur `EXDevClientEmbeddedBundle=true` doivent correspondre.
-- Dans les ressources APK, présence de `bunny_initialization_qualification_network_security` et de l'unique `bunny_initialization_qualification_ca.pem`; comparer le PEM complet avec le PEM public normalisé, puis l’empreinte SHA-256 du certificat avec celle calculée au staging. Tout écart bloque l’installation. Confirmer l'absence de fichiers `.key`, `.p12`, keystores privés, chaînes `PRIVATE KEY` et secrets. Enregistrer le SHA-256 de l’APK et du bundle extrait ainsi que l’empreinte SHA-256 du certificat public, sans archiver la clé ni des sorties contenant des secrets.
-- La sortie conservée `$RUN_DIR/gradle.log` doit montrer l’export `--dev false`. Le prochain lancement Android doit confirmer `__DEV__ = false` et le rendu de l’hôte.
+Utiliser `pnpm android:build initialization-https` avec la CA publique du profil durable ou `--ca /chemin/absolu/ca-publique.pem`. Le [guide local](local-development.md#construire-un-apk-android) décrit aussi les profils d’isolation. Conserver les empreintes APK, Hermes et CA et le résultat de l’inspection dans le relevé de qualification. Pour l’APK historique, le [banc séparé](native-https-foundation.md#préparer-la-fixture-et-requalifier-android) conserve sa recette propre.
 
 #### Installation et lancement pour la qualification native
 
@@ -423,37 +328,101 @@ Utiliser une instance de fixture dédiée et une seule invocation du bouton. Apr
 
 L'action de diagnostic de l'application doit être déclenchée une fois, à la demande. Aucun des GET de vérification ne porte Bearer, cookie, corps ni secret. L'action n'interroge pas le serveur en arrière-plan et n'effectue pas de retry. Ne pas lancer de parcours d'inscription, session ou amorçage 3C3 pendant cette étape.
 
-#### Contrôles d’isolation obligatoires avant clôture de 3C2-C
+### Clôture technique 3C2-C
 
-Après revue, utiliser un stage temporaire distinct par profil. Depuis la racine du dépôt, créer chaque stage avec `STAGE=$(bash apps/mobile/qualification/android/stage-android.sh)`. Lancer Expo avec un environnement nettoyé qui conserve uniquement les variables d’environnement nécessaires à Node, au JDK et au SDK Android. Ajouter `EXPO_NO_GIT_STATUS=1` et `EXPO_NO_DOTENV=1`. Appliquer les mêmes variables de profil aux deux commandes, dans un sous-shell propre à chaque profil.
+La revue technique et la validation opérationnelle de 3C2-C et de la consolidation de l’outillage local sont acceptées par le développeur. Les observations J1 sont conservées ci-dessous. La validation opérationnelle finale utilise la CA durable et le nouvel APK Initialization HTTPS. 3C3 est la prochaine étape.
 
-```sh
-cd "$STAGE/apps/mobile"
-node ./node_modules/expo/bin/cli prebuild --platform android --no-install
-cd android
-# Standard, sans variable de profil
-./gradlew :app:assembleDebug :app:assembleRelease
-# Dans un stage distinct : synthetic, avec les deux variables de profil à synthetic
-./gradlew -I ../qualification/crypto/android.init.gradle :app:assembleDebug
-# Dans un stage distinct : initialization sans HTTPS, avec les deux variables à initialization
-./gradlew -I ../qualification/crypto/android.init.gradle :app:assembleDebug
-```
+#### Initialization J1
 
-Les deux marqueurs sont `BUNNY_CRYPTO_QUALIFICATION` et `EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION`. Pour ces trois stages, garder l’origine HTTPS 3C2-C, l’init HTTPS dédié et la propriété des ressources hors de l’invocation. Les APK attendus sont sous `app/build/outputs/apk/debug/app-debug.apk` et, pour standard Release, `app/build/outputs/apk/release/app-release.apk`. Couvrir aussi le banc HTTPS historique en suivant sa [procédure dédiée](native-https-foundation.md#préparer-la-fixture-et-requalifier-android) dans un stage séparé, sans y ajouter l’init ou la CA 3C2-C. Un APK historique conservé peut servir à ce contrôle si sa provenance établit la configuration à vérifier.
+Observations rapportées par le développeur sur `Bunny_Talks_Qualification_API_37` (Google Play API 37, x86_64). L’APK Debug `fr.bunnytalks.mobile.cryptoinitialization` a été inspecté et son identité installée vérifiée. Le bundle Hermes a été exporté avec `--dev false` et l’hôte a affiché `__DEV__ = false`. Le nominal HTTPS OkHttp vers NestJS a réussi.
 
-Pour **chaque** APK, inspecter le manifeste compilé, la table de ressources et l’inventaire ZIP. Confirmer l’absence du XML et de la CA 3C2-C ainsi que de toute référence à la configuration 3C2-C. Vérifier l’absence de `EXDevClientEmbeddedBundle=true` dans standard Debug/Release, synthetic et initialization sans HTTPS. Le banc HTTPS historique conserve ce marqueur, son propre XML et sa propre CA. Comparer l’empreinte de tout certificat incorporé dans les ressources de confiance de ces APK avec l’empreinte 3C2-C et confirmer leur différence. Conserver les identifiants, profils, empreintes et résultats assainis avant de supprimer les seuls stages jetables. Un profil manquant ou une inclusion inattendue bloque la clôture.
+| Empreinte SHA-256 | Valeur                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------- |
+| APK J1            | `4dced4efd2a70c633109aa44358a0f7574fcd66924b339edd20a189bda7aff6c`                                |
+| Bundle Hermes     | `b9ad18c21a592f197d87505946ff3c9adeb632d7181d2736348abceaf326cb35`                                |
+| CA publique       | `9C:DC:43:8B:84:5C:F5:1C:E1:C3:A4:D4:84:B7:BA:55:8C:7C:C5:24:D7:3F:84:34:E9:48:F9:9E:16:03:B8:0E` |
 
-#### Limites et propreté
+L’oracle rapporte `overflow=false` avant et après. Les cinq connexions TCP de précontrôle étaient fermées sans octets ni événements HTTP. Après invocation, une nouvelle connexion `unknown` a reçu des octets sans TLS établi ni HTTP. Une nouvelle connexion `wrong` a établi TLS 1.3 côté fixture sans HTTP. Une nouvelle connexion `A` a porté le GET `/v1/https-qualification/standard-json/redirect/307/host`, suivi d’une réponse 307. Aucun nouvel événement ni connexion vers `B` ou `C`. Aucun Bearer ni cookie sur la requête observée.
 
-Cette passe s’arrête pour revue avant le premier build. Les vérifications sur les sources et les simulations ne constituent pas une preuve du manifeste fusionné de 3C2-C, de l’APK installé ou du transport natif. Les contrôles d’isolation sur APK restent obligatoires. Les procédures ADB, l’image Google Play existante, Pixel_8 et les preuves B1/3B et HTTPS historiques sont conservés. Aucun nettoyage supplémentaire de prototype ou de preuve n’a été identifié.
+Le refus du schéma HTTP est établi à la garde applicative, corroboré par l’absence de requête sur `C`. La politique Android de cleartext repose sur l’inspection de la configuration du binaire. Les observations laissent ouverte la fermeture réseau native après annulation. Aucun parcours métier 3C3 n’a été exécuté.
+
+Les APK initial et J1 ont été récupérés et authentifiés avec leurs empreintes originales. Les répertoires temporaires d’origine ont disparu. Les journaux et instantanés originaux sont indisponibles. Le résumé de l’oracle reprend les observations transmises pendant la campagne.
+
+#### Isolation des quatre APK
+
+Le développeur a construit et inspecté les quatre APK avec `aapt` et l’inventaire ZIP. Les identifiants, modes et ABI x86_64 attendus ont été observés.
+
+| Profil                          | Identifiant                                 | SHA-256 APK                                                        |
+| ------------------------------- | ------------------------------------------- | ------------------------------------------------------------------ |
+| Standard Debug                  | `fr.bunnytalks.mobile`                      | `e173ad6bcfb85ab5407463485e03195947340de7273493fc9b063b4b9b0abe92` |
+| Standard Release                | `fr.bunnytalks.mobile`                      | `510527ba1444b96477d851d44ec5690af121a82faa252a7e91a4440600b4bd78` |
+| Synthetic Debug                 | `fr.bunnytalks.mobile.cryptoqualification`  | `7f6094d4f0c404786c0307c985a53f5052507be4e0aa90a6ab249b25ca2bf801` |
+| Initialization Debug sans HTTPS | `fr.bunnytalks.mobile.cryptoinitialization` | `4646434af3402f6332996b6d5cd722c4f659ce021c462127950a972c418509d5` |
+
+Les inspections ciblées n’ont détecté ni `networkSecurityConfig`, ni `EXDevClientEmbeddedBundle`, ni ressource 3C2-C ou extension de fichier de clé privée recherchée. La portée est statique et limitée aux noms et propriétés examinés. Les manifestes Debug autorisent le cleartext et les sauvegardes Android. Le durcissement des sauvegardes et du transport figure parmi les [conditions avant production](../security/threat-model.md#conditions-android-avant-production). Pour les deux derniers builds, le développeur rapporte 3 min 16 s pour Synthetic, 2 min 56 s pour Initialization et 7,1 Gio de RAM disponible après arrêt des daemons et nettoyage des stages. Ces temps concernent les commandes de la campagne manuelle.
+
+#### APK HTTPS historique retrouvé sur Pixel_8
+
+L’APK de 76 428 184 octets a le SHA-256 `b8af108674d1a5c8487ff1f961c6f0cc82960e9929ff9248978ca62ded85dabc`. Identifiant `fr.bunnytalks.mobile.httpsqualification`, version 0.1.0, versionCode 1, compileSdk 36, Debug x86_64. Le manifeste référence `networkSecurityConfig=0x7f150000`, résolu en `xml/bunny_https_qualification`, et `EXDevClientEmbeddedBundle=true`. Le ZIP contient `assets/index.android.bundle`, `res/xml/bunny_https_qualification.xml` et `res/raw/bunny_https_qualification_ca.pem`. L’inspection n’a détecté aucune ressource `bunny_initialization` ni extension de clé privée recherchée. Le XML compilé interdit le cleartext par défaut, l’autorise pour `10.0.2.2` et référence la CA historique dans `debug-overrides`. Son empreinte SHA-256 est `95:DF:08:41:03:44:71:02:A8:1F:3F:4C:0A:6F:DD:50:8C:6A:9B:D8:99:8F:F1:25:6B:E9:29:0A:CD:57:D1:FD`, distincte de celle de J1.
+
+L’inspection ciblée du binaire retrouvé est satisfaisante. Son empreinte diffère des deux candidates des rapports de référence et sa révision source exacte reste inconnue. Les résultats d’exécution historiques restent attachés à leurs candidates identifiées. Les contrôles statiques actuels portent sur les entrées, les overlays et les ressources des deux bancs. **Décision de revue : le développeur accepte cette limite de provenance et clôt la recherche d’artefacts.**
+
+#### Vérifications de l’automatisation
+
+Codex a exécuté 46 tests mobiles et 69 tests API ciblés, la compilation API et ses dépendances, les typechecks API et mobile, ESLint, Prettier et la vérification de syntaxe des scripts Bash. Les essais utilisent des processus de test sur ports éphémères, des certificats factices et des compilations Android simulées. Les contrôles couvrent le refus des entrées incohérentes, la conservation de l’APK après échec, l’arrêt du superviseur, la protection des processus tiers et le renouvellement des certificats sous la même CA.
+
+Le banc Groovy a vérifié les cinq configurations de source sets et le refus d’un profil incohérent. Pour Initialization HTTPS, il contrôle directement `react.debuggableVariants == []`. L’inspecteur APK a été exercé avec un APK synthétique produit par AAPT2. Le client Prisma local a été régénéré puis recompilé. Prisma reformate le schéma embarqué à la génération. Le contrôle initial de démarrage comparait les dates de modification. La correction R1 remplace ce contrôle par une comparaison du schéma embarqué avec une copie canonique obtenue par `prisma format`.
+
+La revue de consolidation R1 et R2 a exécuté 35 tests dans les suites du superviseur et de `db:up`. La comparaison accepte le schéma courant remis en forme par Prisma 7.10.1 et refuse un client obsolète dont les fichiers portent des dates plus récentes. Après disparition brutale du superviseur, le second démarrage attend l’arrêt du compilateur simulé et de son processus d’écriture. Un essai distinct couvre l’arrêt du client PostgreSQL simulé et de son sous-processus synchrone. Les essais utilisent des ports éphémères et des doublures de Docker et de la compilation.
+
+#### Première validation opérationnelle et correction M1
+
+- **Build Android standard — PASS rapporté par le développeur.** La compilation a duré 2 min 48 s, avec 367 tâches exécutées. L’inspection et la publication automatiques ont réussi pour `fr.bunnytalks.mobile`, Debug x86_64. Le fichier `~/.cache/bunny-talks/android/standard.apk` affichait 69 M, avec le mode `0600` et le SHA-256 `46f3e65eb0580f95414ab41d315f2440d5c9f9adf5de4021e6517bc2ba4faa35`. Après compilation, la RAM disponible était de 6,3 Gio sur 7,7 Gio et le swap utilisé de 56 Mio.
+- **Démarrage standard — FAIL rapporté sur Metro.** La vérification Prisma, la compilation des quatre packages et les trois authentifications PostgreSQL ont réussi. Expo CLI a refusé la combinaison `--offline --localhost` et le superviseur s’est arrêté. `dev:status` a ensuite affiché `Standard: no active supervisor.` et `PostgreSQL 15432: healthy.`.
+
+M1 conserve `--localhost`, qui sélectionne l’écoute Metro sur `127.0.0.1` dans Expo CLI 57.0.34. Le mode hors ligne passe par `EXPO_OFFLINE=1`. L’APK standard publié reste utilisable.
+
+#### Validation opérationnelle de M1 et correction M2
+
+Le développeur confirme le démarrage de NestJS et de Metro, l’état sain de PostgreSQL sur 15432 et le bon fonctionnement de `dev:status` et de `dev:down`. Les redémarrages ont réutilisé la compilation API. Après l’arrêt, seul PostgreSQL restait en écoute parmi les ports 3000, 8082 et 15432.
+
+Metro signalait toutefois que le mode CI désactivait la surveillance des fichiers. M2 retire `CI=1` de l’environnement de Metro et relaie sa sortie standard par un tube pour maintenir Expo en mode terminal non interactif. Le développeur confirme la disparition de l’avertissement, l’installation de l’APK standard sur l’AVD dédié, le succès d’ADB reverse sur 8082, le rendu du produit et l’actualisation automatique après modification de l’écran. La modification a été chargée par Metro avec l’APK déjà installé. Deux avertissements demeurent sans blocage du rendu. La cause exacte de l’avertissement de résolution des ressources du manifeste Expo reste inconnue. La dépréciation de `SafeAreaView` sera traitée lors du développement du produit.
+
+#### CA durable et build Initialization HTTPS
+
+Le développeur confirme la création et l’utilisation de la CA durable. Son empreinte SHA-256 `63:E5:59:F2:2D:90:48:A8:51:05:00:AC:38:6A:5F:F8:62:1B:1A:E5:1A:40:C7:4E:03:99:D3:2B:04:B5:23:0B` correspond exactement à celle inspectée dans le nouvel APK. La CA est valide du 30 novembre 2026 à 20:00:36 UTC au 27 novembre 2036 à 20:00:36 UTC. Cette campagne couvre la création de la CA et son utilisation initiale. Le renouvellement réel de la CA et celui du certificat serveur sont `NOT_RUN` dans cette campagne. Un renouvellement du certificat serveur sous la même CA permet de réutiliser l’APK selon la [procédure TLS](local-development.md#ca-durable-et-renouvellement).
+
+Le build Initialization HTTPS a réussi en 3 min 35 s avec 381 tâches exécutées. L’inspection et la publication automatiques ont réussi pour `fr.bunnytalks.mobile.cryptoinitialization`, Debug x86_64, avec Hermes embarqué et une CA de qualification limitée à l’hôte prévu. L’APK extrait de l’émulateur mesure 78 540 796 octets. L’empreinte SHA-256 de l’APK construit, transféré et installé est identique : `e27e51ae9cb0b60e4aba7f78afdd11adbe88d7fbf0aa801afdd53b0067836671`. Le bundle Hermes porte le SHA-256 `b9ad18c21a592f197d87505946ff3c9adeb632d7181d2736348abceaf326cb35`, identique à celui de J1. La comparaison porte uniquement sur le bundle JavaScript embarqué. Elle ne permet pas de conclure à l’identité de l’ensemble du code natif.
+
+#### Superviseur du profil qualification
+
+Le développeur rapporte `SMTP TLS: ready`, `NestJS: ready` et PostgreSQL en état sain sur 15433. La requête HTTPS `/health/live` depuis WSL a réussi avec la CA durable. À l’arrêt, aucun superviseur de qualification n’était actif et les ports 30443, 2465, 8025 et 8082 étaient libres. Les deux instances PostgreSQL, sur 15432 et 15433, ont été préservées. Le redémarrage a retrouvé l’état `ready` sans recompilation API observée.
+
+L’appel à `dev:down --qualification` a constaté que le superviseur était déjà arrêté. La preuve d’arrêt actif du mécanisme commun provient du profil standard et des tests automatisés.
+
+#### Requalification HTTPS avec la CA durable
+
+Sur l’AVD `Bunny_Talks_Qualification_API_37` (Android API 37, x86_64), le développeur a généré les certificats négatifs avec `dev:tls negative`. OpenSSL a confirmé le certificat nominal pour `10.0.2.2`, le certificat `wrong` signé par la CA durable mais rejeté pour cette IP (erreur 64), et le certificat `unknown` valide pour sa propre CA et l’IP attendue mais rejeté sous la CA durable (erreur 20).
+
+Le diagnostic Android et l’oracle ont confirmé **5/5 PASS** dans le périmètre ciblé. Avant l’invocation, `overflow=false`, aucun événement HTTP et cinq connexions TCP de précontrôle fermées sans octets ni TLS. Après l’unique invocation, `overflow=false` et les cinq connexions initiales étaient inchangées.
+
+| Nouvelle connexion | Observation côté fixture                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------- |
+| 6, `unknown`       | Octets reçus, TLS non établi, fermeture sans HTTP.                                                |
+| 7, `wrong`         | TLS 1.3 établi, fermeture sans HTTP.                                                              |
+| 8, `A`             | TLS 1.3, GET `/v1/https-qualification/standard-json/redirect/307/host`, réponse 307 et fermeture. |
+
+L’oracle n’a relevé aucune nouvelle connexion ni requête vers `B` ou `C`, et la requête observée ne portait ni Bearer ni cookie. Depuis l’application, le nominal `/health/live` a réussi et `__DEV__ = false` a été observé. Aucune action métier n’a été exécutée. Le refus du HTTP clair porte sur la garde du transport applicatif. La politique réseau Android reste couverte par l’inspection ciblée du binaire. Les cinq scénarios ont reproduit les résultats de J1.
+
+La clôture porte sur ces résultats Android en émulation et sur l’outillage local. La qualification métier, la résilience, iOS, les appareils physiques, la sécurité de production ainsi que les risques ouverts d’OpenE2EE relèvent des étapes ultérieures. Les preuves conservées ici se limitent à la synthèse, aux empreintes et à la procédure de reproduction.
 
 ## État des preuves
 
-| Domaine             | Observation établie                                                                                                                                                                                                                                                             | Travail ouvert                                                                                                                                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SDK OpenE2EE 14.5.0 | Régressions Node et migration locale 14.4.0 → 14.5.0. Diagnostic OpenE2EE sur Android/Hermes.                                                                                                                                                                                   | Nouvelle réouverture après arrêt forcé sur la composition actuelle, provenance et qualification des autres environnements.                                                                                                        |
-| SQLCipher et coffre | Essais Android/Hermes avec état factice, refus de certaines clés et réouverture observée dans les versions historiques. Argon2id natif : quatre vecteurs courts et un calcul complet réussis avec sorties comparées aux références sur Android 17/Hermes.                       | Rejouer l’isolement et la réouverture après arrêt forcé, avec le même état et le même identifiant. Qualification complète encore ouverte : appareil physique, pic mémoire, interruptions, iOS, provenance complète et production. |
-| HTTPS               | OkHttp sur AVD Android 17 x86_64 : 33/33 scénarios sur la candidate debug corrigée, chevauchement, fermeture bornée, rejet natif, absence de troisième émission et APK construit/installé identique. Candidate URLSession, démarrage Release et laboratoire iOS sur simulateur. | Parcours métier iOS, appareils physiques, mémoire, énergie, transport déployé et qualification de production. La qualification Android porte uniquement sur la fixture indiquée.                                                  |
+| Domaine             | Observation établie                                                                                                                                                                                                                                                                                                                               | Travail ouvert                                                                                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SDK OpenE2EE 14.5.0 | Régressions Node et migration locale 14.4.0 → 14.5.0. Diagnostic OpenE2EE sur Android/Hermes.                                                                                                                                                                                                                                                     | Nouvelle réouverture après arrêt forcé sur la composition actuelle, provenance et qualification des autres environnements.                                                                                                        |
+| SQLCipher et coffre | Essais Android/Hermes avec état factice, refus de certaines clés et réouverture observée dans les versions historiques. Argon2id natif : quatre vecteurs courts et un calcul complet réussis avec sorties comparées aux références sur Android 17/Hermes.                                                                                         | Rejouer l’isolement et la réouverture après arrêt forcé, avec le même état et le même identifiant. Qualification complète encore ouverte : appareil physique, pic mémoire, interruptions, iOS, provenance complète et production. |
+| HTTPS               | OkHttp sur AVD Android 17 x86_64 : 33/33 scénarios sur la candidate debug corrigée, chevauchement, fermeture bornée, rejet natif, absence de troisième émission et APK construit/installé identique. Cinq scénarios 3C2-C avec la CA durable sur Initialization HTTPS. Candidate URLSession, démarrage Release et laboratoire iOS sur simulateur. | Parcours métier iOS, appareils physiques, mémoire, énergie, transport déployé et qualification de production. Les résultats Android sont limités aux candidates et aux scénarios décrits.                                         |
 
 Pour préparer une réouverture, relever le paquet, la version, le mode de build et le PID initial. Vérifier la présence du témoin assaini avant arrêt forcé, puis sa comparaison au même état sur un nouveau PID. En cas de clé absente ou invalide, exiger le refus sans recréation des données. Utiliser un environnement isolé pour les scénarios d’état neuf. Les noms et le plan de séparation des entrées figurent dans l’[architecture mobile](mobile-architecture.md#isolation-des-diagnostics-cryptographiques).
 

@@ -1,14 +1,13 @@
 import { Buffer } from 'node:buffer';
-import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { isAbsolute, relative } from 'node:path';
 import { timingSafeEqual, X509Certificate } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import process from 'node:process';
 import { createSecureContext } from 'node:tls';
 import { pathToFileURL } from 'node:url';
 import { SMTPServer } from 'smtp-server';
 import { loadLocalEnv } from '../../local-env.mjs';
+import { assertQualificationServerFiles } from '../../src/qualification-tls-files.ts';
 
 const host = '127.0.0.1';
 const smtpPort = 2465;
@@ -48,18 +47,7 @@ export function createQualificationSmtpSink(env = process.env, ports = {}) {
   const certFile = env.API_TLS_CERT_FILE;
   if (!user || password.length < 16 || !keyFile || !certFile)
     throw new Error('Invalid SMTP sink configuration');
-  const keyLink = lstatSync(keyFile);
-  const keyStat = statSync(keyFile);
-  const relativeKey = relative(realpathSync(tmpdir()), realpathSync(keyFile));
-  if (
-    keyLink.isSymbolicLink() ||
-    !keyStat.isFile() ||
-    (keyStat.mode & 0o077) !== 0 ||
-    isAbsolute(relativeKey) ||
-    relativeKey === '..' ||
-    relativeKey.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)
-  )
-    throw new Error('Unsafe SMTP TLS key permissions');
+  assertQualificationServerFiles(keyFile, certFile);
   const key = readFileSync(keyFile);
   const cert = readFileSync(certFile);
   createSecureContext({ key, cert, minVersion: 'TLSv1.2' });

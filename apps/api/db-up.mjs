@@ -10,8 +10,8 @@ import pg from 'pg';
 import { loadLocalEnv } from './local-env.mjs';
 import { validateLocalMigrationUrl } from './migrate-local.mjs';
 import {
-  validateQualificationContainer,
-  validateQualificationVolume,
+  validateLocalPostgresContainer,
+  validateLocalPostgresVolume,
 } from './qualification-postgres-guard.mjs';
 export { validateQualificationContainer } from './qualification-postgres-guard.mjs';
 
@@ -44,7 +44,7 @@ function composeArgsFor(profile) {
 function assertPortAvailable(port) {
   return new Promise((resolve, reject) => {
     const probe = createServer();
-    probe.once('error', () => reject(new Error('Qualification port is unavailable')));
+    probe.once('error', () => reject(new Error('PostgreSQL port is unavailable')));
     probe.listen(port, '127.0.0.1', () =>
       probe.close((error) => (error ? reject(error) : resolve())),
     );
@@ -174,13 +174,13 @@ export async function startLocalDatabase(
     throw new Error('Impossible de vérifier la configuration Docker Compose');
   }
   validateComposeConfiguration(env, resolved, profile);
-  if (profile === 'qualification' && preflight) await preflight();
+  if (preflight) await preflight();
   try {
     compose(['up', '-d', '--wait', '--wait-timeout', '60', 'postgres'], fixed, profile);
   } catch {
     throw new Error('Échec du démarrage ou du healthcheck PostgreSQL');
   }
-  if (qualification && postflight) await postflight();
+  if (postflight) await postflight();
   const endpoints = [
     {
       user: 'bunny_admin',
@@ -212,6 +212,47 @@ export async function startLocalDatabase(
   }
 }
 
+export function inspectLocalDatabase(profile, env = process.env) {
+  const qualification = profile === 'qualification';
+  const project = qualification ? 'bunny-talks-3c2-qualification' : 'bunny-talks';
+  const volumeName = qualification
+    ? 'bunny-talks-3c2-qualification-data'
+    : 'bunny-talks_bunny_postgres_data';
+  const docker = (args) =>
+    execFileSync('docker', args, {
+      env,
+      encoding: 'utf8',
+      stdio: 'pipe',
+      timeout: 15000,
+    });
+  const ids = docker([
+    'ps',
+    '--all',
+    '--quiet',
+    '--filter',
+    `label=com.docker.compose.project=${project}`,
+    '--filter',
+    'label=com.docker.compose.service=postgres',
+  ])
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (ids.length > 1 || ids.some((id) => !/^[a-f0-9]{12,64}$/.test(id)))
+    throw new Error('Local PostgreSQL container or volume identity mismatch');
+  const container = ids.length ? JSON.parse(docker(['inspect', ids[0]]))[0] : undefined;
+  if (ids.length) validateLocalPostgresContainer(container, profile);
+  try {
+    const volume = JSON.parse(docker(['volume', 'inspect', volumeName]))[0];
+    validateLocalPostgresVolume(volume, profile);
+  } catch (error) {
+    if (container || !String(error?.stderr ?? '').includes('no such volume')) throw error;
+  }
+  return {
+    running: container?.State?.Running === true,
+    healthy: container?.State?.Health?.Status === 'healthy',
+  };
+}
+
 async function main() {
   const shell = { ...process.env };
   const options = process.argv.slice(2);
@@ -238,72 +279,13 @@ async function main() {
         });
       },
       async preflight() {
-        const prefix = composeArgsFor('qualification');
-        const ids = execFileSync('docker', [...prefix, 'ps', '--all', '--quiet', 'postgres'], {
-          cwd: root,
-          env: { ...shell, ...Object.fromEntries(composeKeys.map((key) => [key, env[key]])) },
-          encoding: 'utf8',
-          stdio: 'pipe',
-          timeout: 15000,
-        })
-          .trim()
-          .split(/\s+/)
-          .filter(Boolean);
-        if (ids.length > 1) throw new Error('Qualification container identity mismatch');
-        let container;
-        if (ids.length === 1) {
-          container = JSON.parse(
-            execFileSync('docker', ['inspect', ids[0]], {
-              encoding: 'utf8',
-              stdio: 'pipe',
-              timeout: 15000,
-            }),
-          )[0];
-          validateQualificationContainer(container);
-        }
-        try {
-          const volume = JSON.parse(
-            execFileSync('docker', ['volume', 'inspect', 'bunny-talks-3c2-qualification-data'], {
-              encoding: 'utf8',
-              stdio: 'pipe',
-              timeout: 15000,
-            }),
-          )[0];
-          validateQualificationVolume(volume);
-        } catch (error) {
-          if (!String(error?.stderr ?? '').includes('no such volume')) throw error;
-        }
-        if (!container?.State?.Running) await assertPortAvailable(15433);
+        if (!inspectLocalDatabase(profile, shell).running)
+          await assertPortAvailable(profile === 'qualification' ? 15433 : 15432);
       },
       async postflight() {
-        const prefix = composeArgsFor('qualification');
-        const ids = execFileSync('docker', [...prefix, 'ps', '--quiet', 'postgres'], {
-          cwd: root,
-          env: { ...shell, ...Object.fromEntries(composeKeys.map((key) => [key, env[key]])) },
-          encoding: 'utf8',
-          stdio: 'pipe',
-          timeout: 15000,
-        })
-          .trim()
-          .split(/\s+/)
-          .filter(Boolean);
-        if (ids.length !== 1) throw new Error('Qualification container identity mismatch');
-        const container = JSON.parse(
-          execFileSync('docker', ['inspect', ids[0]], {
-            encoding: 'utf8',
-            stdio: 'pipe',
-            timeout: 15000,
-          }),
-        )[0];
-        validateQualificationContainer(container, { requireRunning: true });
-        const volume = JSON.parse(
-          execFileSync('docker', ['volume', 'inspect', 'bunny-talks-3c2-qualification-data'], {
-            encoding: 'utf8',
-            stdio: 'pipe',
-            timeout: 15000,
-          }),
-        )[0];
-        validateQualificationVolume(volume);
+        const { running, healthy } = inspectLocalDatabase(profile, shell);
+        if (!running || !healthy)
+          throw new Error('Échec du démarrage ou du healthcheck PostgreSQL');
       },
       async authenticate(config) {
         const client = new pg.Client({ ...config, connectionTimeoutMillis: 3000 });
@@ -358,6 +340,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } catch (error) {
     const allowed = [
       'Configuration PostgreSQL locale invalide',
+      'Local PostgreSQL container or volume identity mismatch',
+      'Qualification container identity mismatch',
+      'Standard PostgreSQL container or volume identity mismatch',
+      'PostgreSQL port is unavailable',
       'Configuration Docker Compose incohérente',
       'Impossible de vérifier la configuration Docker Compose',
       'Échec du démarrage ou du healthcheck PostgreSQL',

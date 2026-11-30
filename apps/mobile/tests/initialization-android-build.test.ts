@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   cpSync,
   existsSync,
@@ -10,116 +11,256 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import process from 'node:process';
+import { createInterface } from 'node:readline';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const qualification = new URL('../qualification/android/', import.meta.url);
 const caName = 'bunny_initialization_qualification_ca.pem';
 let fixture: string;
+let unrelatedStage: string;
 let script: string;
+let sdk: string;
+let home: string;
 let cert: string;
-
-function openssl(args: string[]): string {
-  const result = spawnSync('openssl', args, { encoding: 'utf8' });
-  if (result.status !== 0) throw new Error(result.error?.message ?? result.stderr);
-  return result.stdout;
-}
 
 beforeAll(() => {
   fixture = mkdtempSync('/tmp/bunny-android-build-test.');
+  unrelatedStage = mkdtempSync('/tmp/bunny-android-build.');
+  writeFileSync(join(unrelatedStage, 'sentinel'), 'keep');
+  home = join(fixture, 'home');
+  sdk = join(fixture, 'sdk');
   const android = join(fixture, 'repo/apps/mobile/qualification/android');
   cpSync(qualification, android, { recursive: true });
-  script = join(android, 'build-initialization-debug.sh');
-  const stage = join(fixture, 'stage');
-  const mobile = join(stage, 'apps/mobile');
-  const expo = join(mobile, 'node_modules/expo/bin');
-  mkdirSync(expo, { recursive: true });
+  script = join(android, 'build-android.sh');
+  const tools = join(sdk, 'build-tools/36.0.0');
+  mkdirSync(tools, { recursive: true });
+  mkdirSync(home);
   writeFileSync(
     join(android, 'stage-android.sh'),
-    `touch ${fixture}/stage-touched
-printf "%s\\n" ${stage}
+    `set -eu
+printf '%s' "$1" > '${home}/stage-path'
+mkdir -p "$1/apps/mobile/node_modules/expo/bin" "$1/apps/mobile/qualification/crypto"
+touch "$1/apps/mobile/qualification/crypto/android.init.gradle"
+cp -R '${android}' "$1/apps/mobile/qualification/android"
+cp '${android}/cli' "$1/apps/mobile/node_modules/expo/bin/cli"
 `,
   );
   writeFileSync(
-    join(expo, 'cli'),
+    join(android, 'cli'),
     `const fs = require('node:fs');
-      if (process.argv.slice(2).join(' ') !== 'prebuild --platform android --no-install' ||
-          process.env.BUNNY_CRYPTO_QUALIFICATION !== 'initialization') process.exit(2);
-      fs.mkdirSync('android');
-      fs.copyFileSync(${JSON.stringify(join(android, 'gradlew'))}, 'android/gradlew');
-    `,
+if (process.argv.slice(2).join(' ') !== 'prebuild --platform android --no-install' ||
+    process.env.EXPO_NO_DOTENV !== '1' || process.env.NODE_OPTIONS || process.env.API_TLS_KEY_FILE ||
+    process.env.BUNNY_HTTPS_STANDARD_JSON) process.exit(2);
+if (fs.existsSync(process.env.HOME + '/fail-expo')) {
+  console.error('simulated Expo failure');
+  process.exit(41);
+}
+console.log('simulated Expo output');
+function prebuild() {
+  fs.mkdirSync('android');
+  fs.copyFileSync('qualification/android/gradlew', 'android/gradlew');
+}
+if (fs.existsSync(process.env.HOME + '/live-output')) {
+  const gate = setInterval(() => {
+    if (!fs.existsSync(process.env.HOME + '/continue-expo')) return;
+    clearInterval(gate);
+    prebuild();
+  }, 20);
+} else prebuild();
+`,
   );
-  cpSync(join(fixture, 'repo/apps/mobile/qualification'), join(mobile, 'qualification'), {
-    recursive: true,
-  });
-  // A stand-in for Gradle inspects the actual invocation and staged inputs.
   writeFileSync(
     join(android, 'gradlew'),
     `#!/usr/bin/env bash
 set -euo pipefail
-[[ "${'$'}PWD" == */apps/mobile/android ]]
-test -f ../qualification/crypto/android.init.gradle
-test -f ../qualification/android/initialization-https.init.gradle
-[[ "$2 $3 $4 $5 $7 $8" == '-I ../qualification/crypto/android.init.gradle -I ../qualification/android/initialization-https.init.gradle -PreactNativeArchitectures=x86_64 :app:assembleDebug' ]]
-resources=${'$'}{6#-PbunnyInitializationHttpsResources=}
-ca="$resources/raw/${caName}"
-xml="$resources/xml/bunny_initialization_qualification_network_security.xml"
-cmp "$xml" ../qualification/android/initialization-https/res/xml/bunny_initialization_qualification_network_security.xml
-test ! -e ../qualification/android/res/xml/bunny_initialization_qualification_network_security.xml
-[[ "$(stat -c '%a' "$resources" "$ca" "$xml" | paste -sd ' ')" == '700 600 600' ]]
-mkdir -p app/build/{outputs/apk/debug,intermediates/merged_manifests/debug/processDebugManifest}
-cp "$ca" app/build/outputs/apk/debug/app-debug.apk
-cp ../qualification/android/initialization-https-AndroidManifest.xml app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml
+[[ "$PWD" == */apps/mobile/android ]]
+[[ "$1" == --no-daemon && "$2" == --max-workers=2 ]]
+[[ "${'$'}{!#}" =~ :app:assemble(Debug|Release) ]]
+[[ ! -e "$HOME/fail-compile" ]] || { echo 'simulated Gradle failure' >&2; exit 42; }
+echo 'simulated Gradle output' >&2
+if [[ -f "$HOME/live-output" ]]; then
+  while [[ ! -f "$HOME/continue-gradle" ]]; do sleep 0.02; done
+fi
+
+profile=${'$'}{BUNNY_CRYPTO_QUALIFICATION:-}
+package=fr.bunnytalks.mobile
+case "$profile" in
+  synthetic) package+=.cryptoqualification ;;
+  initialization) package+=.cryptoinitialization ;;
+  '') ;;
+  *) exit 2 ;;
+esac
+[[ "$profile" == "${'$'}{EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION:-}" ]]
+[[ -z "$profile" || "$*" == *'-I ../qualification/crypto/android.init.gradle'* ]]
+ca=''
+variant=debug
+[[ "${'$'}{!#}" != :app:assembleRelease ]] || variant=release
+if [[ -n "${'$'}{EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN:-}" ]]; then
+  [[ "$profile" == initialization && "$variant" == debug ]]
+  [[ "$EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN" == https://10.0.2.2:30443 ]]
+  [[ "$*" == *'-I ../qualification/android/initialization-https.init.gradle'* ]]
+  for arg in "$@"; do
+    if [[ "$arg" == -PbunnyInitializationHttpsResources=* ]]; then resources=${'$'}{arg#*=}; fi
+  done
+  ca="$resources/raw/${caName}"
+  xml="$resources/xml/bunny_initialization_qualification_network_security.xml"
+  cmp "$xml" ../qualification/android/initialization-https/res/xml/bunny_initialization_qualification_network_security.xml
+  [[ "$(stat -c '%a' "$resources" "$ca" "$xml" | paste -sd ' ')" == '700 600 600' ]]
+  echo 'Command: node expo export:embed --dev false --minify false'
+fi
+mkdir -p "app/build/outputs/apk/$variant"
+python3 ../qualification/android/archive.py "app/build/outputs/apk/$variant/app-$variant.apk" "$package" "$variant" "$ca"
 `,
     { mode: 0o700 },
   );
-  mkdirSync(join(mobile, 'qualification/crypto'));
-  writeFileSync(join(mobile, 'qualification/crypto/android.init.gradle'), '');
-  for (const [pkg, version] of [
-    ['expo', '57.0.25'],
-    ['react-native', '0.86.3'],
-  ] as const) {
-    const folder = join(mobile, 'node_modules', pkg);
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, 'package.json'), JSON.stringify({ version }));
-  }
+  writeFileSync(
+    join(android, 'archive.py'),
+    `from pathlib import Path
+import sys, zipfile
+apk, package, variant, ca = sys.argv[1:]
+with zipfile.ZipFile(apk, 'w') as archive:
+    archive.writestr('metadata', f"{package} {variant}")
+    if ca or variant == 'release':
+        archive.writestr('assets/index.android.bundle', bytes.fromhex('c61fbc03c103191f') + b'https://10.0.2.2:30443')
+    if ca:
+        ca_path = Path(ca)
+        ca_bytes = ca_path.read_bytes()
+        if (Path.home() / 'fail-inspection').exists():
+            ca_bytes = b'invalid packaged CA'
+        archive.writestr('res/raw/' + ca_path.name, ca_bytes)
+`,
+  );
+  writeFileSync(
+    join(tools, 'aapt'),
+    `#!/usr/bin/env bash
+set -eu
+metadata=$(unzip -p "$3" metadata)
+package=${'$'}{metadata% *}
+variant=${'$'}{metadata##* }
+if [[ "$2" == badging ]]; then
+  printf "package: name='%s' versionCode='1'\n" "$package"
+  echo "native-code: 'x86_64'"
+  if [[ "$variant" == debug ]]; then echo application-debuggable; fi
+  exit 0
+fi
+if ! unzip -p "$3" res/raw/${caName} >/dev/null 2>&1; then exit 0; fi
+case "$2:${'$'}{4:-}" in
+  resources:) 
+    echo "spec resource 0x7f020000 $package:xml/bunny_initialization_qualification_network_security:"
+    echo "spec resource 0x7f030000 $package:raw/bunny_initialization_qualification_ca:"
+    echo "resource 0x7f020000 $package:xml/bunny_initialization_qualification_network_security:"
+    echo "resource 0x7f030000 $package:raw/bunny_initialization_qualification_ca:"
+    ;;
+  xmltree:AndroidManifest.xml)
+    echo '    A: android:networkSecurityConfig(0x01010527)=@0x7f020000'
+    echo '    A: android:usesCleartextTraffic(0x010104ec)=(type 0x12)0x0'
+    echo '    A: android:name(0x01010003)="EXDevClientEmbeddedBundle" (Raw: "EXDevClientEmbeddedBundle")'
+    echo '    A: android:value(0x01010024)=(type 0x12)0xffffffff'
+    ;;
+  xmltree:res/xml/*)
+    cat <<'POLICY'
+E: network-security-config (line=1)
+  E: base-config
+    A: cleartextTrafficPermitted=(type 0x12)0x0
+    E: trust-anchors
+      E: certificates
+        A: src="system"
+  E: domain-config
+    A: cleartextTrafficPermitted=(type 0x12)0x0
+    E: domain
+      A: includeSubdomains=(type 0x12)0x0
+      C: "10.0.2.2"
+    E: trust-anchors
+      E: certificates
+        A: src="system"
+      E: certificates
+        A: src=@0x7f030000
+POLICY
+    ;;
+  *) exit 1 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
   for (const [name, isCa] of [
     ['ca', 'TRUE'],
     ['leaf', 'FALSE'],
-  ]) {
-    openssl([
-      'req',
-      '-x509',
-      '-newkey',
-      'ec',
-      '-pkeyopt',
-      'ec_paramgen_curve:P-256',
-      '-nodes',
-      '-days',
-      '1',
-      '-subj',
-      '/CN=synthetic',
-      '-addext',
-      'basicConstraints=critical,CA:' + isCa,
-      '-keyout',
-      join(fixture, name + '.key'),
-      '-out',
-      join(fixture, name + '.pem'),
-    ]);
+  ] as const) {
+    const result = spawnSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'ec',
+        '-pkeyopt',
+        'ec_paramgen_curve:P-256',
+        '-nodes',
+        '-days',
+        '1',
+        '-subj',
+        '/CN=synthetic',
+        '-addext',
+        'basicConstraints=critical,CA:' + isCa,
+        '-keyout',
+        join(fixture, name + '.key'),
+        '-out',
+        join(fixture, name + '.pem'),
+      ],
+      { encoding: 'utf8' },
+    );
+    if (result.status !== 0) throw new Error(result.error?.message ?? result.stderr);
   }
   cert = readFileSync(join(fixture, 'ca.pem'), 'utf8');
 });
 
 afterAll(() => {
   if (fixture) rmSync(fixture, { recursive: true, force: true });
+  if (unrelatedStage) rmSync(unrelatedStage, { recursive: true, force: true });
 });
 
-function build(contents: string) {
-  const input = join(fixture, 'input.pem');
-  writeFileSync(input, contents, { mode: 0o600 });
-  return spawnSync('bash', [script, input], { encoding: 'utf8' });
+function buildEnvironment(): NodeJS.ProcessEnv {
+  return {
+    HOME: home,
+    PATH: process.env.PATH,
+    NODE_ENV: 'development',
+    ANDROID_HOME: sdk,
+    BUNNY_CRYPTO_QUALIFICATION: 'inherited-profile',
+    BUNNY_HTTPS_STANDARD_JSON: '1',
+    NODE_OPTIONS: '--bad-inherited-option',
+    API_TLS_KEY_FILE: '/tmp/not-an-input',
+  };
 }
 
-describe('Android initialization HTTPS packaging', () => {
+function build(args: string[]) {
+  return spawnSync('bash', [script, ...args], { encoding: 'utf8', env: buildEnvironment() });
+}
+
+function apk(profile: string) {
+  return join(home, '.cache/bunny-talks/android', profile + '.apk');
+}
+
+function expectOnlyOwnedStageCleaned() {
+  const stage = readFileSync(join(home, 'stage-path'), 'utf8');
+  expect(existsSync(stage)).toBe(false);
+  expect(readFileSync(join(unrelatedStage, 'sentinel'), 'utf8')).toBe('keep');
+}
+
+describe('Android profile packaging', () => {
+  it.each(
+    [
+      [],
+      ['unknown'],
+      ['standard', '--ca', '/tmp/ca.pem'],
+      ['initialization-https', '/tmp/ca.pem'],
+    ].map((args) => ({ args })),
+  )('rejects invalid arguments $args before staging', ({ args }) => {
+    const result = build(args);
+    expect(result.status, result.stderr).toBe(2);
+    expect(existsSync(join(home, 'stage-path'))).toBe(false);
+  });
+
   it.each(['non-CA', 'certificate and key', 'two certificates'])(
     'refuses %s before staging',
     (kind) => {
@@ -129,27 +270,81 @@ describe('Android initialization HTTPS packaging', () => {
           : kind === 'certificate and key'
             ? cert + readFileSync(join(fixture, 'ca.key'), 'utf8')
             : cert + cert;
-      const result = build(invalid);
+      const path = join(fixture, 'input.pem');
+      writeFileSync(path, invalid, { mode: 0o600 });
+      const result = build(['initialization-https', '--ca', path]);
       expect(result.status, result.stderr).toBe(2);
       expect(result.stderr).toContain('exactly one public CA certificate');
-      expect(existsSync(join(fixture, 'stage-touched'))).toBe(false);
+      expect(existsSync(join(home, 'stage-path'))).toBe(false);
     },
   );
 
-  it('stages exactly the normalized public CA and XML for the Debug build', () => {
-    const result = build(cert.replaceAll('\n', '\r\n'));
-    const output = /^Debug APK: (.*)\/app-debug.apk$/m.exec(result.stdout)?.[1];
-    try {
+  it.each(['standard', 'standard-release', 'synthetic', 'initialization', 'initialization-https'])(
+    'inspects and retains only the APK for %s',
+    (profile) => {
+      const defaultCa = join(home, '.config/bunny-talks/qualification/tls');
+      mkdirSync(defaultCa, { recursive: true, mode: 0o700 });
+      writeFileSync(join(defaultCa, 'ca.pem'), cert.replaceAll('\n', '\r\n'), { mode: 0o600 });
+      const result = build([profile]);
       expect(result.status, result.stderr || result.stdout).toBe(0);
-      if (!output) throw new Error('Missing build output');
-      expect(statSync(output).mode & 0o777).toBe(0o700);
-      const stagedCa = join(output, 'app-debug.apk');
-      expect(statSync(stagedCa).mode & 0o777).toBe(0o600);
-      const fingerprint = openssl(['x509', '-in', stagedCa, '-noout', '-fingerprint', '-sha256']);
-      expect(readFileSync(stagedCa, 'utf8')).toBe(cert);
-      expect(readFileSync(join(output, 'ca-fingerprint.txt'), 'utf8')).toBe(fingerprint);
+      expect(statSync(apk(profile)).mode & 0o777).toBe(0o600);
+      expect(statSync(join(apk(profile), '..')).mode & 0o777).toBe(0o700);
+      expect(result.stdout).toContain('SHA-256 APK:');
+      expect(result.stdout).toContain(apk(profile));
+      expectOnlyOwnedStageCleaned();
+    },
+  );
+
+  it('streams Expo and Gradle output while each command is still running', async () => {
+    const marker = join(home, 'live-output');
+    writeFileSync(marker, '');
+    const child = spawn('bash', [script, 'standard'], {
+      env: buildEnvironment(),
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    const closed = once(child, 'close');
+    const expoGate = join(home, 'continue-expo');
+    const gradleGate = join(home, 'continue-gradle');
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      writeFileSync(expoGate, '');
+      writeFileSync(gradleGate, '');
+    }, 3000);
+    const lines: string[] = [];
+    try {
+      for await (const line of createInterface({ input: child.stderr })) {
+        lines.push(line);
+        if (line === 'simulated Expo output') writeFileSync(expoGate, '');
+        if (line === 'simulated Gradle output') writeFileSync(gradleGate, '');
+      }
+      expect(await closed, lines.join('\n')).toEqual([0, null]);
+      expect(timedOut, lines.join('\n')).toBe(false);
+      expect(lines).toContain('[android:build] Inspecting the APK.');
+      expect(lines).toContain('[android:build] Publishing the inspected APK.');
     } finally {
-      if (output) rmSync(output, { recursive: true, force: true });
+      clearTimeout(timeout);
+      rmSync(marker);
+      rmSync(expoGate, { force: true });
+      rmSync(gradleGate, { force: true });
     }
+  });
+
+  it.each([
+    ['fail-expo', 41, 'simulated Expo failure'],
+    ['fail-compile', 42, 'simulated Gradle failure'],
+    ['fail-inspection', 1, 'packaged CA does not match'],
+  ])('keeps the previous APK on %s and cleans its stage', (failure, exitCode, diagnostic) => {
+    const target = apk('initialization-https');
+    const previous = readFileSync(target);
+    const marker = join(home, failure);
+    writeFileSync(marker, '');
+    const result = build(['initialization-https', '--ca', join(fixture, 'ca.pem')]);
+    rmSync(marker);
+    expect(result.status, result.stderr).toBe(exitCode);
+    expect(result.stderr).toContain(diagnostic);
+    expect(result.stderr).not.toContain('Publishing the inspected APK.');
+    expect(readFileSync(target)).toEqual(previous);
+    expectOnlyOwnedStageCleaned();
   });
 });

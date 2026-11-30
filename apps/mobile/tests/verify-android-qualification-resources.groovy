@@ -61,8 +61,14 @@ assert includes(debug, xml) == (profile == 'https')
 assert includes(debug, ca) == (profile == 'https')
 if (profile == 'https') {
   assert !releaseVariant.enable
+  assert react.debuggableVariants == []
+  assert react.entry == new File(qualification, 'crypto/entry.tsx')
   assert debug.manifest.isFile()
   assert debug.manifest.text.contains('@xml/' + new File(xml).name - '.xml')
+}
+if (profile in ['standard', 'synthetic', 'initialization']) {
+  assert !debug.manifest
+  assert react.debuggableVariants == null
 }
 if (profile == 'historical') {
   assert includes(debug, 'xml/bunny_https_qualification.xml')

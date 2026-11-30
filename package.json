@@ -8,6 +8,11 @@
   },
   "scripts": {
     "db:up": "node apps/api/db-up.mjs",
+    "android:build": "bash apps/mobile/qualification/android/build-android.sh",
+    "dev:up": "node apps/api/dev-environment.mjs up",
+    "dev:status": "node apps/api/dev-environment.mjs status",
+    "dev:down": "node apps/api/dev-environment.mjs down",
+    "dev:tls": "node apps/api/qualification-tls.mjs",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

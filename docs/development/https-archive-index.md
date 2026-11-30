@@ -1,5 +1,7 @@
 # Index de conservation et restauration
 
+Cet index décrit les archives historiques déjà constituées. La [politique de reproductibilité en vigueur](local-development.md#reproduire-une-preuve) définit les éléments à conserver pour les prochaines qualifications.
+
 ## Documents crypto retirés de l'arbre actif
 
 La revue indépendante a confirmé que les quatre fichiers ci-dessous correspondent exactement aux objets de la révision restaurée `ba2c8d44f35e2eb46138e176e421345878f0990c`. Après transfert des exigences et résultats encore utiles vers [l'architecture de récupération active](../security/recovery-vault-architecture.md) et les rapports ciblés, aucun consommateur documentaire ou technique actif ne justifie leur copie dans l'arbre courant. Pour les retrouver, restaurer la révision indiquée dans une copie isolée, extraire le chemin, puis vérifier le SHA-256 avant usage. Les empreintes consignées ici ont été calculées sur les fichiers retirés locaux avant suppression.

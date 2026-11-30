@@ -135,6 +135,8 @@ Dans la page du run Actions, télécharger seulement l’artefact assaini `ios-h
 
 ## Limites et conservation
 
+Pour une nouvelle campagne, conserver la recette et les résultats assainis nécessaires à la reproduction. La [procédure de reproductibilité](local-development.md#reproduire-une-preuve) couvre la durée de conservation des artefacts générés.
+
 Restent hors preuve : parcours métier iOS, comparaison exhaustive SwiftDriver, exécution iOS 16.4, appareil physique, trajet TLS déployé, confinement complet, mémoire, performance et énergie. Le verrou iOS n’est pas ouvert.
 
 Le lot 0 est accepté. Six ZIP et `bunny-talks-https-history.bundle` sont conservés dans `~/.local/share/bunny-talks/archives/https/`; le développeur confirme également la sauvegarde indépendante hors WSL. Les SHA des 30 révisions historiques et les deux révisions documentaires, leurs runs, empreintes et procédures de restauration sont consignés dans l’[index de conservation](https-archive-index.md). Le bundle restauré couvre 32/32 révisions; 25 des 30 révisions historiques ne sont pas ancêtres de la révision terminale du laboratoire. Une copie locale WSL seule n’est pas une sauvegarde indépendante.

@@ -747,3 +747,7 @@ L’import expérimental vérifie la cohérence d’une identité, mais la prove
 CRYPTO-012 confirme que le changement ordinaire de mot de passe conserve les autres appareils connectés et autorisés. L’action explicite de révocation exige le mot de passe, invalide les sessions et autorisations concernées et doit renouveler les éléments nécessaires aux échanges futurs. Les copies déjà déchiffrées peuvent subsister. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent bloquants avant production.
 
 Les tests CRYPTO-FIX-001 ont étendu le typage des tests et vérifié les vecteurs publics directs, le rejet d’un tag modifié, les octets JSON d’échappement, les doublons et la canonicalisation JCS sur les cas inspectés. Les reports d’architecture et de récupération restent les références pour les variantes expérimentales, dont la proposition historique CRYPTO-006 et le coffre direct V1.
+
+## Conditions Android avant production
+
+Le build Debug local standard autorise le cleartext et les sauvegardes Android. Avant une distribution de production, vérifier dans l’artefact Release la politique de transport et les exclusions ou la désactivation de sauvegarde et de transfert des données sensibles. Qualifier les effets de restauration sur l’état local, les clés et les sessions. Les configurations TLS de qualification restent confinées à leurs APK et leurs services locaux. [Observations 3C2-C](../development/mobile-qualification-prerequisites.md#clôture-technique-3c2-c).

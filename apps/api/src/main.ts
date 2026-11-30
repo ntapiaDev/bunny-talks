@@ -1,11 +1,10 @@
 import { X509Certificate } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { isAbsolute, relative } from 'node:path';
+import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { createSecureContext } from 'node:tls';
 import { createHttpApplication } from './application.js';
 import { readHttpConfig } from './config.js';
+import { assertQualificationServerFiles } from './qualification-tls-files.js';
 
 export async function startHttpServer(): Promise<void> {
   const config = readHttpConfig(process.env);
@@ -22,19 +21,7 @@ export async function startHttpServer(): Promise<void> {
 }
 
 export function readQualificationTlsOptions(tls: { certFile: string; keyFile: string }) {
-  const keyLink = lstatSync(tls.keyFile);
-  const keyMetadata = statSync(tls.keyFile);
-  const temporaryRoot = realpathSync(tmpdir());
-  const relativeKey = relative(temporaryRoot, realpathSync(tls.keyFile));
-  if (
-    keyLink.isSymbolicLink() ||
-    !keyMetadata.isFile() ||
-    (keyMetadata.mode & 0o077) !== 0 ||
-    isAbsolute(relativeKey) ||
-    relativeKey === '..' ||
-    relativeKey.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)
-  )
-    throw new Error('Invalid qualification TLS key permissions');
+  const durable = assertQualificationServerFiles(tls.keyFile, tls.certFile);
   const key = readFileSync(tls.keyFile);
   const cert = readFileSync(tls.certFile);
   const context = createSecureContext({ key, cert, minVersion: 'TLSv1.2' });
@@ -49,7 +36,8 @@ export function readQualificationTlsOptions(tls: { certFile: string; keyFile: st
     !Number.isFinite(validTo) ||
     validFrom > Date.now() ||
     validTo <= Date.now() ||
-    validTo - validFrom > 8 * 24 * 60 * 60 * 1000
+    (durable && !certificate.checkHost('localhost', { subject: 'never' })) ||
+    validTo - validFrom > (durable ? 91 : 8) * 24 * 60 * 60 * 1000
   )
     throw new Error('Invalid qualification TLS certificate');
   return { key, cert, minVersion: 'TLSv1.2' as const };

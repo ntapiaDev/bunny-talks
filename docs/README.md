@@ -14,6 +14,7 @@ Le [jalon courant](development/current-milestone.md) retrace l’état du pilota
 ## Mise en œuvre et qualifications
 
 - Environnement serveur et suites isolées. [PostgreSQL et Prisma](development/postgresql-prisma-foundation.md).
+- Démarrage local, CA durable et builds Android. [Guide local](development/local-development.md).
 - Préparation, campagnes et limites mobiles. [Prérequis](development/mobile-qualification-prerequisites.md), [qualifications HTTPS et oracles](development/native-https-foundation.md).
 - Observations cryptographiques historiques. [Migration OpenE2EE](development/open-e2ee-14-5-migration.md), [OpenE2EE Android](development/mobile-open-e2ee-qualification.md), [coffre Android](development/android-vault-qualification.md), [Argon2id natif](development/native-argon2-qualification.md).
 - Jalons, sources historiques et restauration. [Chronologie](development/milestone-history.md), [conservation HTTPS et documents consolidés](development/https-archive-index.md).

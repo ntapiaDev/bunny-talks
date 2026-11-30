@@ -19,7 +19,7 @@ pnpm --filter @bunny-talks/api prisma:validate
 pnpm --filter @bunny-talks/api prisma:migrate
 ```
 
-`pnpm db:up` vérifie d'abord les identités, les mots de passe, les URL et la configuration effectivement résolue par Compose, puis attend le healthcheck et teste les trois authentifications TCP. `docker compose config --quiet` vérifie la syntaxe mais ne détecte ni les valeurs d'exemple ni la cohérence des mots de passe avec les URL. Une commande Compose directe contourne cette prévalidation. Les variables déjà présentes dans le shell ont priorité. Les valeurs validées par Node sont transmises identiquement à la résolution et au démarrage Compose ; la comparaison tient compte du doublement des caractères `$` dans le JSON produit par Compose.
+`pnpm db:up` vérifie les URL, la configuration Compose résolue et l’identité du conteneur et du volume sélectionnés. Il attend le healthcheck, inspecte à nouveau la destination et teste les trois authentifications TCP. `docker compose config --quiet` vérifie la syntaxe mais ne détecte ni les valeurs d'exemple ni la cohérence des mots de passe avec les URL. Une commande Compose directe contourne cette prévalidation. Les variables déjà présentes dans le shell ont priorité. Les valeurs validées par Node sont transmises identiquement à la résolution et au démarrage Compose ; la comparaison tient compte du doublement des caractères `$` dans le JSON produit par Compose.
 
 Pour consulter l’état du projet Compose depuis la racine sans modifier les ressources, fournir explicitement le même fichier d’environnement, le même fichier Compose et le même nom de projet :
 

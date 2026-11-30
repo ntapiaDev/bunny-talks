@@ -68,7 +68,9 @@ Maintenir le dépôt Bunny Talks aussi simple, lisible et cohérent que possible
 - Maintenir la documentation active à jour, en décrivant prioritairement les **décisions retenues, le fonctionnement actuel et les procédures réellement applicables**.
 - Supprimer ou fusionner les documents obsolètes, redondants ou contradictoires. Ne pas laisser d'anciennes hypothèses apparaître comme des choix encore valides.
 - Séparer clairement la documentation de référence des preuves et de l'historique nécessaires à la traçabilité.
-- Conserver les tests de non-régression utiles, les décisions d'architecture structurantes et les preuves de qualification ou de sécurité indispensables.
+- Conserver les sources, lockfiles, scripts, configurations, tests et décisions d’architecture, ainsi que les résultats synthétiques et les informations nécessaires pour rejouer les qualifications.
+- Conserver de façon protégée les données non reproductibles, les secrets et clés nécessaires à la récupération et les preuves de sécurité indispensables.
+- Limiter la conservation des APK, IPA, bundles, ZIP de CI, journaux complets, captures et builds intermédiaires reproductibles à la durée où ils restent utiles. Une nouvelle preuve exige une reconstruction et l’exécution des contrôles pertinents. L’empreinte historique identifie les octets observés lors de la campagne d’origine.
 - Ne pas conserver une expérimentation uniquement parce qu'elle a nécessité du travail.
 - Ne jamais supprimer une preuve de sécurité, un test critique ou un élément historique important sans analyser les conséquences.
 - Intégrer systématiquement un contrôle de propreté du dépôt et de cohérence documentaire aux revues de jalon.

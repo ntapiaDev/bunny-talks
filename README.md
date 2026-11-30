@@ -16,16 +16,9 @@ pnpm --filter @bunny-talks/api prisma:generate
 pnpm -r --if-present build
 ```
 
-Pour l'API, préparer `apps/api/.env` à partir de [l'exemple](apps/api/.env.example), avec des secrets locaux distincts, puis suivre les [instructions PostgreSQL](docs/development/postgresql-prisma-foundation.md). Les migrations ne doivent être appliquées qu'après vérification de la destination et des SQL en attente :
+Préparer `apps/api/.env` à partir de [l’exemple](apps/api/.env.example). Après la [préparation PostgreSQL et la migration initiale](docs/development/postgresql-prisma-foundation.md), démarrer Docker Desktop et l’émulateur manuellement, puis lancer `pnpm dev:up` et conserver ce terminal. Utiliser `pnpm dev:status` et `pnpm dev:down` depuis un autre terminal.
 
-```sh
-pnpm db:up
-pnpm --filter @bunny-talks/api prisma:generate
-pnpm --filter @bunny-talks/api prisma:migrate
-pnpm --filter @bunny-talks/api dev
-```
-
-Pour le mobile, utiliser le Development Build existant et `pnpm --filter @bunny-talks/mobile start`. Les dépendances ou plugins natifs modifiés peuvent nécessiter une reconstruction ; voir les [prérequis de qualification](docs/development/mobile-qualification-prerequisites.md) et les [procédures HTTPS](docs/development/native-https-foundation.md#procédures-maintenues).
+Le [guide local](docs/development/local-development.md) décrit le profil de qualification isolé, les certificats durables et les cinq profils de build Android.
 
 ## Vérifications
 

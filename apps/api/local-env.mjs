@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import process from 'node:process';
@@ -131,28 +131,37 @@ export function serializeQualificationEnvironment(values) {
 
 export function replaceQualificationTlsFiles(path, { certFile, keyFile, caFile }) {
   const content = readFileSync(path, 'utf8');
-  const keys = ['API_TLS_CERT_FILE', 'API_TLS_KEY_FILE', 'NODE_EXTRA_CA_CERTS'];
+  const replacements = {
+    API_TLS_CERT_FILE: certFile,
+    API_TLS_KEY_FILE: keyFile,
+    NODE_EXTRA_CA_CERTS: caFile,
+  };
+  const keys = Object.keys(replacements);
   const counts = Object.fromEntries(keys.map((key) => [key, 0]));
-  const lines = content.split(/\r?\n/).filter((line) => {
-    const match = /^([A-Z][A-Z0-9_]*)=/.exec(line);
+  const lines = content.split(/(?<=\n)/).filter((line) => {
+    const match = /^\s*(?:export[ \t]+)?([A-Z][A-Z0-9_]*)[ \t]*=/.exec(line);
     if (!match || !keys.includes(match[1])) return true;
     counts[match[1]]++;
     return false;
   });
   if (Object.values(counts).some((count) => count > 1))
     throw new Error('Duplicate qualification TLS environment key');
-  const parsed = Object.fromEntries(
-    lines.filter(Boolean).map((line) => {
-      const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
-      return match ? [match[1], parseEnv(`${line}\n`)[match[1]]] : [];
-    }),
-  );
-  parsed.API_TLS_CERT_FILE = certFile;
-  parsed.API_TLS_KEY_FILE = keyFile;
-  parsed.NODE_EXTRA_CA_CERTS = caFile;
+  const unchanged = lines.join('');
+  const updated =
+    unchanged +
+    (unchanged.endsWith('\n') ? '' : '\n') +
+    serializeQualificationEnvironment(replacements);
+  const original = parseEnv(content);
+  const parsed = parseEnv(updated);
+  for (const name of new Set([...Object.keys(original), ...Object.keys(parsed)])) {
+    const expected = keys.includes(name) ? replacements[name] : original[name];
+    if (parsed[name] !== expected) throw new Error('Unsafe multiline TLS environment assignment');
+  }
+  if (keys.some((name) => parsed[name] !== replacements[name]))
+    throw new Error('Missing replacement TLS environment assignment');
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(temporary, serializeQualificationEnvironment(parsed), {
+    writeFileSync(temporary, updated, {
       flag: 'wx',
       mode: 0o600,
     });
@@ -168,25 +177,29 @@ export function replaceQualificationTlsFiles(path, { certFile, keyFile, caFile }
 }
 
 export function readQualificationEnvironment(path, shell = process.env) {
+  let link;
+  let directory;
+  try {
+    directory = lstatSync(resolve(path, '..'));
+    link = lstatSync(path);
+  } catch (error) {
+    throw new Error('Selected API environment file is unavailable', { cause: error });
+  }
+  if (
+    !directory.isDirectory() ||
+    (directory.mode & 0o077) !== 0 ||
+    directory.uid !== process.getuid() ||
+    !link.isFile() ||
+    (link.mode & 0o077) !== 0 ||
+    link.uid !== process.getuid()
+  )
+    throw new Error('Selected API environment file permissions are unsafe');
   let content;
   try {
     content = readFileSync(path, 'utf8');
   } catch (error) {
     throw new Error('Selected API environment file is unavailable', { cause: error });
   }
-  const directory = statSync(resolve(path, '..'));
-  const link = lstatSync(path);
-  const metadata = statSync(path);
-  if (
-    !directory.isDirectory() ||
-    (directory.mode & 0o077) !== 0 ||
-    directory.uid !== process.getuid() ||
-    link.isSymbolicLink() ||
-    !metadata.isFile() ||
-    (metadata.mode & 0o077) !== 0 ||
-    metadata.uid !== process.getuid()
-  )
-    throw new Error('Selected API environment file permissions are unsafe');
   const fileEnvironment = parseEnv(content);
   if (fileEnvironment.BUNNY_API_PROFILE !== undefined)
     throw new Error('Qualification profile marker must not be stored in the environment file');
