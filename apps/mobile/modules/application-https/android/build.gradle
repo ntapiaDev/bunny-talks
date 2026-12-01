@@ -10,6 +10,7 @@ android {
     versionCode 1
     versionName '0.1.0'
     buildConfigField 'boolean', 'STANDARD_JSON_QUALIFICATION', 'false'
+    buildConfigField 'boolean', 'STANDARD_JSON_RETRY_QUALIFICATION', 'false'
   }
 }
 

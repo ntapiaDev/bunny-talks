@@ -27,6 +27,8 @@ Le garde lance chaque commande ponctuelle dans son propre groupe de processus et
 
 `dev:down` et `Ctrl-C` arrêtent les services gérés par le superviseur. La boîte SMTP est vidée à l’arrêt. Les migrations, les tests, les installations et les builds mobiles sont des commandes distinctes.
 
+Ouvrir la boîte SMTP locale dans le navigateur à l’adresse `http://127.0.0.1:8025/messages`. Le corps des e-mails de vérification est affiché en texte brut décodé. Copier la ligne du jeton telle quelle. Actualiser la page après une nouvelle demande. La boîte reste en mémoire et suit le cycle du service de qualification.
+
 ## CA durable et renouvellement
 
 Avec le fichier privé de qualification déjà configuré, lancer une première fois `pnpm dev:tls init`. La CA locale de dix ans et sa clé sont créées sous `$HOME/.config/bunny-talks/qualification/tls/`. Le certificat serveur utilise une nouvelle clé et reste valable au plus 90 jours avec les SAN `10.0.2.2`, `127.0.0.1` et `localhost`. Garder la CA, sa clé privée et `api.env` sous la protection de l’utilisateur. Le script refuse de remplacer une CA existante.
@@ -56,6 +58,8 @@ Consigner les résultats assainis et supprimer le répertoire temporaire après 
 
 ## Construire un APK Android
 
+Le développeur contrôle l’arrêt de l’émulateur et des services avant compilation. Pour chaque build Android local qu’il souhaite confier à l’agent, donner une autorisation explicite pour ce build. Les modifications de configuration Windows, WSL, Gradle et Docker relèvent du développeur. La cause des plantages WSL signalés pendant des builds locaux reste indéterminée.
+
 Depuis un terminal Ubuntu indépendant de VS Code, avec le SDK Android 36, Build Tools 36.0.0 et le JDK 17. Conserver les NDK `27.0.12077973` (Expo SQLite) et `27.1.12297006` (React Native).
 
 ```sh
@@ -67,11 +71,11 @@ pnpm android:build initialization-https
 pnpm android:build initialization-https --ca /chemin/absolu/ca-publique.pem
 ```
 
-Gradle utilise deux workers par défaut et un daemon à usage unique si son lancement est nécessaire. Régler `BUNNY_ANDROID_WORKERS` pour un build donné si la mémoire disponible le permet. Le script annonce les étapes et affiche les sorties Expo et Gradle en direct sur la sortie d’erreur. Une copie temporaire sert aux contrôles. Il copie le workspace mobile et les dépendances dans un stage privé, désactive l’injection d’`.env`, puis inspecte le manifeste, les ressources et le ZIP APK. Pour le HTTPS, il contrôle aussi le bundle Hermes embarqué, l’export `--dev false`, la politique réseau compilée et l’identité de la CA publique incorporée. Il affiche la synthèse, les empreintes et le chemin. Seul l’APK inspecté remplace le précédent dans `$HOME/.cache/bunny-talks/android/<profil>.apk`. Les stages et journaux temporaires sont nettoyés, y compris après un échec. Les builds n’installent aucun APK et laissent le lancement des services à l’utilisateur.
+Gradle utilise deux workers par défaut et un daemon à usage unique si son lancement est nécessaire. Sur cet environnement WSL, privilégier `BUNNY_ANDROID_WORKERS=1 pnpm android:build initialization-https` lorsque les ressources sont contraintes. Le script annonce les étapes et affiche les sorties Expo et Gradle en direct sur la sortie d’erreur. Une copie temporaire sert aux contrôles. Il copie le workspace mobile et les dépendances dans un stage privé, désactive l’injection d’`.env`, puis inspecte le manifeste, les ressources et le ZIP APK. Pour le HTTPS, il contrôle aussi le bundle Hermes embarqué, l’export `--dev false`, la politique réseau compilée et l’identité de la CA publique incorporée. Il affiche la synthèse, les empreintes et le chemin. Seul l’APK inspecté remplace le précédent dans `$HOME/.cache/bunny-talks/android/<profil>.apk`. Les stages et journaux temporaires sont nettoyés, y compris après un échec. Les builds n’installent aucun APK et laissent le lancement des services à l’utilisateur.
 
 Le mode natif Debug pilote notamment le débogage Android. La compilation JavaScript décide de `__DEV__`. Le profil explicite `initialization` sélectionne l’entrée `qualification/crypto/entry.tsx` via Gradle et active le parcours hôte Android avec l’origine exacte de qualification même si `__DEV__` vaut `false`. L’entrée produit est `index.ts`. L’APK HTTPS s’exécute avec son bundle embarqué. Le Development Build standard utilise Metro via ADB reverse sur 8082. L’APK standard `fr.bunnytalks.mobile` et le diagnostic `fr.bunnytalks.mobile.cryptoinitialization` s’installent et s’utilisent indépendamment, avec des espaces de stockage Android distincts. Les deux builds Initialization partagent l’identifiant du diagnostic.
 
-Avant toute commande ADB opérationnelle, relever le serial de la session, vérifier l’état `device`, puis demander le nom avec `adb -s <serial> emu avd name`. Pour le diagnostic, exiger `Bunny_Talks_Qualification_API_37`, API 37 et ABI x86_64. Un serial tel que `emulator-5554` peut être réutilisé après redémarrage ou attribué à `Pixel_8`. Lors d’une qualification, extraire l’APK installé et comparer son SHA-256 à celui affiché par le build.
+Avant toute commande ADB opérationnelle, relever le serial de la session, vérifier l’état `device`, puis demander le nom avec `adb -s <serial> emu avd name`. Pour le diagnostic, vérifier le nom de l’AVD prévu par la campagne, par exemple `Bunny_Talks_Qualification_API_37` ou `Bunny_Talks_Qualification_003` pour 3C3, ainsi que l’API 37 et l’ABI x86_64. Un serial tel que `emulator-5554` peut être réutilisé après redémarrage ou attribué à `Pixel_8`. Lors d’une qualification, extraire l’APK installé et comparer son SHA-256 à celui affiché par le build.
 
 Pour ouvrir le produit dans le Development Build standard, définir `BUNNY_SERIAL` au serial vérifié depuis le terminal qui accède à l’ADB Windows.
 

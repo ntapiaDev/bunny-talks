@@ -383,25 +383,25 @@ async function prepareAttempt(
   }
 }
 
-async function recoverIdentity(
-  attempt: Attempt,
+async function openVaultIdentity(
+  publication: Uint8Array,
+  registrationId: number,
   context: LocalInitializationContext,
   access: AccountVaultAccess,
   argon2: Argon2idProvider,
 ): Promise<IdentityKeyPair> {
-  const bytes = encoder.encode(attempt.publication);
   const opened =
     access.type === 'password'
-      ? await openAccountVaultWithPassword(bytes, access.password, context, argon2)
-      : await openAccountVaultWithRecoveryKey(bytes, access.recoveryKey, context);
-  return decodeInitialVaultIdentity(opened, attempt.registrationId);
+      ? await openAccountVaultWithPassword(publication, access.password, context, argon2)
+      : await openAccountVaultWithRecoveryKey(publication, access.recoveryKey, context);
+  if (!opened.ok) throw new LocalCryptoInitializationError('ACCESS');
+  return decodeInitialVaultIdentity(opened, registrationId);
 }
 
 function decodeInitialVaultIdentity(
-  opened: Awaited<ReturnType<typeof openAccountVaultWithPassword>>,
+  opened: Extract<Awaited<ReturnType<typeof openAccountVaultWithPassword>>, { ok: true }>,
   registrationId: number,
 ): IdentityKeyPair {
-  if (!opened.ok) throw new LocalCryptoInitializationError('ACCESS');
   try {
     const revisions = opened.revisions;
     if (
@@ -465,7 +465,13 @@ async function completeInitialization(
     if (existing === null) throw new LocalCryptoInitializationError('STATE');
     pending = existing;
     attempt = readAttempt(existing, context);
-    identity = await recoverIdentity(attempt, context, request.access, dependencies.argon2);
+    identity = await openVaultIdentity(
+      encoder.encode(attempt.publication),
+      attempt.registrationId,
+      context,
+      request.access,
+      dependencies.argon2,
+    );
   }
   // Absence here relies on exclusive custody and the SDK's joint write of the keys and ID.
   // Its public reads also look empty if a raw writer removed only the ID.
@@ -547,10 +553,14 @@ export async function initializeLocalCrypto(
       identity: { userId: context.account, enablePniKeys: false },
       adapters: { storage },
     });
-    async function verifyOpenedIdentity(
-      opened: Awaited<ReturnType<typeof openAccountVaultWithPassword>>,
-    ) {
-      const recovered = decodeInitialVaultIdentity(opened, localRegistrationId);
+    async function verifyOpenedIdentity(access: AccountVaultAccess) {
+      const recovered = await openVaultIdentity(
+        verificationPublication,
+        localRegistrationId,
+        context,
+        access,
+        dependencies.argon2,
+      );
       lifetime.assertAvailable();
       if (!matchesLocalIdentity(await readLocalIdentity(store), recovered)) {
         throw new LocalCryptoInitializationError('STATE');
@@ -604,9 +614,7 @@ export async function initializeLocalCrypto(
           }
           const recoveryKey = Uint8Array.from(key);
           try {
-            await verifyOpenedIdentity(
-              await openAccountVaultWithRecoveryKey(verificationPublication, recoveryKey, context),
-            );
+            await verifyOpenedIdentity({ type: 'recovery', recoveryKey });
             return {
               method: 'account-vault-v1-recovery-open' as const,
               account: context.account,
@@ -633,14 +641,7 @@ export async function initializeLocalCrypto(
           } catch {
             throw new LocalCryptoInitializationError('ACCESS');
           }
-          await verifyOpenedIdentity(
-            await openAccountVaultWithPassword(
-              verificationPublication,
-              password,
-              context,
-              dependencies.argon2,
-            ),
-          );
+          await verifyOpenedIdentity({ type: 'password', password });
           return {
             method: 'account-vault-v1-password-open' as const,
             account: context.account,

@@ -14,6 +14,66 @@ export const postBody = { message: 'fixture 🐰' };
 export const firstBearer = 'fixture-only';
 export const secondBearer = 'fixture-second';
 
+export const idleMatrix = (['immediate', 'warm', 'expired', 'fresh'] as const).flatMap(
+  (condition) =>
+    [false, true].map((authenticated) => ({
+      id: `idle-${condition}-${authenticated ? 'bearer' : 'anonymous'}`,
+      condition,
+      authenticated,
+      delayMs: condition === 'warm' ? 1200 : condition === 'expired' ? 2400 : 0,
+    })),
+);
+
+export const idleRoutes = new Map<
+  string,
+  { scenario: (typeof idleMatrix)[number]; step: 'post' | 'get' | 'gate' }
+>(
+  idleMatrix.flatMap((scenario) =>
+    (['post', 'get', ...(scenario.condition === 'expired' ? ['gate' as const] : [])] as const).map(
+      (step) => [`/idle/${scenario.id}/${step}`, { scenario, step }] as const,
+    ),
+  ),
+);
+
+type RetryCase = readonly [
+  id: string,
+  result: 'success' | 'network' | 'cancelled' | 'timeout' | 'status-401' | 'response' | 'redirect',
+  receptions: 0 | 1 | 2,
+  method?: 'GET' | 'POST' | 'DELETE',
+  destination?: 'A' | 'unknown' | 'wrong',
+];
+
+const retryCases: readonly RetryCase[] = [
+  ['loss-get', 'success', 2],
+  ['loss-get-always', 'network', 2],
+  ['loss-get-cancel', 'cancelled', 2],
+  ['timeout', 'timeout', 2],
+  ['challenge', 'status-401', 1],
+  ['truncated-401', 'success', 2],
+  ['truncated-body', 'response', 1],
+  ['not-allowed', 'network', 1],
+  ['post-loss', 'network', 1, 'POST'],
+  ['session-delete-loss', 'network', 1, 'DELETE'],
+  ['redirect', 'redirect', 1],
+  ['tls-untrusted', 'network', 0, 'GET', 'unknown'],
+  ['tls-wrong-name', 'network', 0, 'GET', 'wrong'],
+];
+
+export const retryMatrix = retryCases.map(
+  ([id, result, receptions, method = 'GET', destination = 'A']) => ({
+    id,
+    result,
+    receptions,
+    method,
+    destination,
+    retry: receptions === 2,
+  }),
+);
+
+export const retryRoutes = new Map<string, (typeof retryMatrix)[number]>(
+  retryMatrix.map((scenario) => [`/retry/${scenario.id}`, scenario]),
+);
+
 export const retryFramingFaults: ReadonlyMap<string, string> = new Map([
   ['/length', 'incomplete-length'],
   ['/chunked-coding-absent', 'unsupported-chunked'],

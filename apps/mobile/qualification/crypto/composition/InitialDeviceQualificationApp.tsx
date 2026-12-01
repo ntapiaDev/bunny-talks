@@ -2,28 +2,25 @@ import type { ReactNode } from 'react';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { AppState, Button, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { generateVaultId } from '@bunny-talks/crypto-backup';
-import type { LocalBootstrapDiscovery } from '../../../src/composition/initial-device-application';
+import type {
+  InitialDeviceProgress,
+  InitialDeviceProgressObserver,
+  LocalBootstrapDiscovery,
+} from '../../../src/composition/initial-device-application';
 import type { RecoveryBackupConfirmation } from '../../../src/composition/initial-device-bootstrap';
 import { expoCryptographicRandomSource } from '../../../src/infrastructure/crypto/random-provider';
 import type { DiagnosticEntry } from '../diagnostics/diagnostic-entry';
+import {
+  codeOf,
+  failureLabel,
+  storeCloseFailure,
+} from './initial-device-qualification-diagnostics';
 import { initialDeviceQualificationHost } from './initial-device-qualification-host';
 import {
   initialDeviceQualificationReducer,
   initialDeviceQualificationState,
   isValidQualificationVaultId,
 } from './initial-device-qualification-state';
-
-function codeOf(error: unknown): string {
-  if (error && typeof error === 'object') {
-    const value = error as { code?: unknown; kind?: unknown };
-    for (const candidate of [value.code, value.kind]) {
-      if (typeof candidate === 'string' && /^[A-Z0-9_-]{1,64}$/.test(candidate)) {
-        return candidate;
-      }
-    }
-  }
-  return 'QUALIFICATION_ACTION_FAILED';
-}
 
 function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -149,7 +146,7 @@ export default function InitialDeviceQualificationApp(props: {
   const act = useCallback(
     async <T,>(
       label: string,
-      work: () => Promise<T>,
+      work: (observe: InitialDeviceProgressObserver) => Promise<T>,
       after?: (value: T) => void,
       requiresApplication = true,
     ) => {
@@ -160,8 +157,11 @@ export default function InitialDeviceQualificationApp(props: {
       )
         return;
       setResult(`${label}…`);
+      let progress: InitialDeviceProgress | undefined;
       try {
-        const value = await work();
+        const value = await work((observed) => {
+          progress = observed;
+        });
         after?.(value);
         setResult(`${label} : ${outcomeLabel(value)}`);
       } catch (error) {
@@ -169,11 +169,11 @@ export default function InitialDeviceQualificationApp(props: {
           dispatch({ type: 'session-validation-failed' });
         }
         const code = codeOf(error);
-        if (code === 'INITIAL_DEVICE_STORE_CLOSE_FAILED') {
+        if (code === storeCloseFailure) {
           host.markCloseUncertain();
           dispatch({ type: 'clear-secrets' });
         }
-        setResult(`${label} : ${code}`);
+        setResult(`${label} : ${failureLabel(code, progress)}`);
       } finally {
         if (
           label === 'Initialisation' ||
@@ -217,17 +217,20 @@ export default function InitialDeviceQualificationApp(props: {
 
   const initialize = (mode: 'create' | 'resume-password' | 'resume-recovery', label: string) => {
     if (!context) return;
-    void act(label, async () => {
+    void act(label, async (observe) => {
       const recoveryKey = mode === 'resume-password' ? undefined : bytesFromHex(form.recoveryKey);
       if (mode !== 'resume-password' && !recoveryKey) {
         throw Object.assign(new Error(), { code: 'QUALIFICATION_RECOVERY_KEY_REQUIRED' });
       }
-      const operation = application!.initializeLocal({
-        context,
-        mode,
-        password: form.password,
-        ...(recoveryKey ? { recoveryKey } : {}),
-      });
+      const operation = application!.initializeLocal(
+        {
+          context,
+          mode,
+          password: form.password,
+          ...(recoveryKey ? { recoveryKey } : {}),
+        },
+        observe,
+      );
       if (mode === 'resume-recovery' || (mode === 'create' && !form.generatedKeyVisible)) {
         dispatch({ type: 'clear-recovery-key' });
       }
@@ -336,12 +339,12 @@ export default function InitialDeviceQualificationApp(props: {
           onPress={() =>
             void act(
               'Validation de session',
-              () => application!.validateOriginalSession(),
+              (observe) => application!.validateOriginalSession(observe),
               (value) => dispatch({ type: 'session-validation-result', value }),
             )
           }
         />
-        <Text style={styles.result}>État de session : {form.sessionStatus}</Text>
+        <Text style={styles.result}>Dernier état de session observé : {form.sessionStatus}</Text>
       </Section>
 
       <Section title="Découverte locale">

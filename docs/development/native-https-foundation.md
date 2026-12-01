@@ -61,6 +61,8 @@ Déclencher `ios-https-candidate.yml` pour mesurer le runtime HTTPS URLSession c
 
 ### Préparer la fixture et requalifier Android
 
+Les règles de compilation locale et de préparation WSL sont dans le [guide de développement](local-development.md#construire-un-apk-android). Pour le contrôle ciblé de la reprise native, appliquer aussi les [paramètres D5](android-https-idle-qualification.md#qualifier-la-candidate-sur-lavd-existant).
+
 Utiliser un checkout de qualification, un émulateur dédié, les mêmes ports et un état de fixture neuf par campagne. Le nom d’application du build est `fr.bunnytalks.mobile.httpsqualification`, distinct du diagnostic crypto. Le port 29443 doit être accessible depuis l’émulateur sous `10.0.2.2`, avec les destinations de test sur 29444 à 29447. Garder le contrôle 29448 en boucle locale. Reporter la vérification si l’environnement ne permet pas d’établir ce trajet sans exposer les services de test.
 
 ```sh
@@ -79,7 +81,8 @@ Dans un autre terminal, reprendre la valeur de `BUNNY_HTTPS_WORK`. Si le checkou
 ```sh
 cd apps/mobile/android
 EXPO_PUBLIC_BUNNY_HTTPS_QUALIFICATION=1 BUNNY_HTTPS_STANDARD_JSON=1 \
-  ./gradlew -I ../qualification/android/https-qualification.init.gradle \
+  ./gradlew --max-workers="${BUNNY_ANDROID_WORKERS:-2}" \
+  -I ../qualification/android/https-qualification.init.gradle \
   -PbunnyHttpsQualificationResources="$BUNNY_HTTPS_WORK/resources" :app:assembleDebug
 ```
 

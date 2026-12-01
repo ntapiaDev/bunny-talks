@@ -4,7 +4,7 @@ umask 077
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
 if [[ $# == 0 ]]; then
-  stage=$(mktemp -d /tmp/bunny-android-stage.XXXXXXXX)
+  stage=$(mktemp -d "${TMPDIR:-/tmp}/bunny-android-stage.XXXXXXXX")
 elif [[ $# == 1 && "$1" == /tmp/bunny-android-build.????????/stage ]]; then
   stage=$1
   mkdir -- "$stage"

@@ -15,7 +15,8 @@ export function configureHttpTransport(app: NestExpressApplication<Server>): voi
   const server = app.getHttpServer();
   server.requestTimeout = 10000;
   server.headersTimeout = 5000;
-  server.keepAliveTimeout = 1000;
+  // Keep the nominal HTTP/1.1 socket available beyond Android's 30 s idle pool lifetime.
+  server.keepAliveTimeout = 60_000;
   // Reject excess headers ourselves instead of silently truncating duplicate credentials.
   server.maxHeadersCount = 0;
 }

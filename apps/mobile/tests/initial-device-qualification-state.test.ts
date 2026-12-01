@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  codeOf,
+  failureLabel,
+  storeCloseFailure,
+} from '../qualification/crypto/composition/initial-device-qualification-diagnostics';
+import {
   initialDeviceQualificationReducer,
   initialDeviceQualificationState,
   isValidQualificationVaultId,
 } from '../qualification/crypto/composition/initial-device-qualification-state';
+import { SessionCompositionError } from '../src/composition/session-composition';
+import { InitialDeviceStoreCloseError } from '../src/infrastructure/crypto/local-store-close-error';
+import { ApplicationHttpError } from '../src/infrastructure/http/application-http';
 
 const identity = {
   accountId: 'synthetic-account',
@@ -18,6 +26,66 @@ const localContext = {
   device: identity.deviceId,
   vaultId: 'AQEBAQEBAQEBAQEBAQEBAQ',
 };
+
+describe('initial-device qualification diagnostics', () => {
+  it('renders only the nine HTTP categories and the explicitly displayable status codes', () => {
+    const categories = [
+      ['configuration', 'HTTP_CONFIGURATION'],
+      ['request', 'HTTP_REQUEST'],
+      ['cancelled', 'HTTP_CANCELLED'],
+      ['network', 'HTTP_NETWORK'],
+      ['timeout', 'HTTP_TIMEOUT'],
+      ['redirect', 'HTTP_REDIRECT'],
+      ['response', 'HTTP_RESPONSE'],
+      ['size', 'HTTP_SIZE'],
+    ] as const;
+    for (const [kind, label] of categories) {
+      expect(codeOf(new ApplicationHttpError(kind, 503))).toBe(label);
+    }
+    for (const status of [400, 401, 403, 404, 405, 413, 415, 422, 429, 500, 503]) {
+      expect(codeOf(new ApplicationHttpError('status', status))).toBe(`HTTP_STATUS ${status}`);
+    }
+    for (const status of [undefined, 200, 307, 408, 418, 501, 503.5, 600, NaN]) {
+      expect(codeOf(new ApplicationHttpError('status', status))).toBe('HTTP_STATUS');
+    }
+    const spoofedStatus = Object.assign(new ApplicationHttpError('status'), { status: '503' });
+    expect(codeOf(spoofedStatus)).toBe('HTTP_STATUS');
+  });
+
+  it('rejects unknown codes, lookalikes, arbitrary strings and untrusted close failures', () => {
+    const foreign = [
+      'SESSION_MISMATCH',
+      new Error('SESSION_MISMATCH'),
+      { code: 'SESSION_MISMATCH' },
+      { kind: 'network' },
+      Object.assign(new Error(), { code: 'SESSION_MISMATCH_EXTRA' }),
+      Object.assign(new Error(), { code: 'UNLISTED_SYNTHETIC_VALUE' }),
+      Object.assign(new Error(), { code: storeCloseFailure }),
+      Object.assign(new ApplicationHttpError('status', 503), { kind: 'constructor' }),
+    ];
+    for (const value of foreign) expect(codeOf(value)).toBe('QUALIFICATION_ACTION_FAILED');
+    expect(codeOf(new SessionCompositionError('SESSION_MISMATCH'))).toBe('SESSION_MISMATCH');
+  });
+
+  it('distinguishes a failed revalidation from later failures and gives uncertain closure priority', () => {
+    const revalidation = {
+      step: 'session-revalidation',
+      sessionStep: 'authenticated-request',
+    } as const;
+    expect(failureLabel('HTTP_NETWORK', revalidation)).toBe(
+      'Revalidation de session · Requête HTTP authentifiée · HTTP_NETWORK',
+    );
+    expect(failureLabel('UNAVAILABLE', { step: 'local-crypto' })).toBe(
+      'Initialisation cryptographique locale · UNAVAILABLE',
+    );
+    expect(failureLabel('ACCESS', { step: 'local-crypto' })).toBe(
+      'Initialisation cryptographique locale · ACCESS',
+    );
+    expect(failureLabel(codeOf(new InitialDeviceStoreCloseError()), revalidation)).toBe(
+      storeCloseFailure,
+    );
+  });
+});
 
 function stateWithLocalContext() {
   return {

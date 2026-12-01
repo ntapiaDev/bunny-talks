@@ -339,14 +339,22 @@ describe('local cryptographic initialization with SQLCipher', () => {
       // Each buffer is transferred separately. Success after immediate wiping requires both real copies.
       const createKey = Uint8Array.from(recoveryKey);
       const activateKey = Uint8Array.from(recoveryKey);
+      const observe = vi.fn(() => {
+        throw new Error('Synthetic observer failure');
+      });
       await expect(
-        app.initializeLocal({
-          context: localContext,
-          mode: 'create',
-          password,
-          recoveryKey: createKey,
-        }),
+        app.initializeLocal(
+          {
+            context: localContext,
+            mode: 'create',
+            password,
+            recoveryKey: createKey,
+          },
+          outcome === 'commit' ? observe : undefined,
+        ),
       ).resolves.toEqual({ status: 'local-attempt-open' });
+      if (outcome === 'commit')
+        expect(observe).toHaveBeenCalledExactlyOnceWith({ step: 'local-crypto' });
       expect(createKey).toEqual(new Uint8Array(32));
       expect(derive).toHaveBeenCalledTimes(2);
       await expect(app.discoverLocalContext()).resolves.toMatchObject({
@@ -357,6 +365,21 @@ describe('local cryptographic initialization with SQLCipher', () => {
       expect(appAdapters.openFreshStore).toHaveBeenCalledOnce();
       expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
 
+      if (outcome === 'commit') {
+        await expect(
+          app.activate({ password: 'synthetic wrong password', recoveryKey: new Uint8Array(32) }),
+        ).rejects.toMatchObject({ code: 'ACCESS' });
+        await expect(
+          app.activate({ password, recoveryKey: new Uint8Array(32) }),
+        ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+        expect(derive).toHaveBeenCalledTimes(4);
+        expect(confirmation).not.toHaveBeenCalled();
+        expect(appAdapters.requestWithStatus).not.toHaveBeenCalled();
+        await expect(app.discoverLocalContext()).resolves.toMatchObject({
+          status: 'ready-without-operation',
+        });
+      }
+
       await expect(app.activate({ password, recoveryKey: activateKey })).resolves.toEqual(
         outcome === 'commit'
           ? { status: 'committed', source: 'server' }
@@ -364,7 +387,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       );
       expect(activateKey).toEqual(new Uint8Array(32));
       expect(confirmation).toHaveBeenCalledOnce();
-      expect(derive).toHaveBeenCalledTimes(3);
+      expect(derive).toHaveBeenCalledTimes(outcome === 'commit' ? 5 : 3);
       expect(appAdapters.requestWithStatus).toHaveBeenCalledOnce();
       expect(appAdapters.request).toHaveBeenCalledOnce();
       expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
@@ -407,7 +430,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
 
       await app.close();
       expect(closes).toHaveBeenCalledTimes(outcome === 'commit' ? 1 : restarted ? 3 : 4);
-      expect(derive).toHaveBeenCalledTimes(3);
+      expect(derive).toHaveBeenCalledTimes(outcome === 'commit' ? 5 : 3);
     },
     15_000,
   );
@@ -1233,14 +1256,39 @@ describe('local cryptographic initialization with SQLCipher', () => {
     await ready.close();
     const before = await inspect();
     const attempt = before.raw!;
+    const derive = vi.fn(fixture.argon2.derive);
+    const dependencies = { ...fixture, argon2: { derive } };
+    for (const password of ['', 'é'.repeat(513)]) {
+      await expect(
+        initializeLocalCrypto(
+          context,
+          { mode: 'resume', access: { type: 'password', password } },
+          dependencies,
+        ),
+      ).rejects.toMatchObject({ code: 'ACCESS' });
+    }
+    expect(derive).not.toHaveBeenCalled();
+    derive.mockRejectedValueOnce(new Error('Synthetic native exception'));
+    await expect(
+      initializeLocalCrypto(
+        context,
+        { mode: 'resume', access: { type: 'password', password } },
+        dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: 'ACCESS',
+      message: 'Local cryptographic initialization: ACCESS',
+    });
+    expect(derive).toHaveBeenCalledOnce();
     for (const access of [
       { type: 'password', password: 'incorrect' },
       { type: 'recovery', recoveryKey: new Uint8Array(32) },
     ] as const) {
       await expect(
-        initializeLocalCrypto(context, { mode: 'resume', access }, fixture),
+        initializeLocalCrypto(context, { mode: 'resume', access }, dependencies),
       ).rejects.toMatchObject({ code: 'ACCESS' });
     }
+    expect(derive).toHaveBeenCalledTimes(2);
     for (const wrong of [
       { ...context, device: 'wrong-device' },
       { ...context, account: context.vaultId },
@@ -1265,7 +1313,13 @@ describe('local cryptographic initialization with SQLCipher', () => {
       const store = await fixture.openExistingStore();
       await store.setMetadata(key, raw);
       await store.close();
-      await expect(resume()).rejects.toMatchObject({ code });
+      await expect(
+        initializeLocalCrypto(
+          context,
+          { mode: 'resume', access: { type: 'password', password } },
+          dependencies,
+        ),
+      ).rejects.toMatchObject({ code });
       const unchanged = await inspect();
       expect(
         unchanged.raw === raw && matchesLocalIdentity(unchanged.local, before.local.identity!),
@@ -1274,6 +1328,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
     const store = await fixture.openExistingStore();
     await store.setMetadata(key, attempt);
     await store.close();
+    expect(derive).toHaveBeenCalledTimes(2);
     const resumed = await initializeLocalCrypto(
       context,
       { mode: 'resume', access: { type: 'recovery', recoveryKey } },
@@ -1305,17 +1360,21 @@ describe('local cryptographic initialization with SQLCipher', () => {
       await store.close();
       const before = await inspect();
       await expect(
-        resume({
-          ...fixture,
-          async openExistingStore() {
-            const opened = await fixture.openExistingStore();
-            if (scenario === 'read failure')
-              vi.spyOn(opened, 'getIdentityKey').mockRejectedValueOnce(
-                new Error('Synthetic read failure'),
-              );
-            return opened;
+        initializeLocalCrypto(
+          context,
+          { mode: 'resume', access: { type: 'password', password } },
+          {
+            ...fixture,
+            async openExistingStore() {
+              const opened = await fixture.openExistingStore();
+              if (scenario === 'read failure')
+                vi.spyOn(opened, 'getIdentityKey').mockRejectedValueOnce(
+                  new Error('Synthetic read failure'),
+                );
+              return opened;
+            },
           },
-        }),
+        ),
       ).rejects.toMatchObject({ code: scenario === 'read failure' ? 'UNAVAILABLE' : 'STATE' });
       const after = await inspect();
       expect(after.raw === before.raw).toBe(true);

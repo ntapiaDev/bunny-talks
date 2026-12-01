@@ -1,8 +1,13 @@
 import * as Crypto from 'expo-crypto';
 import { registrationCompleteSchema, registrationRequestSchema } from '@bunny-talks/validation';
-import type { LocalInitializationContext } from '../infrastructure/crypto/local-crypto-initialization.js';
-import type { initializeLocalCrypto } from '../infrastructure/crypto/local-crypto-initialization.js';
-import { LocalStoreCloseError } from '../infrastructure/crypto/local-store-close-error.js';
+import type {
+  initializeLocalCrypto,
+  LocalInitializationContext,
+} from '../infrastructure/crypto/local-crypto-initialization.js';
+import {
+  InitialDeviceStoreCloseError,
+  LocalStoreCloseError,
+} from '../infrastructure/crypto/local-store-close-error.js';
 import { createExpoSessionPersistence } from '../infrastructure/session/expo-session-storage.js';
 import type { InitialBootstrapContext } from './bootstrap-operation-record.js';
 import { parseBootstrapOperationRecord } from './bootstrap-operation-record.js';
@@ -12,7 +17,12 @@ import type {
   RecoveryBackupConfirmationCapability,
 } from './initial-device-bootstrap.js';
 import type { createInitialDeviceBootstrapWorkflow } from './initial-device-bootstrap-workflow.js';
-import { createSessionService, createSessionWorkflow } from './session-composition.js';
+import type { SessionValidationStep } from './session-composition.js';
+import {
+  createSessionService,
+  createSessionWorkflow,
+  SessionValidationProgress,
+} from './session-composition.js';
 
 type ApplicationHttp = ReturnType<typeof createMobileApplicationHttpClient>;
 type LocalAttempt = Awaited<ReturnType<typeof initializeLocalCrypto>>;
@@ -42,6 +52,26 @@ export type LocalBootstrapDiscovery =
   | { readonly status: 'partial' }
   | { readonly status: 'divergent' }
   | { readonly status: 'unavailable' };
+
+export type InitialDeviceProgress =
+  | {
+      readonly step: 'session-validation' | 'session-revalidation';
+      readonly sessionStep: SessionValidationStep | undefined;
+    }
+  | { readonly step: 'reservation' | 'dependencies' | 'local-crypto' };
+
+export type InitialDeviceProgressObserver = (
+  progress: InitialDeviceProgress,
+) => void | Promise<void>;
+
+function reportProgress(observe: InitialDeviceProgressObserver, progress: InitialDeviceProgress) {
+  try {
+    // The operation has settled. Observer failure cannot change its outcome.
+    void Promise.resolve(observe(progress)).catch(() => undefined);
+  } catch {
+    // Synchronous observer failures are also isolated.
+  }
+}
 
 type AttemptOwner = {
   readonly controller: AbortController;
@@ -93,8 +123,7 @@ export function createInitialDeviceApplication(config: {
     }
   };
 
-  const recordCloseFailure = () =>
-    (closeFailure ??= codedError('INITIAL_DEVICE_STORE_CLOSE_FAILED'));
+  const recordCloseFailure = () => (closeFailure ??= new InitialDeviceStoreCloseError());
 
   // Session transitions, discovery and local operations share one slot.
   const runOperation = <T>(work: () => Promise<T>): Promise<T> => {
@@ -384,11 +413,12 @@ export function createInitialDeviceApplication(config: {
       return runOperation(() => sessions.login(credentials));
     },
 
-    async validateOriginalSession() {
+    async validateOriginalSession(observe?: InitialDeviceProgressObserver) {
       const attempt = owner;
-      return runOperation(async () => {
+      const progress = observe ? new SessionValidationProgress() : undefined;
+      const operation = runOperation(async () => {
         if (attempt) requireNotAborted(attempt);
-        const validated = await sessions.validateCurrent();
+        const validated = await sessions.validateCurrent(progress);
         if (attempt?.local && validated.status === 'active') {
           const context = attempt.local.bootstrap.context;
           if (
@@ -396,10 +426,17 @@ export function createInitialDeviceApplication(config: {
             validated.session.deviceId !== context.device ||
             validated.session.sessionId !== attempt.sessionId
           ) {
+            if (progress) SessionValidationProgress.record(progress, 'session-dto');
             throw codedError('ORIGINAL_SESSION_REQUIRED');
           }
         }
         return validated;
+      });
+      if (!observe || !progress) return operation;
+      return operation.finally(() => {
+        if (progress.step) {
+          reportProgress(observe, { step: 'session-validation', sessionStep: progress.step });
+        }
       });
     },
 
@@ -438,13 +475,19 @@ export function createInitialDeviceApplication(config: {
     },
 
     /** Takes ownership of recoveryKey at invocation. The caller must stop using its bytes and aliases. */
-    async initializeLocal(input: {
-      readonly context: LocalInitializationContext;
-      readonly mode: 'create' | 'resume-password' | 'resume-recovery';
-      readonly password: string;
-      readonly recoveryKey?: Uint8Array;
-    }) {
+    async initializeLocal(
+      input: {
+        readonly context: LocalInitializationContext;
+        readonly mode: 'create' | 'resume-password' | 'resume-recovery';
+        readonly password: string;
+        readonly recoveryKey?: Uint8Array;
+      },
+      observe?: InitialDeviceProgressObserver,
+    ) {
       let key = input?.recoveryKey;
+      const progress = observe ? new SessionValidationProgress() : undefined;
+      let step:
+        'session-revalidation' | 'reservation' | 'dependencies' | 'local-crypto' | undefined;
       try {
         requireIdle();
         const source = input?.context;
@@ -477,16 +520,21 @@ export function createInitialDeviceApplication(config: {
         const operation = runOperation(async () => {
           try {
             requireCurrent();
-            const validated = await sessions.validateCurrent();
+            if (observe) step = 'session-revalidation';
+            const validated = await sessions.validateCurrent(progress);
             requireCurrent();
             if (
               validated.status !== 'active' ||
               validated.session.accountId !== context.account ||
               validated.session.deviceId !== context.device
             ) {
+              if (progress && validated.status === 'active') {
+                SessionValidationProgress.record(progress, 'session-dto');
+              }
               throw codedError('ORIGINAL_SESSION_REQUIRED');
             }
             const sessionId = validated.session.sessionId;
+            if (observe) step = 'reservation';
             const reservation = await readReservationForSession(validated.session, requireCurrent);
             requireCurrent();
             if (mode === 'create' && reservation.status !== 'none') {
@@ -499,8 +547,10 @@ export function createInitialDeviceApplication(config: {
               throw codedError('LOCAL_CONTEXT_NOT_REOPENABLE');
             }
 
+            if (observe) step = 'dependencies';
             const dependencies = await loadLocalDependencies();
             requireCurrent();
+            if (observe) step = 'local-crypto';
             const opening = dependencies.initialize(context, access, dependencies);
             // The initializer takes its working copy synchronously before its first await.
             if (key instanceof Uint8Array) key.fill(0);
@@ -527,6 +577,13 @@ export function createInitialDeviceApplication(config: {
         }
       } finally {
         if (key instanceof Uint8Array) key.fill(0);
+        if (observe && step !== undefined) {
+          if (step === 'session-revalidation') {
+            reportProgress(observe, { step, sessionStep: progress?.step });
+          } else {
+            reportProgress(observe, { step });
+          }
+        }
       }
     },
 

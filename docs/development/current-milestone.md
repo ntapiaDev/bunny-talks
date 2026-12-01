@@ -1,8 +1,40 @@
-# 3C2-C clôturé — prochain jalon 3C3
+# 3C3 clôturé — qualification du parcours Android
 
 **État du pilotage : 3C2-C et la consolidation de l’outillage local sont acceptés après revue technique et validation opérationnelle.** Le développeur a confirmé les builds standard et Initialization HTTPS, les cycles du superviseur, Fast Refresh sur l’AVD dédié et les cinq scénarios HTTPS avec la CA durable. La limite de provenance de l’APK HTTPS historique retrouvé reste acceptée. Les observations et empreintes figurent dans la [clôture 3C2-C](mobile-qualification-prerequisites.md#clôture-technique-3c2-c).
 
-**Prochaine étape : 3C3, non engagé.** La qualification métier nominale sur Android relève de 3C3 et la résilience de 3C4. Le verrou iOS, la qualification sur appareils physiques et la sécurité de production restent ouverts. OpenE2EE et le coffre V1 restent expérimentaux. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production. Les procédures opérationnelles figurent dans le [guide de développement local](local-development.md).
+**3C3 est clôturé au 2 décembre 2026 dans le périmètre Android Debug sur émulateur accepté par la revue indépendante. 3C4 reste non engagé.** Le verrou iOS, la qualification sur appareils physiques et la sécurité de production restent ouverts. OpenE2EE et le coffre V1 restent expérimentaux. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production. Les procédures opérationnelles figurent dans le [guide de développement local](local-development.md).
+
+## 3C3 — parcours Android et diagnostic D2
+
+Sur l’AVD dédié API 37 x86_64, le parcours Initialization HTTPS avec Hermes embarqué, OpenE2EE 14.5.0 et la CA durable a atteint `account-created`. Après connexion, la première validation a affiché une erreur générique et la seconde a renvoyé `active`. La découverte a donné `none`, puis l’initialisation a échoué de façon générique. L’état durable après cet échec reste inconnu.
+
+La correction du diagnostic rend compte d’une étape contrôlée et d’une catégorie assainie, dont les catégories HTTP auparavant masquées. La dernière étape est observée après la fin de l’action et de son éventuel nettoyage. Pour une future mise à jour Initialization, utiliser `pnpm android:build initialization-https`, la même CA durable et une signature compatible. Vérifier la cible, la signature et l’empreinte avant et après `adb install -r`. Conserver la session et les réservations éventuelles. [Prérequis mobiles](mobile-qualification-prerequisites.md#installation-et-lancement-pour-la-qualification-native)
+
+## 3C3 — campagne D2 sur Android et investigation D3
+
+Sur l’APK D2 d’empreinte SHA-256 `aa3332e6efab68f48ef10d4f36bad9220d60fb3bdd2d4356150cf3bbbcb51ba0`, le deuxième compte synthétique a atteint `account-created`. Une connexion ayant affiché 401 a été suivie d’une connexion réussie après ressaisie du mot de passe. La première validation de cette session a donné `HTTP_NETWORK` à l’étape de requête authentifiée. La campagne s’est arrêtée avant découverte ou initialisation du coffre.
+
+D3 reproduit sur JVM, avec Node 24.22.2, JDK 17, OkHttp 4.12.1 et Okio 3.16.4, la réutilisation HTTP/1.1 d’un socket fermé côté serveur vers 2 s. Les contrôles immédiats ou à 1 200 ms réussissent. À 2 400 ms, le GET échoue sur le socket fermé avec ou sans Bearer et sans réception serveur. Les contrôles sur connexions neuves réussissent. Des répétitions ont confirmé l’EOF avant en-têtes complets. D4-B reproduit la même signature sur Android, `PASS` sur 8/8, avec zéro réception des deux GET après fermeture à 2 003 et 2 002 ms. L’attribution individuelle des anciens échecs métier demeure indéterminée. [Preuve Android et empreintes](android-https-idle-qualification.md#référence-d4-b-acceptée)
+
+## 3C3 — D5, transport Android
+
+La reprise native unique est limitée au GET de session authentifié après un EOF typé pendant la lecture des en-têtes HTTP/1.1 sur une connexion réutilisée. Le nouveau `Call` réemploie le slot, le délai absolu et la requête sur un pool isolé. Le suivi porte sur les appels éligibles. Un statut complet ou un échec de lecture du corps est terminal. Avant exposition des en-têtes complets, un 401 tronqué suit les critères d’éligibilité de l’EOF, avec rejet intégral de la première réponse et réapplication des contrôles serveur.
+
+La correction finale aligne le keep-alive Nest à 60 s et le pool Android à cinq connexions inactives pour 30 s. La fixture de faute garde le délai court. L’intercepteur de reprise vérifie sous le verrou du slot sa propriété, son état et son échéance avant l’envoi. Une annulation concurrente après cette autorisation peut encore interrompre l’échange selon son avancement. [Contrat HTTP mobile](mobile-application-http.md#état-dintégration) · [Procédure et preuves locales](android-https-idle-qualification.md#candidate-d5)
+
+**D5 est clôturé dans le périmètre Android du banc.** La qualification finale sur l’AVD dédié donne 21/21, `PASS` et `appCompleted=true`. Après fermeture inactive à 2 001 ms, le GET authentifié réussit sur une connexion neuve avec une réception et son témoin anonyme compte zéro réception. L’oracle confirme les cas de perte, d’arrêt, de cadrage, d’authentification, de redirection et de refus TLS. Les empreintes identifient le binaire du banc. La qualification sur appareils physiques, la charge serveur, les intermédiaires réseau, le verrou iOS, les autres défaillances réseau et l’attribution des anciens échecs métier restent ouverts. [Résultats et empreintes D5](android-https-idle-qualification.md#qualification-finale-d5-acceptée)
+
+La matrice active du banc dédié vérifie désormais uniquement D5. La référence D4-B reste documentée avec sa provenance. La simplification touche le banc de transport dédié. La candidate Initialization HTTPS reste celle du parcours métier 3C3. [Matrice active et preuve historique](android-https-idle-qualification.md#qualifier-la-candidate-sur-lavd-existant)
+
+### 3C3 — parcours nominal 003 et consolidation
+
+Le développeur rapporte le parcours complet sur l’AVD vierge `Bunny_Talks_Qualification_003` (API 37, x86_64), jusqu’au reçu local retrouvé après arrêt complet du processus. Le relevé PostgreSQL en lecture seule confirme l’autorisation du premier appareil, la publication initiale et le reçu durable cohérent. Sur 002, le mot de passe fourni a été refusé sur Android et dans le contrôle indépendant Node. La récupération a ouvert le coffre. L’observation reste inexpliquée et n’a pas été reproduite sur 003 ni sur 004. Le `HTTP_NETWORK` rapporté lors d’une tentative distincte correspondait à l’API arrêtée selon le développeur, sans régression D5 établie. [Résultats et limites](native-argon2-qualification.md#3c3--parcours-nominal-003-et-observation-002)
+
+La consolidation garde les étapes assainies de validation de session et d’initialisation ainsi que le code public `ACCESS`. La comparaison ponctuelle 002 et la propagation de ses sous-catégories ont été retirées. La boîte SMTP de qualification rend le corps des e-mails en texte lisible avec le jeton sur une ligne. [Consultation locale](local-development.md#démarrer-et-arrêter-une-session)
+
+Sur la candidate consolidée, le développeur confirme la lecture du reçu 003 après mise à jour sans effacement. La campagne vierge 004 a confirmé les refus attendus, l’activation et le reçu après arrêt complet du processus. Le relevé PostgreSQL en lecture seule confirme un état initial cohérent, avec un seul reçu `COMMITTED`. [Validation Android](native-argon2-qualification.md#validation-métier-de-la-candidate-consolidée--003-et-004) · [Relevé PostgreSQL 004](native-argon2-qualification.md#postgresql-004--relevé-du-2-décembre-2026)
+
+Les cinq contrôles Initialization HTTPS avec la CA durable sont acceptés sur 004. Les instantanés originaux corroborent les quatre refus et le développeur confirme le liveness et l’accès au reçu. La cause des plantages WSL signalés pendant les builds reste indéterminée. Les appareils physiques, iOS, Release, les performances et la consommation énergétique restent à qualifier. [Clôture et provenance HTTPS](native-argon2-qualification.md#clôture-du-contrôle-initialization-https-sur-004)
 
 ## Clôture acceptée 3C2-B
 
@@ -102,15 +134,21 @@ La revue indépendante accepte l’étape 3A dans le seul périmètre expérimen
 
 La qualification 3C2-B couvre le serveur local. La qualification 3C2-C couvre le trajet Android et les contrôles d’isolation rapportés dans les [prérequis mobiles](mobile-qualification-prerequisites.md#clôture-technique-3c2-c). Les étapes 3C3 et 3C4 restent séparées pour la qualification nominale puis la résilience.
 
-## Conditions de la campagne Android suivante
+## Suites planifiées
 
-Pour la campagne 3C3, utiliser le [profil de qualification dédié](local-development.md#démarrer-et-arrêter-une-session). La campagne 3C3 utilisera SecureStore, SQLCipher et Argon2id natifs pour une inscription synthétique et une activation nominale. Les interruptions et reprises relèvent de 3C4. Préserver Pixel_8 et les références B1/3B. Reprendre le [rapport Android 3B](android-crypto-initialization-3b.md), la [référence HTTPS](native-https-foundation.md) et le [contrat d’inscription HTTP](http-email-registration.md).
+La résilience et les ressources du parcours Android relèvent de 3C4, qui reste non engagé. Les contrôles prévus figurent dans les [prérequis mobiles](mobile-qualification-prerequisites.md).
+
+Après stabilisation des qualifications cryptographiques et avant le développement fonctionnel massif, prévoir une revue structurelle du mobile. Mesurer la durée et le coût des suites, puis examiner le découpage des tests volumineux par responsabilité et la séparation pragmatique des tests unitaires, d’intégration, d’architecture et de qualification native. Examiner où mutualiser les fixtures et réduire les mocks, les duplications et les tests fragiles. Revoir la séparation du code applicatif et expérimental et harmoniser Android et iOS autant que le permettent leurs contraintes natives.
+
+Cette revue devra préserver intégralement les garanties de sécurité, de persistance et de non-régression. Elle reste au stade de la planification. Le découpage des dossiers et l’outillage de test seront examinés avec les résultats de la revue.
+
+Inclure un nettoyage approfondi de l’environnement local WSL, Android et Docker. Mesurer l’occupation et vérifier les références avant de retirer les stages, caches et artefacts reproductibles devenus inutiles. Préserver la candidate de référence, les preuves utiles, les AVD et leurs données, les volumes PostgreSQL, la CA durable, les signatures et les configurations privées. Soumettre les suppressions à revue avant intervention et mesurer le gain côté WSL et côté Windows.
 
 ## Limites et hygiène
 
 - **Réalisé en 3C1 :** capacité hôte de présentation et de confirmation explicite de sauvegarde indépendante; elle ne met pas en place une sauvegarde/export produit.
-- **Obligatoire avant 3C3.** Vérifier la santé du profil dédié avant la campagne métier. Après changement de CA, inspecter le nouvel APK et rejouer les contrôles TLS pertinents.
-- **Recommandé :** confronter le contrat de fermeture au cycle de vie Android pendant 3C3/3C4, y compris l’interruption du processus et la reprise du journal.
+- **Obligatoire en cas de changement de CA.** Inspecter le nouvel APK et rejouer les contrôles TLS pertinents.
+- **Recommandé :** confronter le contrat de fermeture au cycle de vie Android en 3C4, y compris l’interruption du processus et la reprise du journal.
 - **Hygiène :** le double suivi de la session et les suivis imbriqués de découverte sont retirés. Les tests remplacent les attentes non bornées par des barrières. Le contrôle de clôture a vérifié le retour du libellé de l’écran produit à « Bunny Talks ». Les résultats synthétiques et empreintes de 3C2-C sont consignés selon la politique de reproductibilité.
 
 Références : [sessions HTTP](http-sessions.md), [inscription HTTP](http-email-registration.md), [contrat d’amorçage HTTP](http-initial-device-bootstrap.md), [rapport Android 3B](android-crypto-initialization-3b.md), [historique des jalons](milestone-history.md).

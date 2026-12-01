@@ -11,6 +11,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import {
   cancelNeighbour,
   firstBearer,
+  idleRoutes,
   invalidUtf8ByteValues,
   limit,
   message,
@@ -18,6 +19,7 @@ import {
   prefix as standardJsonScope,
   probes,
   retryFramingFaults,
+  retryRoutes,
   secondBearer,
 } from './standard-json-scenarios.ts';
 
@@ -46,6 +48,12 @@ const allowedRoutes = new Set([
   '/loss-get-cancel',
   '/invalid-utf8',
 ]);
+const retryActions = new Map([
+  ['timeout', 'loss-get-cancel'],
+  ['not-allowed', 'loss-get-always'],
+  ['post-loss', 'loss-post'],
+  ['redirect', 'redirect/307/host'],
+]);
 
 function coding(value: unknown) {
   if (value === undefined) return 'absent';
@@ -63,6 +71,7 @@ export async function startFixture(
     routes: ReadonlyMap<string, string>;
     primaryCertificate: 'server' | 'wrong';
   },
+  androidRetry = false,
 ) {
   let nextConnectionId = 1;
   const runtimeSockets = new Set<Socket>();
@@ -72,6 +81,7 @@ export async function startFixture(
     acceptedAtMs: number;
     tlsEstablishedAtMs?: number;
     closedAtMs: number | null;
+    idleTimeoutAtMs?: number;
     receivedBytes: boolean;
     fixtureName: boolean;
     tls: string | null;
@@ -143,12 +153,24 @@ export async function startFixture(
     const requestPath = new URL(req.url ?? '/', 'https://fixture.invalid').pathname;
     const labRoute = standardLab?.routes.get(req.method + ' ' + requestPath);
     const standardRoute = requestPath.slice(standardJsonScope.length);
+    const idle = androidRetry ? idleRoutes.get(standardRoute) : undefined;
+    const retry = androidRetry ? retryRoutes.get(standardRoute) : undefined;
+    const prime =
+      androidRetry && standardRoute.endsWith('/prime')
+        ? retryRoutes.get(standardRoute.slice(0, -'/prime'.length))
+        : undefined;
     const knownRoute =
-      requestPath.startsWith(standardJsonScope + '/') && allowedRoutes.has(standardRoute);
+      requestPath.startsWith(standardJsonScope + '/') &&
+      (androidRetry ? Boolean(idle || retry || prime) : allowedRoutes.has(standardRoute));
+    const action = retry ? (retryActions.get(retry.id) ?? retry.id) : undefined;
     const path = standardLab
       ? labRoute
       : knownRoute
-        ? standardRoute
+        ? action
+          ? '/' + action
+          : prime
+            ? '/request-body'
+            : standardRoute
         : requestPath === '/destination'
           ? '/destination'
           : undefined;
@@ -239,6 +261,85 @@ export async function startFixture(
       res.writeHead(404).end('{}');
       return;
     }
+    if (
+      (prime && (destination !== 'A' || req.method !== 'POST')) ||
+      (retry && (destination !== retry.destination || req.method !== retry.method))
+    ) {
+      req.resume();
+      res.writeHead(400, { 'Content-Length': 2, Connection: 'close' }).end('{}');
+      return;
+    }
+    if (retry) res.setHeader('Connection', 'close');
+    if (retry?.id === 'truncated-401' || retry?.id === 'truncated-body') {
+      req.resume();
+      req.once('end', () => {
+        event.requestComplete = req.complete;
+        if (events.filter((row) => row.path === event.path).length > 1) {
+          res.writeHead(200, { 'Content-Length': fixtureBytes.length }).end(fixtureBytes);
+          return;
+        }
+        event.processed = req.complete;
+        event.fixtureCut = true;
+        event.fixtureCutAtMs = Date.now();
+        if (retry.id === 'truncated-401') {
+          req.socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n');
+        } else {
+          res.writeHead(200, { 'Content-Length': fixtureBytes.length });
+          res.flushHeaders();
+          res.write('{', () => res.destroy());
+        }
+      });
+      return;
+    }
+    if (idle) {
+      const { scenario, step } = idle;
+      const expectedDestination = step === 'gate' ? 'B' : 'A';
+      const expectedMethod = step === 'post' ? 'POST' : 'GET';
+      if (destination !== expectedDestination || req.method !== expectedMethod) {
+        req.resume();
+        res.writeHead(400, { 'Content-Length': 2, Connection: 'close' }).end('{}');
+        return;
+      }
+      if (step === 'post' && scenario.condition === 'expired' && connection) {
+        // Observe the socket event. Adding a server timeout listener would suppress Node's close.
+        req.socket.once('timeout', () => {
+          connection.idleTimeoutAtMs = Date.now();
+        });
+      }
+      const chunks: Buffer[] = [];
+      let received = 0;
+      if (step === 'post') {
+        req.on('data', (chunk: Buffer) => {
+          received += chunk.length;
+          if (received <= fixturePostBytes.length) chunks.push(chunk);
+        });
+      }
+      req.once('end', () => {
+        if (step === 'post') {
+          event.requestComplete = req.complete;
+          event.postBodyMatchesFixture =
+            received === fixturePostBytes.length && Buffer.concat(chunks).equals(fixturePostBytes);
+        }
+        if (step !== 'post' || scenario.condition === 'fresh') res.setHeader('Connection', 'close');
+        const warm = events.find(
+          (row) => row.path === `${standardJsonScope}/idle/${scenario.id}/post`,
+        );
+        const socket = connections.find((row) => row.id === warm?.connectionId);
+        const idleClosed =
+          socket?.idleTimeoutAtMs !== undefined &&
+          socket?.closedAtMs != null &&
+          socket.idleTimeoutAtMs <= socket.closedAtMs &&
+          socket.closedAtMs <= started;
+        if (step === 'gate' && !idleClosed) {
+          res.writeHead(409, { 'Content-Length': 2 }).end('{}');
+          return;
+        }
+        res.writeHead(step === 'post' ? 201 : 200, { 'Content-Length': fixtureBytes.length });
+        res.end(fixtureBytes);
+      });
+      if (step !== 'post') req.resume();
+      return;
+    }
     if (['/session-delete', '/session-delete-loss'].includes(path)) {
       let bodyBytes = 0;
       req.on('data', (chunk: Buffer) => {
@@ -272,10 +373,17 @@ export async function startFixture(
         event.requestComplete = req.complete;
         const first = events.filter((row) => row.path === event.path).length === 1;
         if (first) {
-          event.processed = req.complete;
-          event.fixtureCut = true;
-          event.fixtureCutAtMs = Date.now();
-          res.destroy();
+          const closeBeforeHeaders = () => {
+            event.processed = req.complete;
+            event.fixtureCut = true;
+            event.fixtureCutAtMs = Date.now();
+            if (retry) req.socket.end();
+            else res.destroy();
+          };
+          if (retry?.id === 'timeout') {
+            const timer = setTimeout(closeBeforeHeaders, 450);
+            res.once('close', () => clearTimeout(timer));
+          } else closeBeforeHeaders();
           return;
         }
         res.setHeader('Content-Length', fixtureBytes.length);
@@ -340,14 +448,14 @@ export async function startFixture(
             } else {
               event.fixtureCut = true;
               if (req.method === 'GET') event.fixtureCutAtMs = Date.now();
-              res.destroy();
+              if (retry && req.method === 'GET') req.socket.end();
+              else res.destroy();
             }
             return;
           }
           res.setHeader('Content-Length', fixtureBytes.length);
           res.end(fixtureBytes);
         });
-      return;
       return;
     }
     req.resume();
@@ -543,6 +651,7 @@ export async function startFixture(
   ];
   for (const [index, server] of servers.entries()) {
     const destination = destinations[index]!;
+    if (androidRetry && destination === 'A') server.keepAliveTimeout = 1000;
     server.on('connection', (socket: Socket) => trackConnection(destination, socket));
     server.on('secureConnection', (socket: TLSSocket) => {
       const connection = socketsByEndpoint.get(endpoint(destination, socket));
@@ -597,7 +706,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     throw new Error('Enable the standard JSON fixture explicitly');
   if (!Number.isInteger(port) || port < 1024 || port > 65530)
     throw new Error('Invalid fixture port');
-  const fixture = await startFixture(directory, port, process.env.FIXTURE_HOST ?? '127.0.0.1');
+  const matrix = process.env.BUNNY_HTTPS_IDLE_MATRIX;
+  if (matrix !== undefined && matrix !== 'retry') throw new Error('Invalid HTTPS fixture matrix');
+  const fixture = await startFixture(
+    directory,
+    port,
+    process.env.FIXTURE_HOST ?? '127.0.0.1',
+    undefined,
+    matrix === 'retry',
+  );
   process.stdout.write(
     `Fixture ports ${port} to ${port + 5}. Control on loopback port ${port + 5}.\n`,
   );

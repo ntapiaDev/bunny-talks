@@ -12,6 +12,7 @@ import { describeNativeResult, httpFailure, httpStatus } from './standard-json-d
 import {
   cancelNeighbour,
   firstBearer,
+  idleMatrix,
   limit,
   marker,
   message,
@@ -21,6 +22,7 @@ import {
   probes,
   requestTimeoutMs,
   retryFramingFaults,
+  retryMatrix,
   secondBearer,
 } from './standard-json-scenarios';
 
@@ -50,6 +52,8 @@ export async function qualify() {
     'ApplicationHttps',
   );
   assert(native.qualificationProfile?.() === profile);
+  const androidRetry = process.env.EXPO_PUBLIC_BUNNY_HTTPS_IDLE_MATRIX === 'retry';
+  assert(!androidRetry || Platform.OS === 'android');
   const host = Platform.OS === 'ios' ? 'localhost' : '10.0.2.2';
   report('READY ' + profile);
   const calls: CallDiagnostic[] = [];
@@ -343,7 +347,61 @@ export async function qualify() {
     });
   }
 
-  for (const { id, run } of scenarios) {
+  const selectedScenarios = androidRetry
+    ? [
+        ...idleMatrix.map(({ id, condition, delayMs, authenticated }) => ({
+          id,
+          async run() {
+            expectJson(await call(`/idle/${id}/post`, { method: 'POST', status: 201 }).pending);
+            if (delayMs) await wait(delayMs);
+            if (condition === 'expired') {
+              // B confirms A's server-side close before the GET can acquire a connection on A.
+              expectJson(await call(`/idle/${id}/gate`, { destination: 'B' }).pending);
+            }
+            const probe = call(`/idle/${id}/get`, authenticated ? { bearer: firstBearer } : {});
+            if (condition === 'expired' && !authenticated) {
+              await expectRejection(probe, ['network']);
+              return 'network';
+            }
+            expectJson(await probe.pending);
+            return 'success';
+          },
+        })),
+        ...retryMatrix.map(({ id, destination, method, result }) => ({
+          id: 'retry-' + id,
+          async run() {
+            const path = '/retry/' + id;
+            if (destination === 'A')
+              expectJson(await call(path + '/prime', { method: 'POST' }).pending);
+            const controller = new AbortController();
+            const timer =
+              result === 'cancelled' ? setTimeout(() => controller.abort(), 650) : undefined;
+            const probe = call(path, {
+              destination,
+              method,
+              bearer: firstBearer,
+              signal: controller.signal,
+              timeoutMs: result === 'timeout' ? 1400 : requestTimeoutMs,
+              observeRetry: result === 'timeout' || result === 'cancelled',
+            });
+            try {
+              expectJson(await probe.pending);
+              assert(result === 'success');
+            } catch (error) {
+              assert(error instanceof ApplicationHttpError);
+              if (result === 'status-401') assert(error.kind === 'status' && error.status === 401);
+              else assert(error.kind === result);
+              await probe.observeTerminal();
+            } finally {
+              clearTimeout(timer);
+            }
+            return result;
+          },
+        })),
+      ]
+    : scenarios;
+
+  for (const { id, run } of selectedScenarios) {
     calls.length = 0;
     retryWindow = undefined;
     cancellationRequestedAfterStartMs = undefined;

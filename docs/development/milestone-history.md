@@ -40,6 +40,8 @@ Références. [Fondation PostgreSQL](postgresql-prisma-foundation.md), [inscript
 
 - **Qualification Android 3C2-C et consolidation de l’outillage local — clôturées et acceptées.** La revue technique et la validation opérationnelle couvrent les builds Android inspectés, le superviseur local, Fast Refresh du produit standard sur l’AVD dédié, la CA durable et les cinq scénarios HTTPS Initialization. L’empreinte du bundle Hermes correspond à celle de J1. Le développeur accepte la limite de provenance de l’APK HTTPS historique retrouvé. 3C3 reste à engager pour la qualification métier nominale, puis 3C4 pour la résilience. Le verrou iOS et les limites sur appareils physiques, sécurité de production et OpenE2EE restent ouverts. [Résultats et empreintes](mobile-qualification-prerequisites.md#clôture-technique-3c2-c).
 
+- **Qualification Android métier 3C3 — clôturée et acceptée le 2 décembre 2026.** Les campagnes 003 et 004 couvrent le parcours nominal et le reçu à chaud puis à froid. Sur la candidate consolidée, 003 conserve son reçu après mise à jour sans effacement, et 004 confirme les refus des mauvais secrets et les cinq contrôles HTTPS avec la CA durable. Les relevés en lecture seule confirment l’état PostgreSQL initial des deux comptes. D5 reste accepté dans son périmètre historique et 002 demeure inexpliqué. 3C4 reste non engagé. [Preuves, empreintes et limites](native-argon2-qualification.md#validation-métier-de-la-candidate-consolidée--003-et-004)
+
 ## Qualification HTTPS mobile retenue
 
 - **4.5B0 / 4.5B1.** Composition mobile et diagnostic local de liveness Android. HTTP clair réservé à un diagnostic synthétique sur émulateur. [Architecture mobile](mobile-architecture.md).

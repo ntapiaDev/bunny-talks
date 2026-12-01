@@ -16,6 +16,33 @@ const maxMessageBytes = 64 * 1024;
 const maxMessages = 32;
 const maxStoredBytes = 1024 * 1024;
 
+function readableBody(message) {
+  const separator = /\r?\n\r?\n/.exec(message);
+  if (!separator) return '[Message illisible]';
+  const headers = message.slice(0, separator.index).replace(/\r?\n[ \t]+/g, ' ');
+  const type = /^content-type:[ \t]*([^;\s]+)/im.exec(headers)?.[1].toLowerCase();
+  if (type && type !== 'text/plain') return '[Format de message non pris en charge]';
+  const encoding = /^content-transfer-encoding:[ \t]*(\S+)/im.exec(headers)?.[1].toLowerCase();
+  const body = message.slice(separator.index + separator[0].length);
+  switch (encoding) {
+    case 'quoted-printable':
+      return Buffer.from(
+        body
+          .replace(/=\r?\n/g, '')
+          .replace(/=([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16))),
+        'latin1',
+      ).toString('utf8');
+    case 'base64':
+      return Buffer.from(body, 'base64').toString('utf8');
+    case undefined:
+    case '7bit':
+    case '8bit':
+      return body;
+    default:
+      return '[Encodage de message non pris en charge]';
+  }
+}
+
 export function createMemoryInbox() {
   const messages = [];
   let bytes = 0;
@@ -139,12 +166,17 @@ export function createQualificationSmtpSink(env = process.env, ports = {}) {
       return;
     }
     response.writeHead(200, {
-      'content-type': 'application/json; charset=utf-8',
+      'content-type': 'text/plain; charset=utf-8',
       'cache-control': 'no-store',
       'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
       'x-content-type-options': 'nosniff',
     });
-    response.end(JSON.stringify({ count: inbox.messages.length, messages: inbox.messages }));
+    for (const { receivedAt, from, to, data } of inbox.messages) {
+      response.write(`--- ${receivedAt} ---\nDe : ${from}\nÀ : ${to.join(', ')}\n\n`);
+      response.write(readableBody(data));
+      response.write('\n\n');
+    }
+    response.end(inbox.messages.length === 0 ? 'Aucun message.\n' : undefined);
   });
   return {
     smtp,

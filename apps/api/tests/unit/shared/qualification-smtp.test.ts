@@ -24,7 +24,7 @@ describe('qualification SMTP sink', () => {
       rmSync(directory, { recursive: true, force: true });
   });
 
-  it('accepts the existing Nodemailer adapter over locally trusted TLS and serves memory-only proof', async () => {
+  it('serves the complete verification token from a folded SMTP message over the loopback inbox', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'bunny-smtp-sink-'));
     directories.push(directory);
     const keyFile = join(directory, 'server.key');
@@ -79,16 +79,26 @@ describe('qualification SMTP sink', () => {
     try {
       setDefaultCACertificates([...originalCAs, cert]);
       await adapter.checkAvailability();
+      const inboxUrl = `http://127.0.0.1:${webPort}/messages`;
+      expect(await (await fetch(inboxUrl)).text()).toBe('Aucun message.\n');
+      const { token } = generateOpaqueToken('e1');
       await adapter.submitVerification({
         to: 'synthetic@example.com',
-        token: generateOpaqueToken('e1').token,
+        token,
         expiresAt: new Date(Date.now() + 60000),
       });
       expect(sink.stored).toHaveLength(1);
-      const response = await fetch(`http://127.0.0.1:${webPort}/messages`);
+      expect(sink.stored[0].data).toMatch(/Content-Transfer-Encoding: quoted-printable/i);
+      expect(sink.stored[0].data).not.toContain(token);
+      const response = await fetch(inboxUrl);
       expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
       expect(response.headers.get('cache-control')).toBe('no-store');
-      expect(((await response.json()) as { count: number }).count).toBe(1);
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      const body = await response.text();
+      expect(body).toContain('Open Bunny Talks and paste this verification proof');
+      expect(body.split(/\r?\n/)).toContain(token);
+      expect(body).not.toContain('Content-Transfer-Encoding');
       const hostileHostStatus = await new Promise<number>((resolve, reject) => {
         const outgoing = request(
           {
@@ -106,7 +116,7 @@ describe('qualification SMTP sink', () => {
         outgoing.end();
       });
       expect(hostileHostStatus).toBe(403);
-      const hostileOrigin = await fetch(`http://127.0.0.1:${webPort}/messages`, {
+      const hostileOrigin = await fetch(inboxUrl, {
         headers: { Origin: `http://attacker.invalid:${webPort}` },
       });
       expect(hostileOrigin.status).toBe(403);

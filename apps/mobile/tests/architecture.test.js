@@ -150,7 +150,8 @@ describe('mobile architecture boundaries', () => {
     expect(hostSource).toContain('createInitialDeviceQualificationRuntime');
     expect(screenSource).not.toContain('createInitialDeviceApplication(');
     expect(screenSource).toContain('registerConfirmationPresenter');
-    expect(screenSource).toContain('validateOriginalSession()');
+    expect(screenSource).toContain('validateOriginalSession(observe)');
+    expect(screenSource).toContain('Dernier état de session observé');
     expect(screenSource).toContain("type: 'session-validation-result'");
     expect(screenSource).toContain("type: 'discovery-result'");
     expect(screenSource).toContain('Oui, j’ai sauvegardé la clé indépendamment');

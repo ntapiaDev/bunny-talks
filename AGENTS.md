@@ -43,6 +43,7 @@ Le jalon courant décrit **l’état déclaré du pilotage**, pas une preuve ind
 - Sélectionner d'abord les tests les plus discriminants et les moins coûteux ; élargir aux scripts de validation du dépôt seulement selon la portée et les risques. Inclure les cas d'échec pertinents ; ne pas relancer une campagne lourde lorsqu'une preuve existante reste applicable.
 - Avant une opération susceptible d’altérer un **état persistant non jetable** ou un **environnement partagé**, identifier la cible et l’impact. Les écritures temporaires isolées et les tests ordinaires dans le périmètre autorisé ne nécessitent pas d’approbation supplémentaire. Préserver les bases PostgreSQL, volumes Docker, keystores et données d’émulateur ; demander une décision avant toute suppression, réinitialisation, écrasement, migration destructive ou intervention risquant les données existantes.
 - Justifier les nouvelles dépendances et modifications d'environnement. Ne pas transmettre de données sensibles à des services externes.
+- L’agent lance un build Android local uniquement avec l’autorisation explicite du développeur pour ce build. Le développeur contrôle l’arrêt de l’émulateur et des services avant compilation. Privilégier `BUNNY_ANDROID_WORKERS=1` sur cet environnement WSL lorsque les ressources sont contraintes. Toute modification de configuration Windows, WSL, Gradle ou Docker relève du développeur.
 - Ne pas annoncer de vérification ou de qualification qui n'a pas été exécutée ; préciser ce qui demeure non vérifié.
 
 ## Autonomie et jalons
@@ -65,6 +66,8 @@ Maintenir le dépôt Bunny Talks aussi simple, lisible et cohérent que possible
 - **À chaque jalon**, identifier le code, les expérimentations, les prototypes, les scripts, les fixtures, les dépendances et les documents devenus inutiles.
 - Supprimer les éléments obsolètes, remplacés ou inutilisés après vérification de leurs références et dépendances.
 - Privilégier la consolidation des implémentations existantes plutôt que l'accumulation de solutions parallèles.
+- Garder les outils de qualification simples, légers et maintenables. Réutiliser les bancs, composants, fixtures et scripts existants, et privilégier les tests ciblés et reproductibles pour limiter les campagnes et les artefacts.
+- Traiter chaque diagnostic ponctuel comme temporaire et justifier par une utilité durable la conservation de tout nouvel outil expérimental. À la résolution d'une anomalie, retirer les diagnostics temporaires et les doublons en préservant la sécurité, la couverture des risques significatifs et les garanties de persistance.
 - Maintenir la documentation active à jour, en décrivant prioritairement les **décisions retenues, le fonctionnement actuel et les procédures réellement applicables**.
 - Supprimer ou fusionner les documents obsolètes, redondants ou contradictoires. Ne pas laisser d'anciennes hypothèses apparaître comme des choix encore valides.
 - Séparer clairement la documentation de référence des preuves et de l'historique nécessaires à la traçabilité.

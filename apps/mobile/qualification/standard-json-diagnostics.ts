@@ -53,6 +53,7 @@ export type CallDiagnostic = {
   bytes?: number | undefined;
   nativeBytes?: number | undefined;
   nativeSettledAfterStartMs?: number | undefined;
+  nativeRetried?: true | undefined;
 };
 
 export function describeNativeResult(raw: unknown): Omit<CallDiagnostic, 'reservation'> {
@@ -68,6 +69,7 @@ export function describeNativeResult(raw: unknown): Omit<CallDiagnostic, 'reserv
       nativeReason: choice(value.qualificationReason, nativeReasons),
       status: httpStatus(value.qualificationStatus),
       nativeBytes: integer(value.qualificationBytes, 0, limit + 1),
+      ...(value.qualificationRetried === true ? { nativeRetried: true } : {}),
     };
   }
   return {
@@ -80,6 +82,7 @@ export function describeNativeResult(raw: unknown): Omit<CallDiagnostic, 'reserv
         : 'invalid',
     status,
     bytes: integer(bytes, 0, limit + 1),
+    ...(value.qualificationRetried === true ? { nativeRetried: true } : {}),
   };
 }
 
@@ -115,6 +118,7 @@ export function readDiagnostic(encoded: string | undefined) {
           bytes: integer(call.bytes, 0, limit + 1),
           nativeBytes: integer(call.nativeBytes, 0, limit + 1),
           nativeSettledAfterStartMs: integer(call.nativeSettledAfterStartMs, 0, requestTimeoutMs),
+          ...(call.nativeRetried === true ? { nativeRetried: true } : {}),
         };
       }),
     };

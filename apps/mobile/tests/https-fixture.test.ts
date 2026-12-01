@@ -5,6 +5,7 @@ import { get as httpGet } from 'node:http';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { connect } from 'node:tls';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { fixtureJson, startFixture } from '../qualification/server.js';
@@ -12,6 +13,8 @@ import { describeNativeResult } from '../qualification/standard-json-diagnostics
 import {
   androidPlan,
   firstBearer,
+  fixturePost,
+  idleMatrix,
   marker,
   plan,
   postBody,
@@ -20,7 +23,7 @@ import {
   requestTimeoutMs,
   retryFramingFaults,
 } from '../qualification/standard-json-scenarios';
-import { verifyStandardJson } from '../qualification/verify-standard-json';
+import { verifyAndroidRetry, verifyStandardJson } from '../qualification/verify-standard-json';
 
 const directory = join(tmpdir(), `bunny-https-test-${crypto.randomUUID()}`);
 const port = 19443;
@@ -72,6 +75,193 @@ afterAll(async () => {
   await fixture?.close();
   rmSync(directory, { recursive: true, force: true });
 });
+
+it('confirms the timeout and actual socket closure before releasing the idle probe', async () => {
+  const idlePort = port + 20;
+  const idle = await startFixture(directory, idlePort, '127.0.0.1', undefined, true);
+  const path = standardPrefix + '/idle/idle-expired-anonymous';
+  const socket = connect({ host: '127.0.0.1', port: idlePort, ca });
+  const gate = () =>
+    new Promise<number>((resolve, reject) => {
+      request({ host: '127.0.0.1', port: idlePort + 1, ca, path: path + '/gate' }, (response) => {
+        response.resume();
+        resolve(response.statusCode ?? 0);
+      })
+        .on('error', reject)
+        .end();
+    });
+  try {
+    const closed = new Promise<void>((resolve, reject) => {
+      socket.once('close', () => resolve());
+      socket.once('error', reject);
+    });
+    const received = new Promise<string>((resolve) => {
+      socket.once('data', (data: Buffer) => resolve(data.toString()));
+    });
+    socket.write(
+      `POST ${path}/post HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(fixturePost)}\r\n\r\n${fixturePost}`,
+    );
+    expect(await received).toMatch(/^HTTP\/1\.1 201 /);
+    expect(await gate()).toBe(409);
+    await closed;
+    expect(await gate()).toBe(200);
+    const snapshot: Parameters<typeof verifyAndroidRetry>[1] = await (
+      await fetch(`http://127.0.0.1:${idlePort + 5}/runtime`)
+    ).json();
+    const original = snapshot.connections.find(
+      (row) => row.id === snapshot.events[0]?.connectionId,
+    );
+    expect(original?.idleTimeoutAtMs).toBeTypeOf('number');
+    expect(original?.closedAtMs).toBeGreaterThanOrEqual(original!.idleTimeoutAtMs!);
+    expect(snapshot.events.map((row) => row.responseStatus)).toEqual([201, 409, 200]);
+  } finally {
+    socket.destroy();
+    await idle.close();
+  }
+});
+
+it('requires the D5 outcome at idle expiry and all 21 cases for completion', () => {
+  const snapshot: Parameters<typeof verifyAndroidRetry>[1] = {
+    overflow: false,
+    events: [],
+    connections: [],
+  };
+  const app = [marker + 'READY standard-json-known-length-okhttp'];
+  for (const [index, { id, condition, authenticated }] of idleMatrix.entries()) {
+    const path = standardPrefix + '/idle/' + id;
+    const start = 10_000 * (index + 1);
+    const first = 3 * index + 1;
+    const expired = condition === 'expired';
+    const network = expired && !authenticated;
+    const event = {
+      httpVersion: '1.1',
+      requestedCoding: 'identity',
+      requestNoStore: true,
+      cookie: false,
+      responseCoding: 'absent',
+      configuredFraming: 'length',
+      headersSent: true,
+      responseStarted: true,
+      closed: true,
+      finished: true,
+      closedAfterMs: 1,
+      authorization: false,
+      authorizationMatchesFixture: false,
+      contentTypeIsJson: true,
+      postBodyMatchesFixture: false,
+      startedAtMs: start,
+      responseStartedAtMs: start,
+      finishedAtMs: start + 1,
+      destination: 'A',
+      method: 'GET',
+      connectionId: first,
+      responseStatus: 200,
+    };
+    snapshot.connections.push({
+      id: first,
+      destination: 'A',
+      receivedBytes: true,
+      tls: 'TLSv1.3',
+      ...(expired ? { idleTimeoutAtMs: start + 2000, closedAtMs: start + 2001 } : {}),
+    });
+    snapshot.events.push({
+      ...event,
+      path: path + '/post',
+      method: 'POST',
+      responseStatus: 201,
+      requestComplete: true,
+      postBodyMatchesFixture: true,
+    });
+    if (expired)
+      snapshot.events.push({
+        ...event,
+        path: path + '/gate',
+        destination: 'B',
+        startedAtMs: start + 2400,
+        finishedAtMs: start + 2410,
+        connectionId: first + 1,
+      });
+    if (!network) {
+      const newConnection = condition === 'fresh' || expired;
+      if (newConnection)
+        snapshot.connections.push({
+          id: first + 2,
+          destination: 'A',
+          receivedBytes: true,
+          tls: 'TLSv1.3',
+        });
+      snapshot.events.push({
+        ...event,
+        path: path + '/get',
+        startedAtMs: start + 2450,
+        connectionId: newConnection ? first + 2 : first,
+        authorization: authenticated,
+        authorizationMatchesFixture: authenticated,
+      });
+    }
+    app.push(
+      marker + 'START ' + id,
+      marker +
+        `PASS ${id} ${
+          network
+            ? 'network {"calls":[{},{},{"reservation":"accepted","native":"rejected","nativeKind":"network"}]}'
+            : expired
+              ? 'success {"calls":[{"nativeRetried":true}]}'
+              : 'success'
+        }`,
+    );
+  }
+  app.push(marker + 'DONE');
+  const verdict = (evidence = snapshot, log = app.join('\n')) => verifyAndroidRetry(log, evidence);
+  const report = verdict();
+  expect(report).toMatchObject({ verdict: 'NOT_RUN', appCompleted: false });
+  expect(report.scenarios.map(({ verdict }) => verdict)).toEqual([
+    ...Array(8).fill('PASS'),
+    ...Array(13).fill('NOT_RUN'),
+  ]);
+  expect(report.scenarios.filter(({ id }) => id.includes('expired'))).toMatchObject([
+    { evidence: 'idle-close-then-no-reception', receptions: 0 },
+    { evidence: 'retry-new-connection', receptions: 1 },
+  ]);
+
+  const anonymousPath = standardPrefix + '/idle/idle-expired-anonymous';
+  const unexpectedReception = structuredClone(snapshot);
+  const anonymousGate = snapshot.events.find((event) => event.path === anonymousPath + '/gate')!;
+  const bearerProbe = snapshot.events.find((event) =>
+    event.path.endsWith('idle-expired-bearer/get'),
+  )!;
+  const connectionId = anonymousGate.connectionId! + 1;
+  unexpectedReception.connections.push({
+    id: connectionId,
+    destination: 'A',
+    receivedBytes: true,
+    tls: 'TLSv1.3',
+  });
+  unexpectedReception.events.push({
+    ...bearerProbe,
+    path: anonymousPath + '/get',
+    connectionId,
+    startedAtMs: anonymousGate.finishedAtMs! + 1,
+    authorization: false,
+    authorizationMatchesFixture: false,
+  });
+  const unexpectedSuccess = app.map((line) =>
+    line.startsWith(marker + 'PASS idle-expired-anonymous ')
+      ? marker + 'PASS idle-expired-anonymous success'
+      : line,
+  );
+  expect(verdict(unexpectedReception, unexpectedSuccess.join('\n')).scenarios[4]).toMatchObject({
+    verdict: 'FAIL',
+    evidence: 'unexpected-probe',
+  });
+  const missingClose = structuredClone(snapshot);
+  for (const connection of missingClose.connections) delete connection.idleTimeoutAtMs;
+  expect(verdict(missingClose).verdict).toBe('NOT_RUN');
+  expect(verdict({ ...snapshot, events: [...snapshot.events, snapshot.events[0]!] }).verdict).toBe(
+    'FAIL',
+  );
+});
+
 it('offers complete gzip framing for the missing-trailer probe and exact invalid UTF-8 bytes', async () => {
   const gzip = await get(standardPrefix + '/gzip-truncated');
   expect(gzip.headers['content-encoding']).toBe('gzip');
@@ -82,6 +272,49 @@ it('offers complete gzip framing for the missing-trailer probe and exact invalid
   const invalidUtf8 = await get(standardPrefix + '/invalid-utf8');
   expect(invalidUtf8.bytes).toEqual(Buffer.from([0x22, 0xc0, 0x22]));
   expect(invalidUtf8.headers['content-length']).toBe('3');
+});
+
+it('provides distinct complete, header-truncated and body-truncated responses in the retry fixture', async () => {
+  const retryPort = port + 40;
+  const retry = await startFixture(directory, retryPort, '127.0.0.1', undefined, true);
+  const readWire = (route: string) =>
+    new Promise<string>((resolve, reject) => {
+      const socket = connect({ host: '127.0.0.1', port: retryPort, ca });
+      let data = '';
+      socket.on('data', (chunk: Buffer) => {
+        data += chunk.toString();
+      });
+      socket.once('error', reject);
+      socket.once('close', () => resolve(data));
+      socket.write(
+        `GET ${standardPrefix}/retry/${route} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ${firstBearer}\r\nConnection: close\r\n\r\n`,
+      );
+    });
+  try {
+    expect(await readWire('challenge')).toMatch(/^HTTP\/1\.1 401 [\s\S]*\r\n\r\n\{\}$/u);
+    expect(await readWire('truncated-401')).toBe(
+      'HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n',
+    );
+    expect(await readWire('truncated-401')).toMatch(/^HTTP\/1\.1 200 /u);
+    expect(await readWire('truncated-body')).toMatch(/^HTTP\/1\.1 200 [\s\S]*\r\n\r\n\{$/u);
+    const snapshot: Parameters<typeof verifyAndroidRetry>[1] = await (
+      await fetch(`http://127.0.0.1:${retryPort + 5}/runtime`)
+    ).json();
+    expect(
+      snapshot.events.map((row) => [
+        row.authorizationMatchesFixture,
+        row.finished,
+        row.fixtureCut ?? false,
+      ]),
+    ).toEqual([
+      [true, true, false],
+      [true, false, true],
+      [true, true, false],
+      [true, false, true],
+    ]);
+  } finally {
+    await retry.close();
+  }
 });
 
 it('records redirect sources independently of destinations', async () => {

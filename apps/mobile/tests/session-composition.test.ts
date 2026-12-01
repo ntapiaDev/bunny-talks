@@ -3,6 +3,7 @@ import {
   createSessionService,
   createSessionWorkflow,
   SessionCompositionError,
+  SessionValidationProgress,
 } from '../src/composition/session-composition';
 import { createSessionPersistence } from '../src/composition/session-persistence';
 import { ApplicationHttpError } from '../src/infrastructure/http/application-http';
@@ -70,43 +71,97 @@ describe('mobile session composition', () => {
       return { ...identity, credentialRevision };
     });
     const service = createSessionService(request);
+    const readBearer = vi.fn(async () => values.secret);
+    const readMetadata = vi.fn(async () => values.metadata);
+    const writeBearer = vi.fn(async (value: string) => {
+      values.secret = value;
+    });
+    const writeMetadata = vi.fn(async (value: string) => {
+      values.metadata = value;
+    });
     const persistence = createSessionPersistence({
-      secret: {
-        async read() {
-          return values.secret;
-        },
-        async write(value) {
-          values.secret = value;
-        },
-      },
-      metadata: {
-        async read() {
-          return values.metadata;
-        },
-        async write(value) {
-          values.metadata = value;
-        },
-      },
+      secret: { read: readBearer, write: writeBearer },
+      metadata: { read: readMetadata, write: writeMetadata },
       now: () => Date.parse('2026-11-28T00:00:00.000Z'),
     });
     const workflow = createSessionWorkflow(service, persistence);
 
     await workflow.login({ email: 'user@example.com', password: 'fixture-password' });
+    const storageCalls = [readBearer, readMetadata, writeBearer, writeMetadata];
+    storageCalls.forEach((spy) => spy.mockClear());
     await expect(workflow.validateCurrent()).resolves.toMatchObject({
       status: 'active',
       session: { credentialRevision: '1' },
     });
+    expect(storageCalls.map((spy) => spy.mock.calls.length)).toEqual([3, 4, 0, 1]);
+    storageCalls.forEach((spy) => spy.mockClear());
     credentialRevision = '9007199254740993';
-    await expect(workflow.validateCurrent()).resolves.toMatchObject({
+    const progress = new SessionValidationProgress();
+    await expect(workflow.validateCurrent(progress)).resolves.toMatchObject({
       status: 'active',
       session: { credentialRevision: '9007199254740993' },
     });
+    expect(progress.step).toBe('persistence-confirmation');
+    expect(storageCalls.map((spy) => spy.mock.calls.length)).toEqual([3, 4, 0, 1]);
     expect(request.mock.calls.map(([input]) => input.path)).toEqual([
       '/v1/auth/login',
       '/v1/session',
       '/v1/session',
     ]);
     expect(await persistence.read()).toMatchObject({ session: { credentialRevision } });
+  });
+
+  it.each([
+    'persistence-read',
+    'authenticated-request',
+    'session-dto',
+    'persistence-confirmation',
+  ] as const)('reports failure at %s without changing session guards or retrying', async (step) => {
+    let bearer: string | null = null;
+    let metadata: string | null = null;
+    const failure = new Error('Synthetic persistence error');
+    const httpFailure = new ApplicationHttpError('network');
+    const persistence = createSessionPersistence({
+      secret: {
+        read: async () => bearer,
+        write: async (value) => {
+          bearer = value;
+        },
+      },
+      metadata: {
+        read: async () => metadata,
+        write: async (value) => {
+          metadata = value;
+        },
+      },
+      now: () => Date.parse('2026-11-28T00:00:00.000Z'),
+    });
+    await persistence.saveLogin({ sessionToken: token, session: identity });
+    const dto = { ...identity, credentialRevision: '1' };
+    const request = vi.fn(async () => {
+      if (step === 'authenticated-request') throw httpFailure;
+      return step === 'session-dto' ? { ...dto, accountId: 'other-account' } : dto;
+    });
+    if (step === 'persistence-read') vi.spyOn(persistence, 'read').mockRejectedValueOnce(failure);
+    if (step === 'persistence-confirmation') {
+      vi.spyOn(persistence, 'acceptValidatedSession').mockRejectedValueOnce(failure);
+    }
+
+    const workflow = createSessionWorkflow(createSessionService(request), persistence);
+    const progress = new SessionValidationProgress();
+    const validation = workflow.validateCurrent(progress);
+    if (step === 'session-dto') {
+      await expect(validation).rejects.toMatchObject({ code: 'SESSION_MISMATCH' });
+    } else {
+      await expect(validation).rejects.toBe(
+        step === 'authenticated-request' ? httpFailure : failure,
+      );
+    }
+    expect(progress.step).toBe(step);
+    expect(request).toHaveBeenCalledTimes(step === 'persistence-read' ? 0 : 1);
+    await expect(workflow.bootstrapSession.withValidatedSession(vi.fn())).rejects.toMatchObject({
+      code: 'SESSION_VALIDATION_REQUIRED',
+    });
   });
 
   it.each(['needs-validation', 'active', 'invalid', 'expired', 'partial'] as const)(

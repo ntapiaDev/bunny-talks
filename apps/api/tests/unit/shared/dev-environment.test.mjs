@@ -234,7 +234,7 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 createServer({ key: readFileSync(process.env.API_TLS_KEY_FILE), cert: readFileSync(process.env.API_TLS_CERT_FILE) },
   (socket) => socket.write('220 fixture\\r\\n')).listen(${smtpPort}, '127.0.0.1');
-http((_request, reply) => reply.end('{"count":0}')).listen(${inboxPort}, '127.0.0.1');
+http((_request, reply) => reply.end('Aucun message.')).listen(${inboxPort}, '127.0.0.1');
 `,
   );
   appendFixture(

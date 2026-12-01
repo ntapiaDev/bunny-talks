@@ -5,18 +5,23 @@ import {
   androidPlan,
   cancelNeighbour,
   firstBearer,
+  idleMatrix,
+  idleRoutes,
   marker,
   plan,
   prefix,
   probes,
   requestTimeoutMs,
   retryFramingFaults,
+  retryMatrix,
+  retryRoutes,
 } from './standard-json-scenarios.ts';
 
 type Event = {
   path: string;
   destination: string;
   method: string;
+  httpVersion?: string;
   connectionId?: number;
   requestedCoding: string;
   responseCoding: string;
@@ -64,6 +69,7 @@ export type Snapshot = {
     acceptedAtMs?: number;
     tlsEstablishedAtMs?: number;
     closedAtMs?: number | null;
+    idleTimeoutAtMs?: number;
     tls?: string | null;
   }[];
 };
@@ -184,7 +190,7 @@ export function readApp(
       continue;
     }
     const pass =
-      /^PASS ([a-z0-9-]+) (success|response|network|size|redirect|timeout|status-401|status-503)(?: (\{.*\}))?$/.exec(
+      /^PASS ([a-z0-9-]+) (success|response|network|size|redirect|timeout|cancelled|status-401|status-503)(?: (\{.*\}))?$/.exec(
         result ?? '',
       );
     if (pass?.[1] !== id)
@@ -200,6 +206,210 @@ export function readApp(
     done,
     missing: done ? undefined : 'app-completion-unconfirmed',
   };
+}
+
+export function verifyAndroidRetry(log: string, snapshot: Snapshot) {
+  const app = readApp(log, 'okhttp', [
+    ...idleMatrix.map(({ id }) => id),
+    ...retryMatrix.map(({ id }) => 'retry-' + id),
+  ]);
+  const rows = (id: string, step: string) =>
+    snapshot.events.filter((row) => row.path === `${prefix}/idle/${id}/${step}`);
+  const unexpected = snapshot.events.some((event) => {
+    const path = event.path.startsWith(prefix + '/') ? event.path.slice(prefix.length) : '';
+    const route = idleRoutes.get(path);
+    if (route) return event.destination !== (route.step === 'gate' ? 'B' : 'A');
+    const probe = retryRoutes.get(path);
+    if (probe) return event.destination !== probe.destination;
+    const prime = path.endsWith('/prime') && retryRoutes.get(path.slice(0, -'/prime'.length));
+    return !prime || prime.destination !== 'A' || event.destination !== 'A';
+  });
+  const valid = (event: Event, method: string, authorized = false) =>
+    event.method === method &&
+    event.requestNoStore === true &&
+    event.requestedCoding === 'identity' &&
+    !event.cookie &&
+    (authorized ? event.authorizationMatchesFixture : !event.authorization) &&
+    event.finished &&
+    knownLength(event);
+
+  const scenarios = idleMatrix.map(({ id, condition, authenticated }, index) => {
+    const posts = rows(id, 'post');
+    const probes = rows(id, 'get');
+    const gates = rows(id, 'gate');
+    const post = posts[0];
+    const probe = probes[0];
+    const gate = gates[0];
+    const expired = condition === 'expired';
+    const expectRetry = expired && authenticated;
+    const observed = app.observed.get(id);
+    const diagnostic = app.diagnostics.get(id);
+    const socket = snapshot.connections.find((connection) => connection.id === post?.connectionId);
+    const closeMs = socket?.closedAtMs ?? undefined;
+    const finishedAtMs = post?.finishedAtMs;
+    const idleClosed =
+      finishedAtMs !== undefined &&
+      socket?.idleTimeoutAtMs !== undefined &&
+      closeMs !== undefined &&
+      finishedAtMs <= socket.idleTimeoutAtMs &&
+      socket.idleTimeoutAtMs <= closeMs &&
+      gate !== undefined &&
+      closeMs <= gate.startedAtMs;
+    const extraConnection = snapshot.connections.some((connection) => {
+      const next = idleMatrix[index + 1];
+      const nextPostId = next && rows(next.id, 'post')[0]?.connectionId;
+      return (
+        connection.destination === 'A' &&
+        connection.id !== undefined &&
+        socket?.id !== undefined &&
+        connection.id > socket.id &&
+        (nextPostId === undefined || connection.id < nextPostId)
+      );
+    });
+    const reuse = probe && probe.connectionId === post?.connectionId;
+    const result = (verdict: Verdict, evidence: string) => ({
+      id,
+      verdict,
+      evidence,
+      receptions: probes.length,
+      reused: probe ? reuse : undefined,
+      serverIdleCloseMs: idleClosed ? closeMs - finishedAtMs : undefined,
+    });
+    if (posts.length > 1 || probes.length > 1 || gates.length > Number(expired))
+      return result('FAIL', 'extra-reception');
+    if (!post || !socket || !tlsEstablished(socket) || !observed)
+      return result('NOT_RUN', 'missing-evidence');
+    if (
+      !valid(post, 'POST') ||
+      !completePost(post) ||
+      post.responseStatus !== 201 ||
+      post.httpVersion !== '1.1'
+    )
+      return result('FAIL', 'invalid-post');
+    if (expired && (!gate || !idleClosed || gate.responseStatus !== 200 || !valid(gate, 'GET')))
+      return result('NOT_RUN', 'idle-close-unconfirmed');
+    if (Boolean(diagnostic?.calls.at(-1)?.nativeRetried) !== expectRetry)
+      return result('FAIL', 'unexpected-retry');
+    if (expired && !authenticated) {
+      if (observed !== 'network' || probe || extraConnection)
+        return result('FAIL', 'unexpected-probe');
+      const last = diagnostic?.calls[2];
+      return diagnostic?.calls.length === 3 &&
+        last?.reservation === 'accepted' &&
+        last.native === 'rejected' &&
+        last.nativeKind === 'network'
+        ? result('PASS', 'idle-close-then-no-reception')
+        : result('NOT_RUN', 'failure-source-unconfirmed');
+    }
+    if (
+      observed !== 'success' ||
+      !probe ||
+      finishedAtMs === undefined ||
+      probe.startedAtMs < finishedAtMs ||
+      (expired && (gate?.finishedAtMs === undefined || probe.startedAtMs < gate.finishedAtMs)) ||
+      !valid(probe, 'GET', authenticated) ||
+      probe.responseStatus !== 200 ||
+      probe.httpVersion !== '1.1' ||
+      !snapshot.connections.some(
+        (connection) => connection.id === probe.connectionId && tlsEstablished(connection),
+      ) ||
+      reuse !== (condition === 'immediate' || condition === 'warm')
+    )
+      return result('FAIL', 'unexpected-probe');
+    return result(
+      'PASS',
+      expectRetry ? 'retry-new-connection' : reuse ? 'reused' : 'new-connection',
+    );
+  });
+  for (const test of retryMatrix) {
+    const { id, destination, method, result, receptions, retry } = test;
+    const path = prefix + '/retry/' + id;
+    const primes = snapshot.events.filter((row) => row.path === path + '/prime');
+    const received = snapshot.events.filter((row) => row.path === path);
+    const appId = 'retry-' + id;
+    const outcome = app.observed.get(appId);
+    const diagnostic = app.diagnostics.get(appId);
+    const attemptsMatch = Boolean(diagnostic?.calls.at(-1)?.nativeRetried) === retry;
+    const prime = primes[0];
+    const first = received[0];
+    const second = received[1];
+    const order =
+      first &&
+      prime &&
+      prime.finishedAtMs !== undefined &&
+      prime.finishedAtMs <= first.startedAtMs &&
+      prime.connectionId !== undefined &&
+      prime.connectionId === first.connectionId;
+    const full = received.at(-1);
+    const controls = received.every(
+      (event) =>
+        event.method === method &&
+        event.httpVersion === '1.1' &&
+        event.authorizationMatchesFixture &&
+        !event.cookie &&
+        event.requestNoStore &&
+        event.requestedCoding === 'identity',
+    );
+    const timed = id === 'timeout' || id === 'loss-get-cancel';
+    const timeoutElapsed =
+      diagnostic?.retryWindow &&
+      elapsed(diagnostic.retryWindow.settledAtMs, diagnostic.retryWindow.openedAtMs);
+    const timing =
+      !timed ||
+      (second &&
+        interrupted(second) &&
+        timeoutElapsed !== undefined &&
+        (id === 'timeout'
+          ? timeoutElapsed >= 1200 && timeoutElapsed <= 1700
+          : timeoutElapsed <= 1000));
+    const matches =
+      destination === 'A'
+        ? primes.length === 1 &&
+          prime &&
+          valid(prime, 'POST') &&
+          completePost(prime) &&
+          order &&
+          controls &&
+          (method !== 'POST' || (!!first && completePost(first))) &&
+          (!retry ||
+            (first?.processed &&
+              cut(first) &&
+              second?.connectionId !== undefined &&
+              second.connectionId !== first.connectionId)) &&
+          (result !== 'success' ||
+            (!!full && valid(full, 'GET', true) && full.responseStatus === 200)) &&
+          (result !== 'status-401' ||
+            (!!full && valid(full, 'GET', true) && full.responseStatus === 401)) &&
+          (result !== 'network' || (!!full && full.processed && cut(full))) &&
+          (result !== 'response' ||
+            (!!first && knownLength(first) && first.responseStatus === 200 && cut(first))) &&
+          (result !== 'redirect' || (!!first && first.responseStatus === 307 && first.finished)) &&
+          timing
+        : primes.length === 0 &&
+          snapshot.connections.filter(
+            (connection) => connection.destination === destination && connection.receivedBytes,
+          ).length === 1;
+    scenarios.push({
+      id: appId,
+      verdict:
+        outcome === undefined
+          ? 'NOT_RUN'
+          : outcome === result && attemptsMatch && received.length === receptions && matches
+            ? 'PASS'
+            : 'FAIL',
+      evidence: outcome ?? 'missing-evidence',
+      receptions: received.length,
+      reused: order === true ? true : undefined,
+      serverIdleCloseMs: undefined,
+    });
+  }
+  const verdict: Verdict =
+    snapshot.overflow || unexpected || scenarios.some((row) => row.verdict === 'FAIL')
+      ? 'FAIL'
+      : app.done && scenarios.every((row) => row.verdict === 'PASS')
+        ? 'PASS'
+        : 'NOT_RUN';
+  return { verdict, scenarios, appCompleted: app.done, appEvidence: app.missing };
 }
 
 export function verifyStandardJson(platform: 'ios' | 'android', log: string, snapshot: Snapshot) {
@@ -876,13 +1086,18 @@ export function verifyStandardJson(platform: 'ios' | 'android', log: string, sna
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [platform, log, events] = process.argv.slice(2);
-  if ((platform !== 'ios' && platform !== 'android') || !log || !events)
+  if (
+    (platform !== 'ios' && platform !== 'android' && platform !== 'android-retry') ||
+    !log ||
+    !events
+  )
     throw new Error('Expected platform, app log and fixture events');
-  const report = verifyStandardJson(
-    platform,
-    readFileSync(log, 'utf8'),
-    JSON.parse(readFileSync(events, 'utf8')) as Snapshot,
-  );
+  const appLog = readFileSync(log, 'utf8');
+  const snapshot = JSON.parse(readFileSync(events, 'utf8')) as Snapshot;
+  const report =
+    platform === 'android-retry'
+      ? verifyAndroidRetry(appLog, snapshot)
+      : verifyStandardJson(platform, appLog, snapshot);
   process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   process.exitCode = report.verdict === 'PASS' ? 0 : 1;
 }

@@ -35,7 +35,7 @@ describe('shared native coordinator', () => {
     const coordinator = createArgon2Coordinator();
     let reject!: (reason: Error) => void;
     let pass: Uint8Array | undefined;
-    const native = vi.fn(async (args: { password: Uint8Array }) => {
+    const native = vi.fn<typeof argon2id>(async (args) => {
       pass = args.password;
       return new Promise<Uint8Array>((_, fail) => {
         reject = fail;
@@ -49,6 +49,15 @@ describe('shared native coordinator', () => {
     // An abandoned wait does not release the lease or trigger a second call.
     await expect(b.derive(input, salt, ARGON2ID_V1)).rejects.toThrow('ARGON2_BUSY');
     expect(native).toHaveBeenCalledTimes(1);
+    expect(native).toHaveBeenCalledWith({
+      password: input,
+      salt,
+      memory: 65536,
+      iterations: 3,
+      parallelism: 4,
+      hashLength: 32,
+      version: 19,
+    });
     reject(new Error('sensitive detail'));
     await expect(pending).rejects.toThrow(/^ARGON2_NATIVE_FAILED$/);
     expect(pass).toEqual(new Uint8Array(3));

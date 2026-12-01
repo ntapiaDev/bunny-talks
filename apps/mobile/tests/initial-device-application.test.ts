@@ -55,7 +55,8 @@ vi.mock('../src/composition/http-composition.js', () => ({
 vi.mock('../src/infrastructure/session/expo-session-storage.js', () => ({
   createExpoSessionPersistence: () => ({ read: fixture.persistedRead }),
 }));
-vi.mock('../src/composition/session-composition.js', () => ({
+vi.mock('../src/composition/session-composition.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof sessionComposition>()),
   createSessionService: () => ({}),
   createSessionWorkflow: () => ({
     login: fixture.login,
@@ -89,7 +90,12 @@ vi.mock('../src/infrastructure/crypto/vault-native-provider.js', () => ({
 }));
 
 import { createInitialDeviceApplication } from '../src/composition/initial-device-application';
-import { LocalStoreCloseError } from '../src/infrastructure/crypto/local-store-close-error';
+import * as sessionComposition from '../src/composition/session-composition';
+import {
+  InitialDeviceStoreCloseError,
+  LocalStoreCloseError,
+} from '../src/infrastructure/crypto/local-store-close-error';
+import { ApplicationHttpError } from '../src/infrastructure/http/application-http';
 
 const config = {
   origin: 'https://api.fixture.invalid',
@@ -790,6 +796,64 @@ const closed = { code: 'INITIAL_DEVICE_APPLICATION_CLOSED' };
 const failedClose = { code: 'INITIAL_DEVICE_STORE_CLOSE_FAILED' };
 const credentials = { email: 'user@example.com', password: 'synthetic-password' };
 
+it('reports the same session substep for manual validation and failed local revalidation', async () => {
+  const failure = new ApplicationHttpError('network');
+  fixture.validateCurrent.mockImplementation(
+    async (progress: sessionComposition.SessionValidationProgress) => {
+      sessionComposition.SessionValidationProgress.record(progress, 'authenticated-request');
+      throw failure;
+    },
+  );
+  const app = application();
+  const observe = vi.fn();
+  await expect(app.validateOriginalSession(observe)).rejects.toBe(failure);
+  expect(observe).toHaveBeenCalledExactlyOnceWith({
+    step: 'session-validation',
+    sessionStep: 'authenticated-request',
+  });
+  observe.mockClear();
+
+  const input = createInput();
+  await expect(app.initializeLocal(input, observe)).rejects.toBe(failure);
+  expect(observe).toHaveBeenCalledExactlyOnceWith({
+    step: 'session-revalidation',
+    sessionStep: 'authenticated-request',
+  });
+  expect(fixture.validateCurrent).toHaveBeenCalledTimes(2);
+  expect(fixture.discoverReservation).not.toHaveBeenCalled();
+  expect(fixture.createProvider).not.toHaveBeenCalled();
+  expect(fixture.initialize).not.toHaveBeenCalled();
+  expect(input.recoveryKey).toEqual(new Uint8Array(32));
+});
+
+it.each(['reservation', 'dependencies', 'local-crypto'] as const)(
+  'reports the last local step when %s fails after session revalidation',
+  async (step) => {
+    const failure = new Error('Synthetic local fault');
+    fixture.validateCurrent.mockResolvedValue(activeSession);
+    if (step === 'reservation') fixture.discoverReservation.mockResolvedValue(reserved);
+    if (step === 'dependencies') {
+      fixture.createProvider.mockImplementationOnce(() => {
+        throw failure;
+      });
+    }
+    if (step === 'local-crypto') fixture.initialize.mockRejectedValueOnce(failure);
+
+    const app = application();
+    const observe = vi.fn();
+    const attempt = app.initializeLocal(createInput(), observe);
+    if (step === 'reservation') {
+      await expect(attempt).rejects.toMatchObject({ code: 'LOCAL_CONTEXT_ALREADY_EXISTS' });
+    } else {
+      await expect(attempt).rejects.toBe(failure);
+    }
+    expect(observe).toHaveBeenCalledExactlyOnceWith({ step });
+    expect(fixture.validateCurrent).toHaveBeenCalledOnce();
+    expect(fixture.discoverReservation).toHaveBeenCalledOnce();
+    expect(fixture.initialize).toHaveBeenCalledTimes(step === 'local-crypto' ? 1 : 0);
+  },
+);
+
 it.each(['session read', 'reservation', 'SQLCipher inspection'] as const)(
   'excludes other operations while cold discovery waits for %s',
   async (phase) => {
@@ -925,8 +989,14 @@ it('reports failure to both abandon and initialization when closing a late store
   fixture.initialize.mockImplementationOnce(opening.wait);
   const app = application();
   const input = createInput();
-  const initializing = expect(app.initializeLocal(input)).rejects.toMatchObject(failedClose);
+  const observe = vi.fn(async () => {
+    throw new Error('Synthetic observer rejection');
+  });
+  const initializing = expect(app.initializeLocal(input, observe)).rejects.toBeInstanceOf(
+    InitialDeviceStoreCloseError,
+  );
   await opening.entered;
+  expect(observe).not.toHaveBeenCalled();
   expect(input.recoveryKey).toEqual(new Uint8Array(32));
   const late = localAttempt();
   late.close.mockRejectedValue(new Error('synthetic close rejection'));
@@ -935,6 +1005,7 @@ it('reports failure to both abandon and initialization when closing a late store
   const check = expect(abandoned).rejects.toMatchObject(failedClose);
   opening.resolve(late);
   await Promise.all([check, initializing]);
+  expect(observe).toHaveBeenCalledExactlyOnceWith({ step: 'local-crypto' });
   await expect(app.initializeLocal(createInput())).rejects.toMatchObject(failedClose);
   await expect(app.close()).rejects.toMatchObject(failedClose);
   expect(late.close).toHaveBeenCalledOnce();

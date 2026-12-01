@@ -35,9 +35,31 @@ export class SessionCompositionError extends Error {
   }
 }
 
+export type SessionValidationStep =
+  'persistence-read' | 'authenticated-request' | 'session-dto' | 'persistence-confirmation';
+
+/** Records progress without running caller code inside the session workflow. */
+export class SessionValidationProgress {
+  #step: SessionValidationStep | undefined;
+
+  get step(): SessionValidationStep | undefined {
+    return this.#step;
+  }
+
+  static record(progress: SessionValidationProgress | undefined, step: SessionValidationStep) {
+    if (typeof progress === 'object' && progress !== null && #step in progress) {
+      progress.#step = step;
+    }
+  }
+}
+
 export interface SessionService {
   login(input: unknown): Promise<LoginResponse>;
-  read(token: string, expected: SessionIdentityDto | SessionDto): Promise<SessionDto>;
+  read(
+    token: string,
+    expected: SessionIdentityDto | SessionDto,
+    progress?: SessionValidationProgress,
+  ): Promise<SessionDto>;
 }
 
 /** Composes existing login/session HTTP routes without refreshing or replacing a bearer. */
@@ -57,7 +79,8 @@ export function createSessionService(request: SessionRequest): SessionService {
       if (!parsed.success) throw new SessionCompositionError('INVALID_RESPONSE');
       return parsed.data;
     },
-    async read(token, expected) {
+    async read(token, expected, progress) {
+      if (progress) SessionValidationProgress.record(progress, 'session-dto');
       if (!sessionTokenSchema.safeParse(token).success) {
         throw new SessionCompositionError('INVALID_INPUT');
       }
@@ -68,12 +91,14 @@ export function createSessionService(request: SessionRequest): SessionService {
       if (!expectedIdentity || token.split('.')[1] !== expectedIdentity.sessionId) {
         throw new SessionCompositionError('INVALID_INPUT');
       }
+      if (progress) SessionValidationProgress.record(progress, 'authenticated-request');
       const response = await request({
         path: '/v1/session',
         method: 'GET',
         bearerToken: token,
         expectedStatuses: [200],
       });
+      if (progress) SessionValidationProgress.record(progress, 'session-dto');
       const parsed = sessionDtoSchema.safeParse(response);
       if (!parsed.success) throw new SessionCompositionError('INVALID_RESPONSE');
       const session = parsed.data;
@@ -195,10 +220,11 @@ export function createSessionWorkflow(
         return withoutBearer(saved);
       });
     },
-    validateCurrent() {
+    validateCurrent(progress?: SessionValidationProgress) {
       return exclusively(async () => {
         requireRevalidation();
         if (invalidSession) return { status: 'invalid' as const, session: invalidSession };
+        if (progress) SessionValidationProgress.record(progress, 'persistence-read');
         const saved = await persistence.read();
         if (saved.status === 'invalid') {
           invalidSession = Object.freeze({ ...saved.session });
@@ -208,11 +234,12 @@ export function createSessionWorkflow(
           return withoutBearer(saved);
         }
         if (current && current.sessionToken !== saved.sessionToken) {
+          if (progress) SessionValidationProgress.record(progress, 'session-dto');
           throw new SessionCompositionError('SESSION_MISMATCH');
         }
         let dto: SessionDto;
         try {
-          dto = { ...(await sessions.read(saved.sessionToken, saved.session)) };
+          dto = { ...(await sessions.read(saved.sessionToken, saved.session, progress)) };
         } catch (error) {
           if (!isHttpStatus(error, 401)) throw error;
           invalidSession = Object.freeze({ ...saved.session });
@@ -220,6 +247,7 @@ export function createSessionWorkflow(
           await persistence.suspendAfterUnauthorized().catch(() => undefined);
           return { status: 'invalid' as const, session: invalidSession };
         }
+        if (progress) SessionValidationProgress.record(progress, 'persistence-confirmation');
         await persistence.acceptValidatedSession(dto);
         const accepted = await persistence.read();
         if (
