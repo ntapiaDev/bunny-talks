@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validBootstrapContext } from '../../../src/vault/bootstrap/bootstrap-operation-record';
 import {
   discoverLocalStoreReservation,
   localExpoStorePaths,
@@ -132,6 +133,45 @@ const context = {
 };
 const paths = localExpoStorePaths(context);
 const alternate = { ...context, device: 'other-device' };
+const sessionId = 'cbbbf3b9-b6e3-41a2-8c6c-bbe37186625f';
+
+it('preserves the database and key locations for a valid context', () => {
+  const scope = '126b133547d1c3711b276248232e2f0a7cbea4bfbc567140b77a37ad6b55bc98';
+  const name = `bunny-local-crypto-${scope}.db`;
+  expect(paths).toEqual({
+    scope,
+    name,
+    vaultId: context.vaultId,
+    slot: `signal_protocol_sqlite_key.${name}`,
+    pendingSlot: `signal_protocol_sqlite_pending_key.${name}`,
+    conversionName: `${name}.oe2e-convert`,
+  });
+  const boundary = {
+    account: '"'.repeat(128),
+    device: '-'.repeat(128),
+    vaultId: `${'A'.repeat(21)}w`,
+  };
+  expect(localExpoStorePaths(boundary).vaultId).toBe(boundary.vaultId);
+  expect(validBootstrapContext({ ...boundary, sessionId })).toBe(true);
+});
+
+it.each([
+  ['account', 'a'.repeat(129)],
+  ['account', 'with space'],
+  ['account', 'non-ascii-é'],
+  ['device', 'a'.repeat(129)],
+  ['device', 'with.dot'],
+  ['device', ''],
+  ['vaultId', 'A'.repeat(21)],
+  ['vaultId', 'B'.repeat(22)],
+] as const)(
+  'refuses the same invalid %s value in the journal and Expo store',
+  async (field, value) => {
+    const invalid = { ...context, [field]: value };
+    expect(validBootstrapContext({ ...invalid, sessionId })).toBe(false);
+    await expect(openExistingStore(invalid)).rejects.toMatchObject({ code: 'CONTEXT' });
+  },
+);
 
 function reservation() {
   const sql = new DatabaseSync(join(fixture.directory, coordination), { readOnly: true });
@@ -291,6 +331,21 @@ describe('Expo store opening against a real SQLite coordination file', () => {
       status: 'unavailable',
     });
     expect(fixture.openSdk).not.toHaveBeenCalled();
+  });
+
+  it('classifies a persisted noncanonical vault ID as a partial reservation', async () => {
+    await (await openFreshStore(context)).close();
+    const reservationDb = new DatabaseSync(join(fixture.directory, coordination));
+    try {
+      reservationDb.prepare('UPDATE reservation SET vault_id = ?').run('B'.repeat(22));
+    } finally {
+      reservationDb.close();
+    }
+    fixture.readKey.mockClear();
+    await expect(discoverLocalStoreReservation(context.account, context.device)).resolves.toEqual({
+      status: 'partial',
+    });
+    expect(fixture.readKey).not.toHaveBeenCalled();
   });
 
   it('refuses a coordination file with no reservation table', async () => {

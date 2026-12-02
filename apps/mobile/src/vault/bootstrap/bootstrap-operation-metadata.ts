@@ -1,4 +1,6 @@
 import type { SqliteIdentityStore } from '@bunny-talks/crypto-engine';
+import { MAX_BOOTSTRAP_JOURNAL_LENGTH } from './bootstrap-operation-record.ts';
+import type { BootstrapStoreContext } from './bootstrap-store-context.ts';
 import { initialBootstrapOperationMetadataKey } from './restricted-signal-store.ts';
 
 export interface BootstrapOperationMetadataStore {
@@ -14,23 +16,6 @@ export interface BootstrapOperationMetadataStore {
 export interface ExistingBootstrapAttempt {
   readonly publicationBytes: Uint8Array;
   readonly operationMetadata: string | null;
-}
-
-export interface BootstrapStoreContext {
-  readonly account: string;
-  readonly device: string;
-  readonly vaultId: string;
-}
-
-export function validBootstrapStoreContext(context: BootstrapStoreContext): boolean {
-  return (
-    typeof context.account === 'string' &&
-    /^[!-~]{1,128}$/u.test(context.account) &&
-    typeof context.device === 'string' &&
-    /^[A-Za-z0-9_-]{1,128}$/u.test(context.device) &&
-    typeof context.vaultId === 'string' &&
-    /^[A-Za-z0-9_-]{21}[AQgw]$/u.test(context.vaultId)
-  );
 }
 
 export interface ExistingBootstrapMetadataStore extends BootstrapOperationMetadataStore {
@@ -55,7 +40,7 @@ export function createBootstrapOperationMetadataStore(
     async compareAndSet(expected, next, expectedPublicationDigest) {
       if (
         typeof next !== 'string' ||
-        next.length > 8192 ||
+        next.length > MAX_BOOTSTRAP_JOURNAL_LENGTH ||
         typeof expectedPublicationDigest !== 'string'
       ) {
         throw new Error('Invalid bootstrap journal value');

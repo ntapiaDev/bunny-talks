@@ -8,8 +8,11 @@ import {
   SessionValidationProgress,
 } from '../../auth/sessions/session-workflow.js';
 import { createMobileApplicationHttpClient } from '../../shared/http/http-composition.js';
-import type { InitialBootstrapContext } from './bootstrap-operation-record.js';
-import { parseBootstrapOperationRecord } from './bootstrap-operation-record.js';
+import type {
+  InitialBootstrapContext,
+  OperationJournalDiscovery,
+} from './bootstrap-operation-record.js';
+import { classifyOperationJournal } from './bootstrap-operation-record.js';
 import type {
   RecoveryBackupConfirmation,
   RecoveryBackupConfirmationCapability,
@@ -38,16 +41,9 @@ export type CancellableRecoveryConfirmation = {
 };
 
 export type LocalBootstrapDiscovery =
+  | OperationJournalDiscovery
   | { readonly status: 'none' }
   | { readonly status: 'reserved-pending'; readonly context: LocalInitializationContext }
-  | { readonly status: 'ready-without-operation'; readonly context: LocalInitializationContext }
-  | {
-      readonly status: 'operation-prepared-or-uncertain';
-      readonly context: LocalInitializationContext;
-    }
-  | { readonly status: 'terminal-historical'; readonly context: LocalInitializationContext }
-  | { readonly status: 'partial' }
-  | { readonly status: 'divergent' }
   | { readonly status: 'unavailable' };
 
 export type InitialDeviceProgress =
@@ -210,30 +206,6 @@ export function createInitialDeviceApplication(config: {
         ? { status: 'divergent' as const }
         : { status: 'unavailable' as const };
     }
-  };
-
-  const classifyOperationJournal = (
-    context: LocalInitializationContext,
-    sessionId: string,
-    raw: string | null,
-  ): LocalBootstrapDiscovery => {
-    if (raw === null) return { status: 'ready-without-operation', context };
-    let operationSessionId: string | undefined;
-    try {
-      const value = JSON.parse(raw) as { sessionId?: unknown };
-      if (typeof value?.sessionId === 'string') operationSessionId = value.sessionId;
-    } catch {
-      return { status: 'partial' };
-    }
-    if (!operationSessionId) return { status: 'partial' };
-    const record = parseBootstrapOperationRecord(raw, {
-      ...context,
-      sessionId: operationSessionId,
-    });
-    if (!record || operationSessionId !== sessionId) return { status: 'divergent' };
-    return ['prepared', 'emission-uncertain', 'unknown'].includes(record.status)
-      ? { status: 'operation-prepared-or-uncertain', context }
-      : { status: 'terminal-historical', context };
   };
 
   const discoverForSession = async (session: {

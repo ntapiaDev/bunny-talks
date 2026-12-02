@@ -40,9 +40,9 @@ async function fixture(
     status: number;
     body: unknown;
   }>,
-  options: { failSuspension?: boolean } = {},
+  options: { failSuspension?: boolean; operationMetadata?: string } = {},
 ) {
-  let raw: string | null = null;
+  let raw: string | null = options.operationMetadata ?? null;
   const storage = {
     assertAvailable() {},
     async read() {
@@ -210,6 +210,28 @@ function committed(body: unknown) {
 }
 
 describe('first-device bootstrap workflow', () => {
+  it.each(['{', '{}', '{"sessionId":"occupied"}'.padEnd(4097)])(
+    'refuses a new activation while unreadable metadata occupies the journal',
+    async (operationMetadata) => {
+      const request = vi.fn();
+      const run = await fixture(request, { operationMetadata });
+      const compareAndSet = vi.spyOn(run.local.bootstrapOperationMetadata, 'compareAndSet');
+      await expect(
+        run.workflow.activate({
+          context,
+          local: run.local,
+          password: 'fixture-password',
+          recoveryKey: new Uint8Array(32).fill(8),
+        }),
+      ).rejects.toMatchObject({ code: 'STATE' });
+      expect(run.raw).toBe(operationMetadata);
+      expect(run.passwordVerificationCalls).toBe(0);
+      expect(run.uuidCalls).toBe(0);
+      expect(compareAndSet).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
   it('persists before activation, keeps secrets out of the journal and validates a correlated commit', async () => {
     const run = await fixture(async ({ body, path }) => {
       expect(path).toBe('/v1/vault/bootstrap');

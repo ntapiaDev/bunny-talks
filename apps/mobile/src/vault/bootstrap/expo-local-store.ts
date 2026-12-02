@@ -10,6 +10,7 @@ import { readDirectoryAsync } from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { defaultDatabaseDirectory, openDatabaseAsync } from 'expo-sqlite';
+import { validBootstrapStoreContext, validBootstrapVaultId } from './bootstrap-store-context';
 import type { LocalInitializationContext } from './local-crypto-initialization';
 import { LocalStoreCloseError } from './local-store-close-error';
 
@@ -32,17 +33,8 @@ export class ExpoLocalStoreError extends Error {
 }
 
 export function localExpoStorePaths(context: LocalInitializationContext) {
-  const account = context.account;
-  const device = context.device;
-  const vaultId = context.vaultId;
-  if (
-    typeof account !== 'string' ||
-    !/^[!-~]{1,128}$/u.test(account) ||
-    typeof device !== 'string' ||
-    !/^[A-Za-z0-9_-]{1,128}$/u.test(device) ||
-    typeof vaultId !== 'string' ||
-    !/^[A-Za-z0-9_-]{21}[AQgw]$/u.test(vaultId)
-  ) {
+  const { account, device, vaultId } = context;
+  if (!validBootstrapStoreContext({ account, device, vaultId })) {
     throw new ExpoLocalStoreError('CONTEXT');
   }
 
@@ -120,8 +112,7 @@ export async function discoverLocalStoreReservation(
     if (
       row.scope !== paths.scope ||
       row.name !== paths.name ||
-      typeof row.vaultId !== 'string' ||
-      !/^[A-Za-z0-9_-]{21}[AQgw]$/u.test(row.vaultId)
+      !validBootstrapVaultId(row.vaultId)
     ) {
       return { status: 'partial' };
     }

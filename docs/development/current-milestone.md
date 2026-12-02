@@ -1,6 +1,8 @@
-# 3C4 clôturé et accepté — résilience et maîtrise des ressources Android
+# Pilotage courant — lot 4B soumis à revue
 
-**État du pilotage : 3C2-C et la consolidation de l’outillage local sont acceptés après revue technique et validation opérationnelle.** Le développeur a confirmé les builds standard et Initialization HTTPS, les cycles du superviseur, Fast Refresh sur l’AVD dédié et les cinq scénarios HTTPS avec la CA durable. La limite de provenance de l’APK HTTPS historique retrouvé reste acceptée. Les observations et empreintes figurent dans la [clôture 3C2-C](mobile-qualification-prerequisites.md#clôture-technique-3c2-c).
+Le développeur a accepté la consolidation documentaire et le lot 4A. Le lot 4B est soumis à revue. [Bilan du lot 4B](mobile-structural-audit.md#suivi-du-lot-4b--journal-et-contexte-de-stockage)
+
+**3C2-C et la consolidation de l’outillage local sont acceptés après revue technique et validation opérationnelle.** Le développeur a confirmé les builds standard et Initialization HTTPS, les cycles du superviseur, Fast Refresh sur l’AVD dédié et les cinq scénarios HTTPS avec la CA durable. La limite de provenance de l’APK HTTPS historique retrouvé reste acceptée. Les observations et empreintes figurent dans la [clôture 3C2-C](mobile-qualification-prerequisites.md#clôture-technique-3c2-c).
 
 **3C3 et 3C4 sont définitivement clôturés et acceptés au 2 décembre 2026 dans leurs périmètres respectifs.** La clôture de 3C4 couvre la candidate Initialization HTTPS sur Android Debug, API 37 x86_64 sur émulateur, avec Hermes embarqué. OpenE2EE 14.5.0 et le coffre V1 restent expérimentaux. Le verrou iOS reste en vigueur et la qualification sur appareils physiques reste ouverte. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production. [Clôture 3C4](mobile-qualification-prerequisites.md#clôture-de-3c4)
 
@@ -176,9 +178,15 @@ Le bilan consolidé des lots 3 et 4A vérifie les sélections courantes, les con
 
 Le développeur a définitivement accepté le lot 4A après revue indépendante du commit `4380e56`. La revue couvre les contrôles architecturaux, l’ADR-005, le rapport de qualification et les modifications applicatives. Les validations ciblées et les 144 cas HTTP sur une nouvelle instance PostgreSQL jetable sont documentés avec les résultats intermédiaires et les limites. [Revue finale du lot 4A](mobile-structural-audit.md#revue-finale-du-lot-4a)
 
-La consolidation documentaire clôt le lot 4A. Le lot 4B et le nettoyage de l’environnement WSL, Android et Docker relèvent de missions distinctes. Pour le nettoyage, mesurer l’occupation et vérifier les références avant de soumettre les suppressions à revue. Préserver la candidate de référence, les preuves utiles, les AVD et leurs données, les volumes PostgreSQL, la CA durable, les signatures et les configurations privées. Mesurer le gain côté WSL et côté Windows après intervention autorisée.
+### Lot 4B — journal d’amorçage et contexte de stockage
+
+La découverte décode une fois les journaux V1/V2 acceptés. Au-delà de 4 096 unités UTF-16, elle renvoie `partial` sans décodage. La garde d’écriture s’aligne sur la borne de lecture déjà appliquée par le chemin d’écriture canonique. Les contraintes du contexte local sont partagées entre l’adaptateur Expo, l’initialisation et le journal. Les séquences d’activation, de reprise, d’exclusion et de confirmation durable du reçu ont été rejouées sous Node et SQLCipher. [Décisions, compteurs et validations](mobile-structural-audit.md#suivi-du-lot-4b--journal-et-contexte-de-stockage)
+
+Le lot 5 et le nettoyage de l’environnement WSL, Android et Docker restent en attente. Les périmètres 3C3/3C4, le verrou iOS et les blocages SEC-CRYPTO-002/003 restent applicables.
 
 ## Limites et hygiène
+
+- **Nettoyage de l’environnement.** Mesurer l’occupation et vérifier les références avant de soumettre les suppressions à revue. Préserver la candidate de référence, les preuves utiles, les AVD et leurs données, les volumes PostgreSQL, la CA durable, les signatures et les configurations privées. Mesurer le gain côté WSL et côté Windows après intervention autorisée.
 
 - **Réalisé en 3C1 :** capacité hôte de présentation et de confirmation explicite de sauvegarde indépendante; elle ne met pas en place une sauvegarde/export produit.
 - **Obligatoire en cas de changement de CA.** Inspecter le nouvel APK et rejouer les contrôles TLS pertinents.

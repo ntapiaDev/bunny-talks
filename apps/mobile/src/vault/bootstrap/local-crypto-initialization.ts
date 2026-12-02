@@ -11,7 +11,6 @@ import type {
   AccountVaultAccess,
   Argon2idProvider,
   CryptographicRandomSource,
-  KeyEnvelopeContext,
 } from '@bunny-talks/crypto-backup';
 import {
   createAccountVault,
@@ -35,10 +34,9 @@ import type {
   ExistingBootstrapAttempt,
   ExistingBootstrapMetadataStore,
 } from './bootstrap-operation-metadata.ts';
-import {
-  createBootstrapOperationMetadataStore,
-  validBootstrapStoreContext,
-} from './bootstrap-operation-metadata.ts';
+import { createBootstrapOperationMetadataStore } from './bootstrap-operation-metadata.ts';
+import type { BootstrapStoreContext } from './bootstrap-store-context.ts';
+import { validBootstrapStoreContext } from './bootstrap-store-context.ts';
 import { LocalStoreCloseError } from './local-store-close-error.ts';
 import {
   createRestrictedSignalStore,
@@ -46,9 +44,7 @@ import {
   initializationMetadataKey,
 } from './restricted-signal-store.ts';
 
-export interface LocalInitializationContext extends KeyEnvelopeContext {
-  readonly device: string;
-}
+export type LocalInitializationContext = BootstrapStoreContext;
 
 interface Dependencies {
   /** Takes exclusive custody of a provably new, reserved store for this context. */

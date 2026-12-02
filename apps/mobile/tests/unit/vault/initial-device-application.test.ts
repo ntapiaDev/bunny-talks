@@ -392,6 +392,46 @@ it('uses the owned warm-store journal for discovery instead of reopening SQLCiph
   await app.abandonLocalAttempt();
 });
 
+it.each([
+  ['warm', 'accepted', 'operation-prepared-or-uncertain', 1],
+  ['cold', 'accepted', 'operation-prepared-or-uncertain', 1],
+  ['warm', 'oversized', 'partial', 0],
+  ['cold', 'oversized', 'partial', 0],
+])('bounds parsing during %s discovery of an %s journal', async (mode, size, status, count) => {
+  const record = operationRecord('prepared');
+  const raw = size === 'oversized' ? record.padEnd(4097) : record;
+  const app = application();
+  const journal = fixture.local!.bootstrap.bootstrapOperationMetadata;
+  if (mode === 'warm') {
+    await openLocal(app);
+    fixture.local!.bootstrap.bootstrapOperationMetadata.read.mockResolvedValueOnce(raw);
+  } else {
+    fixture.persistedRead.mockResolvedValue({ status: 'active', session });
+    fixture.discoverReservation.mockResolvedValue({ status: 'reserved', context: localContext });
+    fixture.inspect.mockResolvedValue({ status: 'ready', operationMetadata: raw });
+  }
+  const parse = vi.spyOn(JSON, 'parse');
+  try {
+    const result = await app.discoverLocalContext();
+    expect(parse.mock.calls.filter(([input]) => input === raw)).toHaveLength(count);
+    expect(result).toMatchObject({ status });
+  } finally {
+    parse.mockRestore();
+    await app.close();
+  }
+  if (mode === 'warm') {
+    expect(fixture.local!.bootstrap.bootstrapOperationMetadata.read).toHaveBeenCalledOnce();
+    expect(fixture.inspect).not.toHaveBeenCalled();
+    expect(fixture.initialize).toHaveBeenCalledOnce();
+  } else {
+    expect(journal.read).not.toHaveBeenCalled();
+    expect(fixture.inspect).toHaveBeenCalledOnce();
+    expect(fixture.initialize).not.toHaveBeenCalled();
+  }
+  expect(fixture.openFreshStore).not.toHaveBeenCalled();
+  expect(fixture.bootstrap.activate).not.toHaveBeenCalled();
+});
+
 it('wires activation, receipt and replay to the original session and same local capability', async () => {
   const app = await openLocal();
   const activationKey = new Uint8Array(32).fill(13);

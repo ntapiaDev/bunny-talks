@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BootstrapOperationMetadataStore } from '../../../src/vault/bootstrap/bootstrap-operation-metadata';
+import { createBootstrapOperationMetadataStore } from '../../../src/vault/bootstrap/bootstrap-operation-metadata';
 import { createBootstrapOperationPersistence } from '../../../src/vault/bootstrap/bootstrap-operation-persistence';
 import { prepareInitialBootstrap } from '../../../src/vault/bootstrap/initial-device-bootstrap';
 
@@ -60,6 +61,23 @@ function storage(): BootstrapOperationMetadataStore {
 }
 
 describe('bootstrap operation durable metadata', () => {
+  it('refuses writes beyond the read limit before acquiring the store', async () => {
+    const interrupted = new Error('Synthetic store unavailable');
+    const withStore = vi.fn(async () => {
+      throw interrupted;
+    });
+    const metadata = createBootstrapOperationMetadataStore(withStore, () => undefined);
+    const { candidateDigest } = await prepared();
+    await expect(metadata.compareAndSet(null, ' '.repeat(4097), candidateDigest)).rejects.toThrow(
+      'Invalid bootstrap journal value',
+    );
+    expect(withStore).not.toHaveBeenCalled();
+    await expect(metadata.compareAndSet(null, ' '.repeat(4096), candidateDigest)).rejects.toBe(
+      interrupted,
+    );
+    expect(withStore).toHaveBeenCalledOnce();
+  });
+
   it('stores one canonical context-bound journal without bearer, password or publication bytes', async () => {
     const persistentStore = storage();
     const journal = createBootstrapOperationPersistence(persistentStore, context);
