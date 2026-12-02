@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { Agent, createServer, get } from 'node:http';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ExecutionContext } from '@nestjs/common';
+import type { ArgumentsHost, ExecutionContext } from '@nestjs/common';
 import { BadRequestException, HttpException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -16,8 +16,8 @@ import {
 import { sessionDto, SessionHttpService } from '../../../src/auth/sessions/session-http.service.js';
 import { generateSessionToken, SessionError } from '../../../src/auth/sessions/session-token.js';
 import { readHttpConfig } from '../../../src/config.js';
-import { classifyHttpError } from '../../../src/shared/http/http-error-filter.js';
-import { configureHttpTransport } from '../../../src/shared/http/http-transport.js';
+import { classifyHttpError, HttpErrorFilter } from '../../../src/http-error-filter.js';
+import { configureHttpTransport } from '../../../src/http-transport.js';
 
 it('keeps an idle HTTP/1.1 socket beyond the former cutoff and preserves request limits', async () => {
   const server = createServer((_request, response) => response.end('ok'));
@@ -110,10 +110,30 @@ describe('HTTP components (isolated, without authentication claims)', () => {
     [new HttpException(token, 418), 500, 'INTERNAL_ERROR'],
     [{ type: 'entity.too.large', body: token }, 413, 'PAYLOAD_TOO_LARGE'],
     [{ type: 'entity.parse.failed', body: token }, 400, 'BAD_REQUEST'],
+    [{ type: 'request.aborted', body: token }, 400, 'BAD_REQUEST'],
+    [{ type: 'request.size.invalid', body: token }, 400, 'BAD_REQUEST'],
+    [{ type: 'encoding.unsupported' }, 415, 'UNSUPPORTED_MEDIA_TYPE'],
     [{ type: 'charset.unsupported' }, 415, 'UNSUPPORTED_MEDIA_TYPE'],
     [{ code: 'P1001', message: token }, 500, 'INTERNAL_ERROR'],
   ])('classifies errors without reflecting their payload', (error, status, code) => {
     expect(classifyHttpError(error)).toEqual({ status, code });
+  });
+  it('destroys a response already begun without sending another body or headers', () => {
+    const response = {
+      headersSent: true,
+      destroy: vi.fn(),
+      setHeader: vi.fn(),
+      status: vi.fn(),
+      json: vi.fn(),
+    };
+    const host = {
+      switchToHttp: () => ({ getResponse: () => response }),
+    } as unknown as ArgumentsHost;
+    new HttpErrorFilter().catch(new Error(token), host);
+    expect(response.destroy).toHaveBeenCalledOnce();
+    expect(response.setHeader).not.toHaveBeenCalled();
+    expect(response.status).not.toHaveBeenCalled();
+    expect(response.json).not.toHaveBeenCalled();
   });
   it('exempts only explicitly public handlers and protects new routes by default', async () => {
     class Routes {

@@ -3,8 +3,8 @@ import type { LoginConfig } from './auth/login/login-config.js';
 import { readLoginConfig } from './auth/login/login-config.js';
 import type { RegistrationConfig } from './auth/registration/registration-config.js';
 import { readRegistrationConfig } from './auth/registration/registration-config.js';
-import type { BootstrapConfig } from './vault/bootstrap-config.js';
-import { readBootstrapConfig } from './vault/bootstrap-config.js';
+import type { BootstrapConfig } from './vault/bootstrap/bootstrap-config.js';
+import { readBootstrapConfig } from './vault/bootstrap/bootstrap-config.js';
 
 export interface HttpConfig {
   readonly databaseUrl: string;

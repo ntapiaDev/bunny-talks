@@ -19,6 +19,6 @@ if compgen -e EXPO_PUBLIC_ >/dev/null; then
   fail 'remove the EXPO_PUBLIC variables from the compilation environment'
 fi
 EXPO_OFFLINE=1 EXPO_NO_DOTENV=1 pnpm exec vitest run \
-  tests/native-standard-config.test.ts tests/application-http-composition.test.ts \
-  tests/architecture.test.js tests/local-api-health.test.ts
+  tests/qualification/tooling/native-standard-config.test.ts tests/unit/http/application-http-composition.test.ts \
+  tests/architecture/architecture.test.js tests/qualification/https/local-api-health.test.ts
 python3 -IB scripts/inspect-ios-standard.py urlsession-sources

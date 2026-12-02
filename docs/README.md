@@ -5,7 +5,7 @@ Le [jalon courant](development/current-milestone.md) retrace l’état du pilota
 ## Décisions et contrats
 
 - Produit, identité durable et relation de confiance. [Présentation du produit](product/project-overview.md), [ADR-002](architecture/decisions/002-shared-identity.md).
-- Architecture du monorepo et des applications. [Vue d’ensemble](architecture/architecture-overview.md), [architecture mobile](development/mobile-architecture.md), [ADR-001](architecture/decisions/001-crypto-packages.md).
+- Architecture du monorepo et des applications. [Vue d’ensemble](architecture/architecture-overview.md), [architecture mobile](development/mobile-architecture.md), [organisation commune API et mobile](architecture/decisions/005-monorepo-organization.md), [packages cryptographiques](architecture/decisions/001-crypto-packages.md).
 - Menaces, archive et récupération. [Modèle de menaces](security/threat-model.md), [exigences de récupération](security/encrypted-archive-and-recovery.md). SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts.
 - Comptes et sessions. [Inscription et identité e-mail](development/http-email-registration.md), [connexion](development/http-login.md), [sessions](development/http-sessions.md), [réauthentification](development/reauthentication-grants.md), [vérificateurs de mot de passe](security/server-password-verifiers.md).
 - Amorçage et coffre V1 expérimental. [Amorçage initial](development/http-initial-device-bootstrap.md), [publication](development/vault-publication-contracts.md), [persistance transactionnelle](development/transactional-vault-repository.md), [enveloppes](security/key-envelopes-v1.md), [composition authentifiée](security/account-vault-v1.md).

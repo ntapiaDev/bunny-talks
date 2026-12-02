@@ -11,7 +11,7 @@ import {
 import type { RegistrationConfig } from '../../src/auth/registration/registration-config.js';
 import { readRegistrationConfig } from '../../src/auth/registration/registration-config.js';
 import type { PasswordBlocklist } from '../../src/auth/registration/registration-policy.js';
-import { configureHttpTransport } from '../../src/shared/http/http-transport.js';
+import { configureHttpTransport } from '../../src/http-transport.js';
 
 /** Fixtures exist exclusively in tests and cannot be enabled by server environment variables. */
 export class CapturingRegistrationEmail implements RegistrationEmailTransport {

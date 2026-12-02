@@ -10,25 +10,14 @@ import {
   generateKyberLastResortPreKey,
 } from '@open-e2ee/signal-protocol-sdk/keys';
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
-import type { SignalProtocolLocalSecretVault } from '@open-e2ee/signal-protocol-sdk/local/vault';
 import { SessionRecord } from '@open-e2ee/signal-protocol-sdk/types';
 import { expect, it } from 'vitest';
 import { importIdentity, prepareImportedIdentity } from '../src/index.js';
+import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 
 it('exchanges and resumes direct device sessions using independent SQLCipher stores', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'bunny-multidevice-'));
-  const secrets = new Map<string, Uint8Array>();
-  const vault: SignalProtocolLocalSecretVault = {
-    async getSecret(name) {
-      return secrets.get(name)?.slice() ?? null;
-    },
-    async setSecret(name, value) {
-      secrets.set(name, value.slice());
-    },
-    async deleteSecret(name) {
-      secrets.delete(name);
-    },
-  };
+  const { vault, secrets, wipe } = createMemorySecretVault();
   const stores: Awaited<ReturnType<typeof nodeStore>>[] = [];
   const clients: Awaited<ReturnType<typeof createSignalProtocolClient>>[] = [];
   const open = async (name: string, userId: string, deviceId: number) => {
@@ -266,7 +255,7 @@ it('exchanges and resumes direct device sessions using independent SQLCipher sto
   } finally {
     const stopped = await Promise.allSettled(clients.map((client) => client.stop()));
     const closed = await Promise.allSettled(stores.map((store) => store.close()));
-    for (const secret of secrets.values()) secret.fill(0);
+    wipe();
     const removed = await Promise.allSettled([rm(directory, { recursive: true, force: true })]);
     expect(
       [...stopped, ...closed, ...removed].every((result) => result.status === 'fulfilled'),
@@ -276,18 +265,7 @@ it('exchanges and resumes direct device sessions using independent SQLCipher sto
 
 it('characterizes registration ID limits without changing SDK or import policy', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'bunny-registration-'));
-  const secrets = new Map<string, Uint8Array>();
-  const vault: SignalProtocolLocalSecretVault = {
-    async getSecret(name) {
-      return secrets.get(name)?.slice() ?? null;
-    },
-    async setSecret(name, value) {
-      secrets.set(name, value.slice());
-    },
-    async deleteSecret(name) {
-      secrets.delete(name);
-    },
-  };
+  const { vault, wipe } = createMemorySecretVault();
   const stores: Awaited<ReturnType<typeof nodeStore>>[] = [];
   try {
     const identity = await generateIdentityKeyPair();
@@ -302,7 +280,7 @@ it('characterizes registration ID limits without changing SDK or import policy',
     }
   } finally {
     const closed = await Promise.allSettled(stores.map((store) => store.close()));
-    for (const secret of secrets.values()) secret.fill(0);
+    wipe();
     const removed = await Promise.allSettled([rm(directory, { recursive: true, force: true })]);
     expect([...closed, ...removed].every((result) => result.status === 'fulfilled')).toBe(true);
   }

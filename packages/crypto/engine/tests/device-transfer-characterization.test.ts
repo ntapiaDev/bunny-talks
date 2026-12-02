@@ -22,10 +22,10 @@ import {
   generateIdentityKeyPair,
 } from '@open-e2ee/signal-protocol-sdk/keys';
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
-import type { SignalProtocolLocalSecretVault } from '@open-e2ee/signal-protocol-sdk/local/vault';
 import { asBase64 } from '@open-e2ee/signal-protocol-sdk/types/utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { importIdentity, validateExportedIdentity } from '../src/index.js';
+import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 
 // These tests characterize primitives; they do not authenticate an association.
 function exportOnlyStorage(getIdentityKey: BackupStorage['getIdentityKey']): BackupStorage {
@@ -76,18 +76,7 @@ describe('OpenE2EE device transfer primitives', () => {
 
   it('exports and imports only the identity into an independent SQLCipher store', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'bunny-transfer-'));
-    const secrets = new Map<string, Uint8Array>();
-    const vault: SignalProtocolLocalSecretVault = {
-      async getSecret(name) {
-        return secrets.get(name)?.slice() ?? null;
-      },
-      async setSecret(name, value) {
-        secrets.set(name, value.slice());
-      },
-      async deleteSecret(name) {
-        secrets.delete(name);
-      },
-    };
+    const { vault, wipe } = createMemorySecretVault();
     let source: Awaited<ReturnType<typeof nodeStore>> | undefined;
     let destination: Awaited<ReturnType<typeof nodeStore>> | undefined;
     try {
@@ -125,7 +114,7 @@ describe('OpenE2EE device transfer primitives', () => {
       expect(await source.getEcOneTimePreKeys('aci')).toHaveLength(1);
     } finally {
       const closed = await Promise.allSettled([source?.close(), destination?.close()]);
-      for (const secret of secrets.values()) secret.fill(0);
+      wipe();
       const removed = await Promise.allSettled([rm(directory, { recursive: true, force: true })]);
       expect([...closed, ...removed].every((result) => result.status === 'fulfilled')).toBe(true);
     }

@@ -9,7 +9,7 @@ import { PasswordVerifierError, verifyPassword } from '../../../src/auth/passwor
 import type { PostgresSessionRepository } from '../../../src/auth/sessions/postgres-session-repository.js';
 import { SessionError } from '../../../src/auth/sessions/session-token.js';
 import { dummyLoginVerifier, VerifiedLogin } from '../../../src/auth/verified-login.js';
-import { classifyHttpError } from '../../../src/shared/http/http-error-filter.js';
+import { classifyHttpError } from '../../../src/http-error-filter.js';
 
 vi.mock('../../../src/auth/password-verifier.js', async (original) => ({
   ...(await original<typeof PasswordVerifierModule>()),

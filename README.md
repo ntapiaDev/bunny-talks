@@ -22,6 +22,15 @@ Le [guide local](docs/development/local-development.md) décrit le profil de qua
 
 ## Vérifications
 
+Les imports entre packages du workspace résolvent leurs sorties `dist`. Après avoir modifié un package consommé par le mobile ou repris un workspace dont les sorties sont incertaines, reconstruire les dépendances du mobile avant ses validations. Une édition limitée aux tests peut réutiliser ces sorties tant que leurs sources sont identiques.
+
+```sh
+pnpm -r --filter '@bunny-talks/mobile^...' --if-present run build
+pnpm --filter @bunny-talks/mobile test
+```
+
+Le sélecteur `^...` cible les dépendances en amont. Pour une validation limitée au moteur, `pnpm -r --filter '@bunny-talks/crypto-engine...' --if-present run build` actualise le moteur et ses dépendances.
+
 ```sh
 pnpm typecheck
 pnpm lint
@@ -29,6 +38,6 @@ pnpm test
 pnpm format:check
 ```
 
-`pnpm test` exécute les suites des packages et du mobile ainsi que les tests unitaires de l'API ; il ne lance pas les tests API de persistance ni les tests HTTP réels. Ces derniers sont respectivement `pnpm --filter @bunny-talks/api test:persistence` et `pnpm --filter @bunny-talks/api test:http`. Ils exigent une base de test PostgreSQL dédiée et les contrôles d'identité et de permissions décrits dans les [instructions de test](docs/development/postgresql-prisma-foundation.md). Ne jamais cibler la base de développement pour les contourner.
+`pnpm test` exécute les suites Vitest des packages et du mobile ainsi que les tests unitaires et d’architecture de l’API. Les intégrations API s’exécutent avec `pnpm --filter @bunny-talks/api test:persistence` et `pnpm --filter @bunny-talks/api test:http`. Elles exigent une base de test PostgreSQL dédiée, avec les contrôles d’identité et de permissions prévus. [Sélections des suites](docs/architecture/decisions/005-monorepo-organization.md#convention-retenue) · [Préparation PostgreSQL](docs/development/postgresql-prisma-foundation.md)
 
 L'[état courant](docs/development/current-milestone.md) indique les prochaines actions et les qualifications encore ouvertes.

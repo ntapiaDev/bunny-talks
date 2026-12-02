@@ -73,6 +73,15 @@ export async function startFixture(
   },
   androidRetry = false,
 ) {
+  // Port zero gives every listener its own kernel-assigned port for Node tests.
+  const ports = {
+    A: basePort,
+    B: basePort ? basePort + 1 : 0,
+    C: basePort ? basePort + 2 : 0,
+    unknown: basePort ? basePort + 3 : 0,
+    wrong: basePort ? basePort + 4 : 0,
+    control: basePort ? basePort + 5 : 0,
+  };
   let nextConnectionId = 1;
   const runtimeSockets = new Set<Socket>();
   const connections: Array<{
@@ -211,7 +220,7 @@ export async function startFixture(
       event.iosPrimaryTarget =
         req.url === requestPath &&
         req.headersDistinct.host?.length === 1 &&
-        req.headers.host === 'localhost:' + basePort;
+        req.headers.host === 'localhost:' + ports.A;
     if (path && retryFramingFaults.has(path))
       req.once('end', () => {
         event.requestComplete = req.complete;
@@ -465,8 +474,8 @@ export async function startFixture(
       const hostname = req.headers.host?.startsWith('localhost:') ? 'localhost' : '10.0.2.2';
       const target =
         match[2] === 'http'
-          ? `http://${hostname}:${basePort + 2}`
-          : `https://${hostname}:${basePort + (match[2] === 'host' ? 1 : 0)}`;
+          ? `http://${hostname}:${ports.C}`
+          : `https://${hostname}:${ports[match[2] === 'host' ? 'B' : 'A']}`;
       res
         .writeHead(Number(match[1]), {
           Location: target + (standardLab ? '/v1/session' : '/destination'),
@@ -618,7 +627,6 @@ export async function startFixture(
       res.end(fixtureJson);
     } else res.writeHead(404).end('{}');
   };
-  const destinations = ['A', 'B', 'C', 'unknown', 'wrong'] as const;
   const credentials = async (name: string) => ({
     key: await readFile(`${directory}/${name}.key`),
     cert: await readFile(`${directory}/${name}.pem`),
@@ -642,15 +650,14 @@ export async function startFixture(
       handler(destination),
     );
   };
-  const servers = [
-    await httpsServer(standardLab?.primaryCertificate ?? 'server', 'A'),
-    await httpsServer('server', 'B'),
-    createHttpServer(handler('C')),
-    await httpsServer('unknown', 'unknown'),
-    await httpsServer('wrong', 'wrong'),
-  ];
-  for (const [index, server] of servers.entries()) {
-    const destination = destinations[index]!;
+  const servers = {
+    A: await httpsServer(standardLab?.primaryCertificate ?? 'server', 'A'),
+    B: await httpsServer('server', 'B'),
+    C: createHttpServer(handler('C')),
+    unknown: await httpsServer('unknown', 'unknown'),
+    wrong: await httpsServer('wrong', 'wrong'),
+  };
+  for (const [destination, server] of Object.entries(servers)) {
     if (androidRetry && destination === 'A') server.keepAliveTimeout = 1000;
     server.on('connection', (socket: Socket) => trackConnection(destination, socket));
     server.on('secureConnection', (socket: TLSSocket) => {
@@ -669,32 +676,43 @@ export async function startFixture(
       res.end(JSON.stringify({ overflow, events, connections }));
     else res.writeHead(404).end('{}');
   });
-  const close = async () => {
+  const listeners = { ...servers, control };
+  let closing: Promise<void> | undefined;
+  const close = () => (closing ??= closeListeners());
+  async function closeListeners() {
     runtimeSockets.forEach((socket) => socket.destroy());
     await Promise.all(
-      [...servers, control].map(async (server) => {
-        server.closeAllConnections();
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-      }),
+      Object.values(listeners).map(
+        (server) =>
+          new Promise<void>((resolve) => {
+            server.close(() => resolve());
+            server.closeAllConnections();
+          }),
+      ),
     );
-  };
+  }
+  const destinations = ['A', 'B', 'C', 'unknown', 'wrong', 'control'] as const;
   try {
-    for (const [index, server] of servers.entries()) {
+    for (const destination of destinations) {
+      const server = listeners[destination];
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
-        server.listen(basePort + index, host, resolve);
+        server.listen(ports[destination], destination === 'control' ? '127.0.0.1' : host, () => {
+          server.off('error', reject);
+          resolve();
+        });
       });
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Missing fixture TCP address');
+      ports[destination] = address.port;
     }
-    await new Promise<void>((resolve, reject) => {
-      control.once('error', reject);
-      control.listen(basePort + 5, '127.0.0.1', resolve);
-    });
   } catch (error) {
     await close();
     throw error;
   }
   return {
     close,
+    ports: Object.freeze(ports),
   };
 }
 

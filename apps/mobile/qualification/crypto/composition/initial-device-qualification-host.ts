@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { createInitialDeviceApplication } from '../../../src/composition/initial-device-application';
+import { createInitialDeviceApplication } from '../../../src/vault/bootstrap/initial-device-application';
 import { createInitialDeviceQualificationRuntime } from './initial-device-qualification-runtime';
 
 type Application = ReturnType<typeof createInitialDeviceApplication>;

@@ -9,7 +9,6 @@ import {
   routes,
   session,
 } from './ios-standard-https-lab-plan.ts';
-import { startFixture } from './server.ts';
 import { port } from './standard-json-scenarios.ts';
 import type { Snapshot } from './verify-standard-json.ts';
 import {
@@ -215,6 +214,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [, , mode, phase, input, snapshot] = process.argv;
   if (!isPhase(phase) || !input) throw new Error('Invalid laboratory phase');
   if (mode === 'fixture') {
+    const { startFixture } = await import('./server.ts');
     const fixture = await startFixture(input, port, '127.0.0.1', {
       routes: routes(phase),
       primaryCertificate: phase === 'wrong-name' ? 'wrong' : 'server',

@@ -1,83 +1,88 @@
 # Bunny Talks — Instructions permanentes pour Codex
 
-## Produit et communication
+## Produit, communication et priorités
 
-Bunny Talks est une application sociale mobile centrée sur la correspondance, les relations réciproques et les espaces partagés. Ce n'est ni une application de rencontres amoureuses ni un réseau social fondé sur les abonnés. La confiance, la confidentialité et la conservation des échanges sont structurantes.
+Bunny Talks est une application sociale mobile centrée sur la correspondance, les relations réciproques et les espaces partagés. Ce n'est ni une application de rencontres ni un réseau social fondé sur les abonnés. La confiance, la confidentialité et la conservation des échanges sont structurantes.
 
-- Communiquer avec le développeur, rédiger la documentation et les rapports en français.
-- Écrire les identifiants, le code et les commentaires techniques en anglais ; proposer les messages Conventional Commit en anglais.
-- Pour les écrans destinés aux utilisateurs, respecter la stratégie de localisation FR/EN du produit : la langue du code ne détermine pas les textes affichés. Ne pas ajouter une infrastructure i18n hors périmètre.
-- Respecter les conventions et contrats existants. Les manifests et configurations font foi pour les versions, les dépendances et les commandes disponibles.
+- Communiquer avec le développeur et rédiger documentation et rapports en français. Écrire code, identifiants, commentaires techniques et messages Conventional Commit en anglais. Respecter la localisation FR/EN du produit sans ajouter d'infrastructure i18n hors périmètre.
+- Prioriser sécurité et fiabilité des données, puis faible consommation énergétique, fluidité sur téléphones modestes, simplicité, maintenabilité et indépendance technique. Ne jamais affaiblir une garantie de sécurité ou de durabilité pour gagner en performance.
+- Corriger tôt les imperfections structurelles et les duplications sans bénéfice. Privilégier la solution la plus simple qui préserve les garanties et reste apte à évoluer. Mesurer les coûts réels avant d'optimiser une opération sensible.
+- Les manifests, configurations et lockfiles font foi pour les versions, dépendances et commandes disponibles.
 
-## Contexte et documentation — point d'entrée unique
+## Contexte et documentation
 
-Consulter **uniquement** les sources utiles à la mission. Ne pas parcourir tous les documents ni reconstruire tout le projet par défaut.
+Consulter uniquement les sources utiles à la mission, sans relecture exhaustive ni reconstruction systématique du projet.
 
-- **Reprise ou clôture d'un jalon** : `docs/development/current-milestone.md`. `docs/development/milestone-history.md` sert à retrouver une étape passée, pas à déterminer l'état courant.
-- **Produit / comportement attendu** : `docs/product/project-overview.md`.
-- **Architecture / frontières de modules** : `docs/architecture/architecture-overview.md`, puis les ADR pertinents de `docs/architecture/decisions/`.
-- **Sécurité / cryptographie / récupération** : `docs/security/threat-model.md`, puis les spécifications et rapports concernés dans `docs/security/` et `docs/development/`.
-- **API / données / mobile / tests natifs** : code, configuration et rapports ciblés de `docs/development/`.
+- Reprise ou clôture : `docs/development/current-milestone.md`. `docs/development/milestone-history.md` décrit les étapes passées, pas l'état courant.
+- Produit : `docs/product/project-overview.md`.
+- Architecture : `docs/architecture/architecture-overview.md`, puis les ADR pertinents, notamment `docs/architecture/decisions/005-monorepo-organization.md` pour les conventions du monorepo.
+- Sécurité : `docs/security/threat-model.md`, puis les spécifications et rapports pertinents sous `docs/security/` et `docs/development/`.
+- API, mobile, données, outils et qualification : code, configurations et rapports ciblés sous `docs/development/`.
 
-Le jalon courant décrit **l’état déclaré du pilotage**, pas une preuve indépendante du code exécuté. Pour un fait implémenté, examiner le code et les tests ; pour une exigence ou une décision, consulter la documentation qui la définit ; pour un niveau de qualification, vérifier la preuve et son périmètre. En cas de désaccord entre ces sources, **signaler l'écart** sans réinterpréter silencieusement une décision. Mettre à jour les documents touchés par un changement de contrat, une nouvelle décision ou une qualification ; ne pas réécrire l'historique pour l'aligner rétroactivement.
+Le pilotage décrit un état déclaré, pas une preuve indépendante. Pour un fait implémenté, examiner code et tests ; pour une décision, sa documentation de référence ; pour une qualification, sa preuve et son périmètre. Signaler les contradictions sans remplacer silencieusement une décision. Mettre à jour les documents affectés sans réécrire les preuves historiques.
+
+Utiliser les skills de `.agents/skills/` lorsque leur procédure est pertinente : architecture-boundaries, auth-security, crypto-engineering, native-qualification. Les règles permanentes s'appliquent sans skill. `ChatGPT.md` documente la collaboration et la supervision ; ne pas le charger par défaut comme une seconde source d'instructions pour Codex.
 
 ## Architecture et implémentation
 
-- Utiliser TypeScript strict et les conventions effectivement imposées par ESLint, Prettier et TypeScript, notamment `import type`, les imports relatifs `.js` en NodeNext et l'ordre des imports à effets de bord.
-- Appliquer une Clean Architecture **pragmatique** : domaine sans dépendance aux frameworks ou à l'infrastructure ; orchestration applicative et adaptateurs distincts lorsqu'une frontière utile existe ; contrôleurs sans accès direct aux clients Prisma, connexions SQL ou implémentations concrètes de persistance ; ils délèguent aux capacités applicatives adaptées.
-- Ne pas créer automatiquement quatre dossiers par fonctionnalité, une interface par classe ou un nouveau package sans responsabilité distincte. Garder le backend NestJS modulaire et les packages partagés ciblés.
-- Préférer des modifications limitées, lisibles et maintenables. Isoler les expérimentations et ne pas présenter un POC comme une capacité de production.
+- Appliquer TypeScript strict et les conventions ESLint, Prettier et TypeScript configurées, notamment `import type`, imports relatifs `.js` en NodeNext et ordre des imports à effets de bord. Vérifier la résolution réelle selon le runtime.
+- Conserver le monolithe NestJS modulaire, le monorepo et des packages ciblés. Appliquer une Clean Architecture pragmatique : règles pures sans dépendance de framework ; orchestration, présentation et adaptateurs distincts lorsque la frontière est utile. Les couches sont des responsabilités, pas des dossiers obligatoires.
+- Organiser API et mobile par domaines directement sous `src`, avec vocabulaire métier, nommage et tests cohérents. Rechallenger les deux applications ; aucune n'est un modèle imposé à l'autre. Préserver les différences justifiées par leurs responsabilités et runtimes.
+- Garder les adaptateurs près de leur domaine. Réserver `shared/<responsabilité>` aux capacités réellement transversales, indépendantes des domaines métier et de la composition applicative. Les points d'assemblage et adaptateurs globaux peuvent connaître les domaines qu’ils assemblent ou dont ils traduisent les erreurs. Réserver la composition à l'assemblage.
+- Les applications ne s'importent pas mutuellement. Les packages restent indépendants des applications. Consommer leurs exports publics documentés. Éviter cycles, exports trop larges, imports contournant les frontières et dossiers génériques fourre-tout.
+- Contrôleurs et écrans délèguent aux capacités applicatives ; les contrôleurs n'accèdent pas directement à Prisma, SQL ou repositories privilégiés. La présentation mobile ne reçoit ni Bearer ni capacité brute de mutation du store. Préserver les propriétaires et l'atomicité des opérations sensibles, y compris les transactions traversant plusieurs domaines.
+- Ne pas créer automatiquement quatre couches par fonctionnalité, dossiers vides, interface par classe, abstractions préventives, barrels ou packages sans bénéfice concret. Examiner cohésion, responsabilités, nommage et navigation, pas une limite arbitraire de lignes. Mutualiser les sémantiques identiques, pas la seule ressemblance du code.
+- Harmoniser Android/iOS : mutualiser TypeScript, contrats, politiques, scénarios, ressources et outillage lorsque pertinent. Conserver les implémentations natives adaptées lorsqu'elles sont plus simples, sûres ou efficaces ; éviter divergences et ponts inutiles.
+- Pour l'UI, privilégier des composants cohérents, accessibles et réutilisables, proches de leur domaine ou du design system s'ils sont transversaux. Ne pas imposer Atomic Design. Préserver fluidité et batterie ; ne pas transformer le banc React de qualification en framework interne de tests produit.
+- Isoler la qualification de l'entrée produit. Préserver le chargement différé et l'ordre d'installation de l'aléa lorsque pertinents. Ne jamais présenter un POC comme une capacité de production.
 
-## Invariants de sécurité
+## Invariants de sécurité et de fiabilité
 
-- Aucun algorithme ou primitive cryptographique maison ; ne jamais assouplir une garantie de sécurité pour satisfaire un test.
-- Préserver l'indépendance de `crypto-core` vis-à-vis du SDK. OpenE2EE reste **expérimental** ; ne pas confondre modèle cible, fonction implémentée, preuve expérimentale et aptitude à la production.
-- Respecter les orientations retenues : identité cryptographique durable commune aux appareils de confiance, état et sessions propres aux appareils, gestion sûre des autorisations/révocations, historique privé récupérable et coffre déverrouillable via mot de passe ou clé de récupération indépendante. Leur réalisation complète et leur qualification ne sont pas acquises.
-- Ne jamais exposer secrets, mots de passe, jetons, clés, URL de connexion ou contenus privés dans les sources, fixtures non protégées, logs, rapports, captures d’écran, traces réseau, dumps mémoire, artefacts de diagnostic ou échanges externes. Utiliser des valeurs factices et assainir les preuves conservées.
-- Aucun identifiant ni secret réel sur le diagnostic HTTP local ou sur un transport mobile HTTPS dont les propriétés de sécurité pertinentes ne sont pas qualifiées. Refuser une intégration qui présume ces garanties à partir d'une simple API JavaScript.
-- Contrôler authentification, autorisation et séparation des comptes/appareils aux frontières concernées. Un test Node, une compilation, un export Metro ou un succès sur émulateur ne prouvent ni la sûreté native ni la qualification iOS/release/production.
+- Aucun algorithme ou primitive cryptographique maison ; ne jamais assouplir une garantie pour faire passer un test.
+- Préserver l'indépendance de `crypto-core` vis-à-vis du SDK et isoler OpenE2EE. Le SDK reste expérimental tant que sa validation de production n'est pas acquise. Évaluer la version exacte avant migration et distinguer portabilité des types et des données persistantes. Le relais cible reste sous maîtrise de Bunny Talks, indépendant du SDK client et de tout relais tiers pour son fonctionnement.
+- Respecter le modèle retenu : identité cryptographique durable commune aux appareils de confiance, états et sessions propres aux appareils, autorisation/révocation individuelle, historique privé récupérable et coffre accessible par mot de passe ou clé indépendante. Le mot de passe utilisateur reste unique ; la réinitialisation du compte par e-mail ne confère pas à elle seule l'accès aux données E2EE. La réalisation complète et la qualification de ces orientations ne sont pas acquises.
+- Distinguer authentification du compte, autorisation serveur, confiance cryptographique et possession de clés. Vérifier les frontières compte/appareil, concurrence, rejeu, reprise et résultats incertains. Ne jamais relancer implicitement une mutation dont l'effet durable est inconnu.
+- Ne jamais traiter lecture impossible ou état partiel comme une absence vérifiée ; ne pas recréer une identité ou clé de remplacement pour masquer une anomalie. Préserver formats, révisions, reçus, digest et garanties de conservation, sauf migration autorisée et qualifiée.
+- Ne jamais exposer secrets, mots de passe, jetons, clés, URL de connexion ou contenus privés dans sources, fixtures non protégées, logs, rapports, captures, traces réseau, dumps mémoire, artefacts ou échanges externes. Utiliser des données factices et assainir les preuves.
+- Aucun identifiant ou secret réel sur diagnostic HTTP local ou transport mobile non qualifié pour cet usage. Respecter les verrous, blocages de production et limites de qualification du pilotage et des ADR ; ne pas les lever implicitement lors d'un refactoring.
+
+## Tests, preuves et performances
+
+- Organiser les tests selon l'ADR-005 : type de preuve puis domaine. Fixtures locales près de leurs suites, support pour les ressources réellement partagées. Préserver commandes publiques, sélections et prérequis, notamment la séparation des unitaires et intégrations PostgreSQL.
+- Commencer par les tests les plus discriminants et les moins coûteux ; élargir selon frontières et risques. Vérifier refus, concurrence, reprise et effets durables lorsqu'ils sont concernés. Ne pas remplacer une intégration réelle par un mock pour réduire sa durée.
+- Pour un refactoring, conserver les garanties et vérifier références (imports, scripts, configurations, CI, documentation). Ne supprimer une assertion qu'après preuve de couverture équivalente. Préférer interactions et résultats observables aux libellés, noms privés et fragments de source fragiles ; conserver les contrôles statiques utiles.
+- Pour tout ajout de domaine, package, export public, alias ou convention de résolution, examiner puis actualiser si nécessaire les contrôles architecturaux concernés. Vérifier qu'ils détectent les violations attendues et signalent un fichier requis absent ou un import interne non résolu. Les contrôles AST couvrent les règles et chemins qu'ils modélisent. Les résolveurs réels et les tests comportementaux restent nécessaires pour établir la résolution effective et les garanties de sécurité.
+- Actualiser les `dist` des packages consommés lorsque leurs sources ont changé ou leurs sorties sont incertaines. Ne pas tout reconstruire pour une modification locale indépendante.
+- Isoler les tests : ports dynamiques pour les fixtures compatibles, origines fixes de qualification lorsqu'exigées, ressources temporaires privées et nettoyage des seuls éléments détenus. Ne pas arrêter un service tiers pour rendre une campagne verte, ni masquer un défaut par retry, skip ou délai augmenté sans justification.
+- Distinguer temps de test et performance produit. Examiner calculs, allocations, copies, E/S, réveils, connexions et durée de vie des ressources ; préserver les opérations nécessaires à la sécurité et à la durabilité. Comparer à conditions identiques ; ne pas multiplier inutilement les campagnes concurrentes.
+- Distinguer code inspecté, simulation, intégration réelle, export, build, exécution native et preuve de production. Une qualification vaut pour son scénario, sa version, sa plateforme, son appareil et son mode. Node, Metro ou Android Debug sur émulateur ne qualifient ni iOS, ni Release, ni les appareils physiques, ni la consommation énergétique.
 
 ## Exécution et environnement
 
-- Mener à terme la **mission autorisée** : changements nécessaires, tests ciblés, corrections des régressions introduites et documentation affectée. Ne pas étendre le périmètre à une initiative indépendante.
-- Sélectionner d'abord les tests les plus discriminants et les moins coûteux ; élargir aux scripts de validation du dépôt seulement selon la portée et les risques. Inclure les cas d'échec pertinents ; ne pas relancer une campagne lourde lorsqu'une preuve existante reste applicable.
-- Avant une opération susceptible d’altérer un **état persistant non jetable** ou un **environnement partagé**, identifier la cible et l’impact. Les écritures temporaires isolées et les tests ordinaires dans le périmètre autorisé ne nécessitent pas d’approbation supplémentaire. Préserver les bases PostgreSQL, volumes Docker, keystores et données d’émulateur ; demander une décision avant toute suppression, réinitialisation, écrasement, migration destructive ou intervention risquant les données existantes.
-- Justifier les nouvelles dépendances et modifications d'environnement. Ne pas transmettre de données sensibles à des services externes.
-- L’agent lance un build Android local uniquement avec l’autorisation explicite du développeur pour ce build. Le développeur contrôle l’arrêt de l’émulateur et des services avant compilation. Privilégier `BUNNY_ANDROID_WORKERS=1` sur cet environnement WSL lorsque les ressources sont contraintes. Toute modification de configuration Windows, WSL, Gradle ou Docker relève du développeur.
-- Ne pas annoncer de vérification ou de qualification qui n'a pas été exécutée ; préciser ce qui demeure non vérifié.
+- Mener à terme la mission autorisée : changements nécessaires, tests ciblés, corrections des régressions et documentation affectée. Ne pas étendre le périmètre à une initiative indépendante.
+- Identifier cible et impact avant toute opération touchant un état persistant non jetable ou environnement partagé. Écritures temporaires isolées et tests ordinaires autorisés ne nécessitent pas d'approbation supplémentaire. Préserver bases, volumes Docker, keystores et émulateurs ; demander une décision avant suppression, réinitialisation, écrasement, migration destructive ou intervention risquant les données existantes.
+- Pour les intégrations avec mutations, utiliser une cible jetable identifiée et les gardes existantes. Ne pas modifier l'environnement de développement pour satisfaire une validation. Justifier nouvelles dépendances et modifications d'environnement.
+- Un build Android local requiert l'autorisation explicite du développeur pour ce build. Le développeur contrôle l'arrêt de l'émulateur et des services avant compilation. Privilégier `BUNNY_ANDROID_WORKERS=1` sur WSL lorsque les ressources sont contraintes. Toute modification de configuration Windows, WSL, Gradle ou Docker relève du développeur.
+- Ne pas annoncer une vérification non exécutée. Réutiliser les preuves uniquement lorsque leur périmètre reste applicable ; indiquer pourquoi et ce qui demeure non vérifié.
 
-## Autonomie et jalons
+## Autonomie, jalons, Git et restitution
 
-- Trancher les détails techniques ordinaires dans le jalon demandé, sans approbations répétitives. Demander une décision avant un changement architectural ou fonctionnel majeur **hors périmètre**, une dégradation de sécurité, une dépendance sensible non approuvée, une rupture de contrat public ou une action destructrice.
-- Terminer et soumettre chaque jalon à revue humaine avant de commencer le suivant. Les corrections issues de cette revue restent dans le jalon en cours. La clôture et l'acceptation des limites appartiennent au développeur.
+- Trancher les détails techniques ordinaires dans le périmètre autorisé. Demander une décision pour un changement architectural ou fonctionnel majeur hors périmètre, une dégradation de sécurité, une dépendance sensible non approuvée, une rupture de contrat public ou une action destructive.
+- Un jalon peut comporter plusieurs lots revus séparément et regroupés dans un commit. Ne pas recommencer un lot réalisé pour une évolution du plan : vérifier d'abord ce qui couvre déjà les attentes. Soumettre chaque étape à revue humaine avant de commencer la suivante ; les corrections restent dans le périmètre en cours. Clôture et acceptation des reports appartiennent au développeur.
+- Effectuer une revue critique avant restitution : erreurs, régressions, hypothèses fragiles, complexité ajoutée et défauts de couverture. Distinguer anomalies bloquantes, améliorations recommandées et reports justifiés. Ne pas transformer un blocage en report pour clôturer.
+- **Le développeur seul gère Git** : branches, index, commits et publication. N'exécuter aucune commande Git, même en lecture seule, sauf demande explicite ; ne créer aucun commit. Ne pas demander une vérification de branche ou d'état Git par défaut.
+- Commencer par **prêt pour revue** (périmètre réalisé, preuves pertinentes, aucun blocage connu), **partiellement vérifié** ou **bloqué**. Prêt pour revue ne signifie ni accepté, ni qualifié en sécurité, ni prêt pour production.
+- Résumer modifications, décisions, fichiers/références, commandes/résultats, limites et reports. Pour une réorganisation significative, distinguer déplacements, ajouts, suppressions et solde net par catégorie ; expliquer le bénéfice. Éviter rapports répétitifs et chiffres non discriminants.
+- Proposer un message Conventional Commit indicatif en anglais au premier rapport d'un nouveau jalon ou ensemble indépendant destiné à un commit. Corrections et lots du même ensemble conservent le message ; ne pas le répéter à chaque rapport. Le développeur décide du regroupement et peut ajuster le message final.
 
-## Git et restitution
+## Hygiène et documentation
 
-- **Le développeur seul gère Git** : branches, index, commits et publication. N'exécuter **aucune commande Git**, même en lecture seule, sauf demande explicite. Ne pas demander de vérification de branche ou d'état Git par défaut. **Ne créer aucun commit.**
-- À la fin d’un travail, commencer par un verdict clair : **prêt pour revue** (périmètre demandé réalisé, vérifications pertinentes effectuées, pas de blocage connu), **partiellement vérifié** (travail réalisé ou avancé, preuves encore incomplètes), ou **bloqué** (anomalie, dépendance ou décision empêchant l’achèvement). **Prêt pour revue ne signifie ni accepté, ni qualifié en sécurité, ni prêt pour production.** Résumer modifications, vérifications effectives et risques/limites. Pour les tâches sensibles, séparer preuves et hypothèses, anomalies **bloquantes** et **facultatives**, avec emplacements et éléments vérifiables.
-- **Messages de commit et continuité des jalons** : proposer un message Conventional Commit indicatif en anglais lors du premier rapport d'un nouveau jalon ou d'une tâche autonome destinée à un commit, même si le travail reste partiellement vérifié. Ce message sert de référence pour toute la durée du jalon.
-- **Corrections après revue** : les corrections, compléments de tests, investigations ciblées et ajustements documentaires appartenant au même jalon conservent son message de commit initial. Ne proposer aucun nouveau message de commit et ne pas répéter l'ancien dans les rapports successifs. Le développeur intègre ces modifications par amendement au commit du jalon, selon son propre workflow.
-- **Nouveau périmètre indépendant** : proposer un nouveau message uniquement lorsqu'un nouveau jalon commence ou qu'un travail autonome distinct est explicitement autorisé. Ne jamais créer, modifier ou publier de commit ; toute gestion Git reste exclusivement à la charge du développeur.
+- À chaque revue de jalon, contrôler la propreté du dépôt et la cohérence documentaire. Identifier code, expérimentations, scripts, fixtures, dépendances et documents devenus inutiles. Corriger les petites imperfections liées à la mission lorsque le bénéfice justifie le risque.
+- Supprimer les éléments obsolètes après vérification de leurs usages, y compris externes pour les commandes de développement. Consolider les implémentations existantes ; ne pas conserver une expérimentation uniquement parce qu'elle a nécessité du travail.
+- Garder les outils de qualification simples, légers et réutilisables. Traiter les diagnostics ponctuels comme temporaires ; justifier leur maintien et retirer les doublons en préservant les garanties et la reproductibilité.
+- Maintenir une documentation active concise, actuelle et non contradictoire. Séparer décisions, procédures, preuves et historique. Créer ou actualiser un ADR pour une décision durable, pas pour chaque déplacement. Éviter de recopier une décision déjà portée par sa référence dans toutes les instructions.
+- Conserver sources, lockfiles, scripts, configurations, tests, décisions, résultats synthétiques et informations nécessaires à la reproduction. Conserver de façon protégée les données non reproductibles, clés nécessaires à la récupération et preuves indispensables.
+- Limiter APK, IPA, bundles, ZIP CI, journaux, captures et builds intermédiaires reproductibles à leur durée d'utilité. Une empreinte historique identifie les octets observés. Pour obtenir une nouvelle preuve après retrait d'un artefact, reconstruire et rejouer les contrôles pertinents.
+- Ne jamais supprimer une preuve de sécurité, un test critique ou un élément historique important sans analyse. Ne pas effectuer de nettoyage massif ou potentiellement destructeur sans revue et autorisation. Classer les nettoyages en obligatoires, recommandés ou facultatifs.
 
-### Hygiène du dépôt et maintenance documentaire
-
-Maintenir le dépôt Bunny Talks aussi simple, lisible et cohérent que possible avec l'architecture actuellement validée.
-
-- **À chaque jalon**, identifier le code, les expérimentations, les prototypes, les scripts, les fixtures, les dépendances et les documents devenus inutiles.
-- Supprimer les éléments obsolètes, remplacés ou inutilisés après vérification de leurs références et dépendances.
-- Privilégier la consolidation des implémentations existantes plutôt que l'accumulation de solutions parallèles.
-- Garder les outils de qualification simples, légers et maintenables. Réutiliser les bancs, composants, fixtures et scripts existants, et privilégier les tests ciblés et reproductibles pour limiter les campagnes et les artefacts.
-- Traiter chaque diagnostic ponctuel comme temporaire et justifier par une utilité durable la conservation de tout nouvel outil expérimental. À la résolution d'une anomalie, retirer les diagnostics temporaires et les doublons en préservant la sécurité, la couverture des risques significatifs et les garanties de persistance.
-- Maintenir la documentation active à jour, en décrivant prioritairement les **décisions retenues, le fonctionnement actuel et les procédures réellement applicables**.
-- Supprimer ou fusionner les documents obsolètes, redondants ou contradictoires. Ne pas laisser d'anciennes hypothèses apparaître comme des choix encore valides.
-- Séparer clairement la documentation de référence des preuves et de l'historique nécessaires à la traçabilité.
-- Conserver les sources, lockfiles, scripts, configurations, tests et décisions d’architecture, ainsi que les résultats synthétiques et les informations nécessaires pour rejouer les qualifications.
-- Conserver de façon protégée les données non reproductibles, les secrets et clés nécessaires à la récupération et les preuves de sécurité indispensables.
-- Limiter la conservation des APK, IPA, bundles, ZIP de CI, journaux complets, captures et builds intermédiaires reproductibles à la durée où ils restent utiles. Une nouvelle preuve exige une reconstruction et l’exécution des contrôles pertinents. L’empreinte historique identifie les octets observés lors de la campagne d’origine.
-- Ne pas conserver une expérimentation uniquement parce qu'elle a nécessité du travail.
-- Ne jamais supprimer une preuve de sécurité, un test critique ou un élément historique important sans analyser les conséquences.
-- Intégrer systématiquement un contrôle de propreté du dépôt et de cohérence documentaire aux revues de jalon.
-- Classer les nettoyages identifiés en **obligatoires, recommandés ou facultatifs**.
-- Ne pas effectuer de nettoyage massif ou de suppression potentiellement destructive sans revue et autorisation préalables.
-
-**Principe directeur : le dépôt doit refléter les choix techniques actuels de Bunny Talks, sans accumuler indéfiniment les traces des expérimentations passées.**
+**Principe directeur : un dépôt cohérent, épuré et durable, reflétant les décisions actuelles sans accumuler de dette technique ni les traces inutiles des expérimentations.**

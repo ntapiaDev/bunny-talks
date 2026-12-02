@@ -1,0 +1,290 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+const mobile = path.resolve(import.meta.dirname, '../..');
+const repository = path.resolve(mobile, '../..');
+const qualification = path.join(mobile, 'qualification');
+const packages = path.join(repository, 'packages');
+const entry = path.join(mobile, 'index.ts');
+const api = path.join(repository, 'apps/api');
+const sourceRoot = path.join(mobile, 'src');
+const packageRoots = [
+  'contracts',
+  'validation',
+  'crypto/core',
+  'crypto/backup',
+  'crypto/engine',
+].map((name) => path.join(packages, name));
+
+function isInside(file, root) {
+  return file === root || file.startsWith(root + path.sep);
+}
+
+function files(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === 'node_modules' || entry.name === 'dist') return [];
+    const name = path.join(directory, entry.name);
+    return entry.isDirectory() ? files(name) : /\.[cm]?[jt]sx?$/.test(name) ? [name] : [];
+  });
+}
+
+function imports(file, includeTypes = true, requireLiteral = true) {
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(file, 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const result = [];
+  function record(argument, typeOnly = false) {
+    if (!includeTypes && typeOnly) return;
+    if (argument && ts.isStringLiteralLike(argument)) result.push(argument.text);
+    else if (requireLiteral)
+      throw new Error(`${path.relative(repository, file)}: expected a literal module specifier`);
+  }
+  function visit(node) {
+    if (ts.isImportDeclaration(node)) {
+      record(node.moduleSpecifier, node.importClause?.isTypeOnly);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      record(node.moduleSpecifier, node.isTypeOnly);
+    } else if (ts.isExternalModuleReference(node)) {
+      record(node.expression, node.parent.isTypeOnly);
+    } else if (ts.isImportTypeNode(node)) {
+      record(ts.isLiteralTypeNode(node.argument) ? node.argument.literal : undefined, true);
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+    ) {
+      record(node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  return result;
+}
+
+const sourceFiles = [
+  entry,
+  path.join(mobile, 'app.config.ts'),
+  path.join(mobile, 'metro.config.js'),
+  ...files(sourceRoot),
+];
+const packageFiles = packageRoots.flatMap((root) => files(path.join(root, 'src')));
+const workspaceFiles = new Set([...sourceFiles, ...packageFiles]);
+const qualificationFiles = new Set(files(qualification));
+const packageEntries = new Map();
+for (const root of packageRoots) {
+  const { name, exports } = readManifest(root);
+  expect(exports?.['.'], name).toBeDefined();
+  for (const [subpath, entry] of Object.entries(exports ?? {})) {
+    const emitted = /^\.\/dist\/(.+)\.js$/u.exec(entry.import);
+    expect(emitted, `${name} ${subpath}: JavaScript export`).not.toBeNull();
+    expect(entry.types).toBe(`./dist/${emitted[1]}.d.ts`);
+    const source = path.join(root, 'src', emitted[1] + '.ts');
+    expect(workspaceFiles.has(source), `${name} ${subpath}: source for export`).toBe(true);
+    packageEntries.set(subpath === '.' ? name : name + subpath.slice(1), source);
+  }
+}
+
+function readManifest(root) {
+  return JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+}
+
+function internalPath(file, specifier) {
+  if (specifier.startsWith('file:')) return fileURLToPath(specifier);
+  if (specifier.startsWith('.') || path.isAbsolute(specifier))
+    return path.resolve(path.dirname(file), specifier);
+}
+
+function localTarget(file, specifier) {
+  const context = `${path.relative(repository, file)} → ${specifier}`;
+  const candidate = internalPath(file, specifier);
+  if (candidate) {
+    expect(isInside(candidate, api), context).toBe(false);
+    if (isInside(file, packages)) expect(isInside(candidate, mobile), context).toBe(false);
+    const inQualification = isInside(file, qualification);
+    if (!inQualification) {
+      expect(isInside(candidate, qualification), context).toBe(false);
+      expect(isInside(candidate, path.join(mobile, 'tests')), context).toBe(false);
+    }
+    if (isInside(candidate, packages)) {
+      const qualificationVector =
+        inQualification &&
+        candidate.endsWith('.json') &&
+        packageRoots.some((root) => isInside(candidate, path.join(root, 'tests/fixtures')));
+      expect(
+        qualificationVector ||
+          packageRoots.some((root) => isInside(file, root) && isInside(candidate, root)),
+        `${context}: use the public package export`,
+      ).toBe(true);
+    }
+    const stem = candidate.replace(/\.js$/, '');
+    const target = [candidate, stem + '.ts', stem + '.tsx', path.join(candidate, 'index.ts')].find(
+      (module) => workspaceFiles.has(module) || (inQualification && qualificationFiles.has(module)),
+    );
+    if (target) return target;
+    // Metro consumes literal JSON assets. Their contents are not module specifiers.
+    if (candidate.endsWith('.json') && statSync(candidate, { throwIfNoEntry: false })?.isFile())
+      return candidate;
+    throw new Error(`${context}: unresolved internal module`);
+  }
+  if (specifier.startsWith('@bunny-talks/')) {
+    const target = packageEntries.get(specifier);
+    if (!target) throw new Error(`${context}: unknown or forbidden workspace export`);
+    return target;
+  }
+  if (specifier.startsWith('#')) throw new Error(`${context}: unsupported internal alias`);
+}
+
+describe('mobile architecture boundaries', () => {
+  it('keeps the diagnostic presentation independent of storage, crypto and scenarios', () => {
+    const screen = path.join(mobile, 'qualification/crypto/diagnostics/DiagnosticsScreen.tsx');
+    expect(imports(screen).sort()).toEqual(['./diagnostic-entry', 'react', 'react-native']);
+  });
+  it('keeps shared packages independent of both applications', () => {
+    for (const file of files(packages)) {
+      for (const specifier of imports(file, true, false)) {
+        const candidate = internalPath(file, specifier);
+        expect(specifier, file).not.toMatch(/^@bunny-talks\/(api|mobile)(\/|$)/u);
+        if (candidate) expect(isInside(candidate, path.join(repository, 'apps')), file).toBe(false);
+      }
+    }
+    for (const root of packageRoots) {
+      const manifest = readManifest(root);
+      for (const key of [
+        'dependencies',
+        'devDependencies',
+        'peerDependencies',
+        'optionalDependencies',
+      ]) {
+        for (const app of ['@bunny-talks/api', '@bunny-talks/mobile'])
+          expect(manifest[key] ?? {}, manifest.name).not.toHaveProperty(app);
+      }
+    }
+  });
+  it('keeps mobile and qualification imports out of the API and resolves their local targets', () => {
+    for (const file of [...workspaceFiles, ...qualificationFiles]) {
+      for (const specifier of imports(file)) localTarget(file, specifier);
+    }
+  });
+  it('keeps shared and session code independent of the bootstrap domain and product composition', () => {
+    const shared = path.join(sourceRoot, 'shared');
+    const auth = path.join(sourceRoot, 'auth');
+    const vault = path.join(sourceRoot, 'vault');
+    for (const file of sourceFiles) {
+      const allowed = isInside(file, shared)
+        ? [shared]
+        : isInside(file, auth)
+          ? [auth, shared]
+          : isInside(file, vault)
+            ? [vault, auth, shared]
+            : undefined;
+      if (!allowed) continue;
+      for (const specifier of imports(file)) {
+        const target = localTarget(file, specifier);
+        if (target && isInside(target, mobile))
+          expect(
+            allowed.some((root) => isInside(target, root)),
+            `${file} → ${specifier}`,
+          ).toBe(true);
+      }
+    }
+  });
+  it('installs native randomness before loading the application', () => {
+    expect(imports(entry)).toEqual([
+      './src/shared/crypto/random-provider',
+      'expo',
+      './src/product/App',
+    ]);
+  });
+  it('keeps qualification code outside the application import graph', () => {
+    const experimental = [
+      '@open-e2ee/signal-protocol-sdk',
+      'account-vault-v1.json',
+      'key-envelope-recovery.json',
+      'native-vault-v1.json',
+    ];
+    const visited = new Set();
+    function visitProduct(file) {
+      if (visited.has(file)) return;
+      visited.add(file);
+      const source = readFileSync(file, 'utf8');
+      for (const marker of experimental) expect(source, file).not.toContain(marker);
+      expect(file.startsWith(path.join(mobile, 'src', 'vault', 'bootstrap') + path.sep), file).toBe(
+        false,
+      );
+      for (const specifier of imports(file, false)) {
+        const target = localTarget(file, specifier);
+        if (workspaceFiles.has(target)) visitProduct(target);
+      }
+    }
+    visitProduct(entry);
+  });
+  it('exposes diagnostics only through the crypto qualification entry', () => {
+    const entry = path.join(qualification, 'crypto/entry.tsx');
+    expect(imports(entry)).toEqual([
+      '../../src/shared/crypto/random-provider',
+      'expo',
+      './composition/App',
+    ]);
+    expect(imports(path.join(qualification, 'crypto/composition/App.tsx'))).toContain(
+      '../diagnostics/diagnostics',
+    );
+  });
+  it('keeps construction, network and raw storage access outside the first-device screen', () => {
+    const screen = path.join(qualification, 'crypto/composition/InitialDeviceQualificationApp.tsx');
+    const runtimeImports = imports(screen, false);
+    expect(runtimeImports).toContain('./initial-device-qualification-host');
+    expect(
+      runtimeImports.some((specifier) =>
+        /\/initial-device-application(?:\.[jt]s)?$/u.test(specifier),
+      ),
+    ).toBe(false);
+    for (const specifier of runtimeImports) {
+      expect(specifier).not.toMatch(
+        /^(?:expo-sqlite|expo-secure-store|@bunny-talks\/crypto-engine|@open-e2ee\/signal-protocol-sdk)(?:\/|$)/u,
+      );
+      const target = localTarget(screen, specifier);
+      if (target && isInside(target, path.join(sourceRoot, 'vault', 'bootstrap'))) {
+        expect(path.basename(target)).not.toMatch(
+          /^(?:local-crypto-initialization|expo-local-store|restricted-signal-store|bootstrap-operation-(?:metadata|persistence))\.ts$/u,
+        );
+      }
+    }
+    const source = ts.createSourceFile(
+      screen,
+      readFileSync(screen, 'utf8'),
+      ts.ScriptTarget.Latest,
+    );
+    function visit(node) {
+      if (ts.isCallExpression(node)) {
+        const callable = node.expression;
+        expect(ts.isIdentifier(callable) && callable.text === 'fetch').toBe(false);
+        expect(ts.isPropertyAccessExpression(callable) && callable.name.text === 'fetch').toBe(
+          false,
+        );
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
+  });
+  it('has no cycles among mobile sources and workspace package imports', () => {
+    const visited = new Set();
+    const active = new Set();
+    function visit(file) {
+      expect(active.has(file), `Import cycle at ${path.relative(mobile, file)}`).toBe(false);
+      if (visited.has(file)) return;
+      active.add(file);
+      for (const specifier of imports(file)) {
+        const target = localTarget(file, specifier);
+        if (workspaceFiles.has(target)) visit(target);
+      }
+      active.delete(file);
+      visited.add(file);
+    }
+    workspaceFiles.forEach(visit);
+  });
+});

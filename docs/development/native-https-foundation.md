@@ -2,7 +2,7 @@
 
 ## Architecture retenue
 
-Le transport iOS reste **URLSession** via `modules/application-https/ios/UrlSessionHttpsTransport.swift`; Android conserve **OkHttp** via `modules/application-https/android/`. Le module Expo natif, l’adaptateur HTTP, le client applicatif et les contrats se trouvent respectivement dans `modules/application-https/`, `src/infrastructure/http/` et `src/composition/`. Le verrou iOS reste fermé aux parcours métier et aux secrets réels.
+Le transport iOS reste **URLSession** via `modules/application-https/ios/UrlSessionHttpsTransport.swift`; Android conserve **OkHttp** via `modules/application-https/android/`. Le module Expo natif, l’adaptateur HTTP, le client applicatif et les contrats se trouvent respectivement dans `modules/application-https/`, `src/shared/http/` et `src/composition/`. Le verrou iOS reste fermé aux parcours métier et aux secrets réels.
 
 Le contrat commun livre une réponse complète sous forme d’octets stables, borne le corps décodé à 1 048 576 octets, refuse redirections, codages non acceptés et réponses incomplètes, utilise HTTPS et n’autorise pas de reprise implicite du client. Les détails normatifs restent dans l’[ADR-004](../architecture/decisions/004-bounded-mobile-api-responses.md) et les menaces dans le [modèle de menaces](../security/threat-model.md#transport-https-mobile). Aucun réglage ATS permissif ou contournement de confiance TLS n’est autorisé.
 
@@ -127,7 +127,7 @@ Les clés de la fixture et les traces de travail restent locales. Pour répéter
 `verify-standard-json.ts ios <log-marqueurs> <snapshot-runtime>` rejoue l’oracle de la candidate avec la même structure. Le laboratoire lance `node qualification/verify-ios-standard-https-lab.ts fixture <phase> <certificats>` puis `node qualification/verify-ios-standard-https-lab.ts verify <phase> <log-marqueurs> <snapshot-runtime>`. Les phases sont `before-trust`, `wrong-name`, `refusals`, `nominal` et `loss`. Les runners Apple gèrent les changements de confiance et distinguent les rapports partiels.
 
 ```sh
-for suite in apps/mobile/tests/*.test.py; do python3 -IB "$suite" || exit; done
+for suite in apps/mobile/tests/qualification/tooling/*.test.py; do python3 -IB "$suite" || exit; done
 EXPO_NO_GIT_STATUS=1 pnpm --filter @bunny-talks/mobile test
 (cd apps/mobile/android && ./gradlew --offline --no-daemon :application-https:testDebugUnitTest)
 ```

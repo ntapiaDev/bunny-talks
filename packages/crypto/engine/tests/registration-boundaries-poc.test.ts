@@ -9,25 +9,14 @@ import {
   generateKyberLastResortPreKey,
 } from '@open-e2ee/signal-protocol-sdk/keys';
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
-import type { SignalProtocolLocalSecretVault } from '@open-e2ee/signal-protocol-sdk/local/vault';
 import { expect, it } from 'vitest';
+import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 
 it.each([16380, 16381, 16382, 16383])(
   'characterizes session operations with registration ID %i',
   async (id) => {
     const directory = await mkdtemp(join(tmpdir(), 'bunny-registration-session-'));
-    const secrets = new Map<string, Uint8Array>();
-    const vault: SignalProtocolLocalSecretVault = {
-      async getSecret(name) {
-        return secrets.get(name)?.slice() ?? null;
-      },
-      async setSecret(name, value) {
-        secrets.set(name, value.slice());
-      },
-      async deleteSecret(name) {
-        secrets.delete(name);
-      },
-    };
+    const { vault, wipe } = createMemorySecretVault();
     const stores: Awaited<ReturnType<typeof nodeStore>>[] = [];
     const clients: Awaited<ReturnType<typeof createSignalProtocolClient>>[] = [];
     const open = async (name: string) => {
@@ -113,7 +102,7 @@ it.each([16380, 16381, 16382, 16383])(
     } finally {
       const stopped = await Promise.allSettled(clients.map((client) => client.stop()));
       const closed = await Promise.allSettled(stores.map((store) => store.close()));
-      for (const secret of secrets.values()) secret.fill(0);
+      wipe();
       const removed = await Promise.allSettled([rm(directory, { recursive: true, force: true })]);
       expect(
         [...stopped, ...closed, ...removed].every((result) => result.status === 'fulfilled'),

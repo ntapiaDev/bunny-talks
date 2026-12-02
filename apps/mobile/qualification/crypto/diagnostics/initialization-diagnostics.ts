@@ -17,12 +17,12 @@ import {
   localExpoStorePaths,
   openExistingStore,
   openFreshStore,
-} from '../../../src/infrastructure/crypto/expo-local-store';
+} from '../../../src/vault/bootstrap/expo-local-store';
 import {
   initializeLocalCrypto,
   LocalCryptoInitializationError,
-} from '../../../src/infrastructure/crypto/local-crypto-initialization';
-import { initializationMetadataKey } from '../../../src/infrastructure/crypto/restricted-signal-store';
+} from '../../../src/vault/bootstrap/local-crypto-initialization';
+import { initializationMetadataKey } from '../../../src/vault/bootstrap/restricted-signal-store';
 import { applicationVaultArgon2Provider } from '../composition/crypto-composition';
 import type { DiagnosticEntry } from './diagnostic-entry';
 
@@ -326,6 +326,7 @@ async function expectClassifiedOpenRefusal(
       error instanceof LocalCryptoInitializationError && error.code === 'UNAVAILABLE';
     const directAdapterRefusal = error instanceof ExpoLocalStoreError;
     if ((!wrappedByComposition && !directAdapterRefusal) || observed !== expected) {
+      // eslint-disable-next-line preserve-caught-error -- Keep only the sanitized probe categories.
       throw new Error(`REFUSAL_CLASSIFICATION expected=${expected} observed=${observed ?? 'NONE'}`);
     }
   }

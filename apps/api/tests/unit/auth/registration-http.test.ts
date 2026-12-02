@@ -9,7 +9,7 @@ import type { PostgresRegistrationLimits } from '../../../src/auth/registration/
 import { readRegistrationConfig } from '../../../src/auth/registration/registration-config.js';
 import { RegistrationHttpService } from '../../../src/auth/registration/registration-http.service.js';
 import { RegistrationError } from '../../../src/auth/registration/registration-policy.js';
-import { classifyHttpError } from '../../../src/shared/http/http-error-filter.js';
+import { classifyHttpError } from '../../../src/http-error-filter.js';
 
 const env = {
   REGISTRATION_ENABLED: 'true',

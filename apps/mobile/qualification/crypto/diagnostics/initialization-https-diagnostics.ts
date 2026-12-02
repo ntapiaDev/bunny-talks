@@ -1,4 +1,4 @@
-import type { HttpTransport } from '../../../src/infrastructure/http/application-http';
+import type { HttpTransport } from '../../../src/shared/http/application-http';
 import { prefix as fixtureScope } from '../../standard-json-scenarios';
 import type { DiagnosticEntry } from './diagnostic-entry';
 

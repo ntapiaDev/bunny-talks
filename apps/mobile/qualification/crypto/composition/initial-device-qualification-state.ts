@@ -1,7 +1,7 @@
 import type {
   createInitialDeviceApplication,
   LocalBootstrapDiscovery,
-} from '../../../src/composition/initial-device-application';
+} from '../../../src/vault/bootstrap/initial-device-application';
 
 type Application = ReturnType<typeof createInitialDeviceApplication>;
 type SessionResult = Awaited<ReturnType<Application['validateOriginalSession']>>;

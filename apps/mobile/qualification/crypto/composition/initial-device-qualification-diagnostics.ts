@@ -1,8 +1,8 @@
-import type { InitialDeviceProgress } from '../../../src/composition/initial-device-application';
-import type { SessionValidationStep } from '../../../src/composition/session-composition';
-import { InitialDeviceStoreCloseError } from '../../../src/infrastructure/crypto/local-store-close-error';
-import type { HttpFailure } from '../../../src/infrastructure/http/application-http';
-import { ApplicationHttpError } from '../../../src/infrastructure/http/application-http';
+import type { SessionValidationStep } from '../../../src/auth/sessions/session-workflow';
+import type { HttpFailure } from '../../../src/shared/http/application-http';
+import { ApplicationHttpError } from '../../../src/shared/http/application-http';
+import type { InitialDeviceProgress } from '../../../src/vault/bootstrap/initial-device-application';
+import { InitialDeviceStoreCloseError } from '../../../src/vault/bootstrap/local-store-close-error';
 
 const unknownFailure = 'QUALIFICATION_ACTION_FAILED';
 export const storeCloseFailure = 'INITIAL_DEVICE_STORE_CLOSE_FAILED';

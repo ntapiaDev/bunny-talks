@@ -115,7 +115,7 @@ Le serveur local est en **HTTP clair**, sans TLS automatique. Le déploiement pu
 
 ## Validation et limites
 
-`tests/unit/shared/http.test.ts` couvre les composants isolés et ne prétend pas authentifier des sessions. Les suites sous `tests/http/` passent par un serveur NestJS réel sur port loopback éphémère, des jetons créés par le repository et PostgreSQL 18.7 réel ; aucun mock n’accorde une identité. Une interception de méthode synchronise uniquement la course entre guard et révocation, avec deux révocations réellement persistées. Les autorisations de fixtures sont écrites par l’infrastructure de test privilégiée, pas par une route publique.
+`tests/unit/shared/http.test.ts` couvre les composants isolés et ne prétend pas authentifier des sessions. Les suites sous `tests/integration/http/` passent par un serveur NestJS réel sur port loopback éphémère, des jetons créés par le repository et PostgreSQL 18.7 réel ; aucun mock n’accorde une identité. Une interception de méthode synchronise uniquement la course entre guard et révocation, avec deux révocations réellement persistées. Les autorisations de fixtures sont écrites par l’infrastructure de test privilégiée, pas par une route publique.
 
 Les cas couvrent parsing, erreurs, configuration, session en attente/autorisée, secret incorrect, expirations absolue/inactivité, révocations, isolation, maintien des autres sessions, attente du verrou et timeout, méthodes, contenu, taille, doublons, cache, absence de routes sensibles et fuite de jetons, liveness indépendante d’une panne SQL, démarrage ESM compilé, SIGTERM et absence de connexions après fermeture. La suite repository ajoute un test direct de `revokeCurrent` avec secret incorrect et rejeu.
 

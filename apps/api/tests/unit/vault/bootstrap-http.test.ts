@@ -7,14 +7,14 @@ import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 import { vaultBootstrapReceiptSchema, vaultBootstrapSchema } from '@bunny-talks/validation';
 import { AppModule } from '../../../src/app.module.js';
-import { InitialBootstrapError } from '../../../src/auth/bootstrap/initial-bootstrap-error.js';
 import type { SessionState } from '../../../src/auth/sessions/postgres-session-repository.js';
 import { SessionGuard } from '../../../src/auth/sessions/session.guard.js';
 import type { SessionHttpService } from '../../../src/auth/sessions/session-http.service.js';
-import { classifyHttpError } from '../../../src/shared/http/http-error-filter.js';
-import { BootstrapController } from '../../../src/vault/bootstrap.controller.js';
-import { readBootstrapConfig } from '../../../src/vault/bootstrap-config.js';
-import { BootstrapHttpService } from '../../../src/vault/bootstrap-http.service.js';
+import { classifyHttpError } from '../../../src/http-error-filter.js';
+import { BootstrapController } from '../../../src/vault/bootstrap/bootstrap.controller.js';
+import { readBootstrapConfig } from '../../../src/vault/bootstrap/bootstrap-config.js';
+import { BootstrapHttpService } from '../../../src/vault/bootstrap/bootstrap-http.service.js';
+import { InitialBootstrapError } from '../../../src/vault/bootstrap/initial-bootstrap-error.js';
 import { bootstrapMaxBodyBytes } from '../../../src/vault/vault.module.js';
 import { VaultRepositoryError } from '../../../src/vault/vault-repository-error.js';
 
@@ -173,6 +173,8 @@ describe('bootstrap HTTP schemas, composition and fixed errors', () => {
     [new VaultRepositoryError('INVALID_PUBLICATION'), 400, 'BAD_REQUEST'],
     [new VaultRepositoryError('INVALID_INPUT'), 400, 'BAD_REQUEST'],
     [new VaultRepositoryError('KEY_UNAVAILABLE'), 503, 'SERVICE_UNAVAILABLE'],
+    [new VaultRepositoryError('ACCOUNT_NOT_FOUND'), 503, 'SERVICE_UNAVAILABLE'],
+    [new VaultRepositoryError('CREDENTIAL_NOT_FOUND'), 503, 'SERVICE_UNAVAILABLE'],
     [new VaultRepositoryError('CORRUPT_STORAGE'), 503, 'SERVICE_UNAVAILABLE'],
     [new VaultRepositoryError('TRANSACTION_OUTCOME_UNKNOWN'), 503, 'OUTCOME_UNKNOWN'],
   ])('classifies %s', (error, status, code) => {

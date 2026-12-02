@@ -99,6 +99,8 @@ Expo Go ne constitue pas l'environnement de référence pour les fonctionnalité
 
 ## 4. Organisation du monorepo
 
+Les conventions communes à l’API et au mobile sont définies dans [l’ADR-005 accepté](decisions/005-monorepo-organization.md).
+
 L'arborescence ci-dessous présente la cible, avec les statuts actuels. Un répertoire local vide ne constitue pas une application ou un package implémenté ; sa présence n'est pas garantie dans un nouveau checkout Git.
 
 ```text
@@ -190,16 +192,18 @@ apps/api/
 │   │   ├── registration/        # identité, inscription HTTP, adaptateurs et budgets
 │   │   ├── login/               # connexion et limites de validation
 │   │   ├── sessions/            # jetons, règles, repository et transport de session
-│   │   ├── reauthentication/    # intention et composition transactionnelle
-│   │   └── bootstrap/           # amorçage unique du premier appareil
-│   ├── vault/                   # amorçage HTTP et persistance du coffre
+│   │   └── reauthentication/    # intention et composition transactionnelle
+│   ├── vault/                   # persistance et publication du coffre
+│   │   └── bootstrap/           # amorçage unique, transport et transaction complète
 │   └── shared/
 │       ├── database/            # propriétaire Prisma/pool et module de composition
 │       └── http/                # transport, erreurs et contrôle de politique d’entrée
 ├── tests/
 │   ├── unit/{auth,vault,shared}/
-│   ├── persistence/{auth,vault,shared}/
-│   ├── http/                    # Nest/PostgreSQL réels et qualification ESM
+│   ├── architecture/
+│   ├── integration/
+│   │   ├── persistence/{auth,vault,shared}/
+│   │   └── http/                # Nest/PostgreSQL réels et qualification ESM
 │   └── support/                 # base de test dédiée et contrôleur JSON de qualification
 ├── generated/prisma/            # client généré, ignoré par Git
 └── prisma/                      # schéma et migrations existantes
@@ -219,23 +223,23 @@ Dépendances effectives des workspaces :
 
 ```text
 api ────────> contracts, validation, crypto-backup
-mobile ─────> crypto-engine, crypto-backup
+mobile ─────> contracts, validation, crypto-engine, crypto-backup, SDK OpenE2EE
 crypto-engine ──> crypto-core, SDK OpenE2EE
-validation ──> Zod
+validation ──> contracts, Zod
 crypto-backup ──> bibliothèques cryptographiques et de sérialisation
 contracts, crypto-core ──> aucun autre workspace
 ```
 
 Les packages ne dépendent pas des applications ni de Nest, Express ou Prisma. `crypto/core` ne dépend pas du SDK. Le mobile de diagnostic utilise encore directement certaines entrées publiques du SDK et des vecteurs JSON de qualification des packages ; cela décrit une fondation expérimentale, pas un parcours produit terminé. Cette exception existante n’est pas étendue par ce jalon.
 
-Au sein de l’API, les compositions d’amorçage et de réauthentification dépendent explicitement des sessions et du coffre ; le coffre ne dépend pas de l’authentification. Le filtre HTTP traduit l’erreur publique de session, sans importer son repository. Les modules fonctionnels utilisent `shared/database` ; la base partagée ne dépend ni d’un domaine ni de la configuration HTTP. Les cycles sont interdits et contrôlés par un test du graphe des imports locaux, types et entrées des packages compris. Les appels directs à une capacité transactionnelle d’un autre domaine sont réservés aux compositions internes déjà identifiées, avec préconditions d’autorisation explicites ; les contrôleurs n’en héritent pas.
+Au sein de l’API, le parcours `vault/bootstrap` possède l’activation initiale et le reçu. Son orchestrateur PostgreSQL appelle les capacités existantes de vérification du mot de passe, de session et du coffre dans le même périmètre transactionnel. La persistance générale du coffre reste indépendante du login HTTP et de la composition Nest de session. La réauthentification appelle aussi les capacités de session et de coffre. Le filtre global `src/http-error-filter.ts` traduit les erreurs métier à la frontière publique. `src/http-transport.ts` l’installe avec les protections HTTP. Les domaines utilisent les capacités de `shared`, qui garde son indépendance. Les cycles sont contrôlés par un test du graphe des imports locaux, types et entrées des packages compris. Les appels directs à une capacité transactionnelle d’un autre domaine sont réservés aux compositions internes déjà identifiées, avec préconditions d’autorisation explicites. Les contrôleurs délèguent l’accès aux données.
 
 ### 5.5. Tests et extension
 
-- `pnpm test` : tests rapides des packages et du mobile, et `tests/unit` de l’API, sans connexion PostgreSQL. La suite API contrôle aussi les frontières d’import et l’affectation de chaque fichier de test à une seule suite.
-- `test:persistence` de l’API : `tests/persistence`, PostgreSQL 18.7 réel, migrations historiques, concurrence, rollback et idempotence.
-- `test:http` de l’API : build propre puis `tests/http`, serveur Nest réel, PostgreSQL réel, import de tous les modules ESM émis, démarrage et arrêt par SIGTERM.
-- `tests/support` : support partagé, pas une suite autonome. Les vecteurs cryptographiques restent à leur emplacement d’origine.
+- `pnpm test` : tests rapides des packages et du mobile, et `tests/unit` et `tests/architecture` de l’API, sans connexion PostgreSQL. La suite API contrôle aussi les frontières d’import et l’affectation de chaque fichier de test à une seule suite.
+- `test:persistence` de l’API : `tests/integration/persistence`, PostgreSQL 18.7 réel, migrations historiques, concurrence, rollback et idempotence.
+- `test:http` de l’API : build propre puis `tests/integration/http`, serveur Nest réel, PostgreSQL réel, import de tous les modules ESM émis, démarrage et arrêt par SIGTERM.
+- `tests/support` fournit les auxiliaires partagés. Les fixtures d’une seule famille restent auprès de ses suites et les vecteurs cryptographiques auprès de leurs formats. [Conventions](decisions/005-monorepo-organization.md#convention-retenue)
 
 Les schémas aléatoires sont créés uniquement dans la base locale dédiée `bunny_talks_test`, puis supprimés. Les garde-fous existants restent en place. Le build nettoie seulement `apps/api/dist` avant compilation afin de retirer les anciens chemins ; il émet `dist/src` et `dist/generated/prisma`, sans tests.
 

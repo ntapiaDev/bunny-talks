@@ -5,8 +5,8 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import type { HttpConfig } from './config.js';
+import { configureHttpTransport } from './http-transport.js';
 import { Database } from './shared/database/database.js';
-import { configureHttpTransport } from './shared/http/http-transport.js';
 
 export async function createHttpApplication(
   config: HttpConfig,

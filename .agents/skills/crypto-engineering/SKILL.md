@@ -1,45 +1,49 @@
 ---
 name: crypto-engineering
-description: Auditer, concevoir, implémenter ou qualifier une propriété de chiffrement E2EE, d'OpenE2EE, d'identité cryptographique, de gestion des appareils, de coffre ou de récupération Bunny Talks. Ne pas activer pour un changement HTTP, Prisma ou UI sans impact sur une propriété cryptographique.
+description: Auditer, concevoir, implémenter ou qualifier le chiffrement E2EE, OpenE2EE, l'identité cryptographique, les appareils, le relais, le coffre, le stockage ou la récupération de Bunny Talks. Ne pas activer pour un changement HTTP, Prisma ou UI sans impact cryptographique.
 ---
 
 # Crypto engineering — procédure spécialisée
 
-Choisir **une seule voie principale** ci-dessous selon la mission ; n'exécuter les autres vérifications que si elles sont nécessaires. L'aiguillage vers la documentation, les règles permanentes, les jalons et le format général du compte rendu relèvent d'`AGENTS.md`.
+Choisir la voie principale selon la mission. Les règles générales et l'aiguillage documentaire relèvent d'[AGENTS.md](../../../AGENTS.md). Consulter l'ADR, la spécification et le volet du [modèle de menaces](../../../docs/security/threat-model.md) applicables à la propriété étudiée.
 
 ## 1. Définir la propriété à établir
 
-- Exprimer l'invariant en termes vérifiables : acteur autorisé/interdit, état initial, opération, résultat attendu, comportement en cas d'échec.
-- Identifier les frontières de confiance traversées (appareil, SDK, stockage, serveur, relais, coffre). Distinguer la preuve d'identité cryptographique de l'authentification du compte et de l'autorisation serveur.
-- Préciser si l'objectif est une **étude d'API**, une **implémentation**, ou une **qualification de sécurité**. Ne pas faire d'un modèle de données ou d'une API disponible une garantie de sécurité implicite.
+- Exprimer l'invariant vérifiable : acteur autorisé/interdit, état initial, opération, résultat attendu, comportement en cas d'échec.
+- Identifier les frontières de confiance traversées : appareil, SDK, store, serveur, relais, coffre. Distinguer identité cryptographique, authentification de compte, autorisation serveur et possession de clés.
+- Préciser s'il s'agit d'une étude d'API, d'une implémentation ou d'une qualification de sécurité. Identifier les garanties acquises et les limites à préserver.
 
-## 2A. Si la mission évalue le SDK ou une dépendance cryptographique
+## 2A. Évaluer le SDK ou une dépendance cryptographique
 
-1. Relever la **version effectivement installée**, son entrée utilisée par la plateforme, ses déclarations TypeScript, sa surface publique et les comportements déterminants dans le code de **cette version**.
-2. Examiner **seulement les API publiques critiques pour la propriété étudiée** : préconditions, postconditions, erreurs et, si pertinents, persistance, fanout, révocation et reprise. Étendre l’analyse à d’autres API uniquement si une dépendance technique le justifie. Distinguer contrat documenté, code inspecté et observation exécutée.
-3. Lorsque la tâche le nécessite, examiner changement de format/API, migration, maintenance, provenance, licence et avis de sécurité de la version exacte. Ne pas présumer une compatibilité Signal ou une fonction simplement parce que son nom est similaire.
-4. Pour toute capacité absente ou ambiguë, proposer un test falsifiable ou une adaptation isolée ; ne pas recourir aux détails internes fragiles comme contrat de production.
-5. Si l’étude doit éclairer une **décision sur le SDK**, restituer synthétiquement : capacité attendue, API/version examinée, preuve documentaire/source/exécutée, limites et verdict d’usage (**utilisable dans ce périmètre / adaptation nécessaire / non utilisable / indéterminé**). Ne pas imposer un tableau complet pour une vérification ponctuelle.
+1. Relever la version effectivement installée/épinglée, les entrées par plateforme, déclarations TypeScript et API publiques de cette version. Examiner les comportements déterminants dans son code et les sources primaires correspondantes ; ne pas se fier à une documentation d'une autre version.
+2. Examiner les API critiques : préconditions, postconditions, erreurs, identité commune, états propres aux appareils, import dans un store vide, restauration sans ancien appareil, persistance, fanout, révocation et reprise selon le besoin. Distinguer contrat documenté, inspection et preuve exécutée.
+3. Si pertinent, examiner changements d'API/formats, compatibilité, maintenance, provenance, licence du tarball exact, audits et avis de sécurité. Ne pas assimiler une API ressemblante à une compatibilité Signal. Une version récente n'est pas automatiquement préférable ; ne pas migrer sans décision et qualification proportionnée.
+4. Pour une capacité absente ou ambiguë, proposer un test falsifiable ou une adaptation isolée. Ne pas faire d'un détail privé instable un contrat de production sans justification explicite.
+5. Préserver `crypto-core`, les DTO et les formats communs indépendants du SDK. Identifier les couplages directs et indirects, les types exposés, le format des identités, sessions, métadonnées et conventions de stockage. Masquer un import ne rend pas les données portables. Réutiliser les primitives/encodeurs éprouvés avec preuves de compatibilité octet par octet ; aucun algorithme maison.
+6. Pour un choix SDK, restituer capacité attendue, API/version, preuve, limites et verdict : utilisable dans ce périmètre, adaptation nécessaire, non utilisable ou indéterminé. Comparer les coûts d'adaptation et de remplacement du fournisseur. [Évaluation OpenE2EE](../../../docs/architecture/decisions/003-open-e2ee-evaluation.md)
 
-## 2B. Si la mission implémente un comportement E2EE
+## 2B. Implémenter un comportement E2EE
 
-1. Décrire le cycle de vie concerné : création, déverrouillage, usage, persistance, changement, révocation, récupération ou destruction logique.
-2. Définir les invariants d'état et de transition, notamment lors d'une réponse perdue, d'un rejeu, d'une concurrence ou d'un commit partiel. Identifier qui peut authentifier une transition, et qui ne le peut pas.
-3. Vérifier les frontières d'import/export et de sérialisation : identité commune du compte versus enregistrement et sessions **propres aux appareils** ; données publiques versus secrets ; contenu chiffré versus métadonnées.
-4. Pour le coffre, traiter distinctement l'enveloppe mot de passe, l'enveloppe clé de récupération, les révisions, l'intégrité du manifeste et les opérations de réenveloppement. Une voie de récupération ne prouve pas l'autre.
-5. Prévoir les refus et les régressions avant de généraliser le parcours nominal. Préserver la compatibilité et la possibilité de récupération des données déjà émises.
+1. Décrire le cycle de vie : création, import, déverrouillage, utilisation, persistance, rotation, révocation, récupération ou destruction logique. Préciser le propriétaire des capacités et ressources, et le périmètre de concurrence.
+2. Définir les invariants de transition, notamment réponse perdue, rejeu, concurrence, fermeture incertaine ou commit partiel. Préserver le lien entre session, compte, appareil, tentative, publication et reçu ; ne pas remplacer une capacité détenue par une valeur client non fiable.
+3. Vérifier import/export, formats canoniques et sérialisation : identité de compte commune versus état d'enregistrement et sessions propres aux appareils ; public versus secret ; contenu chiffré versus métadonnées. Préserver les anciens formats ou prévoir une migration explicitement validée. Ne pas supprimer un historique pour résoudre un problème de compatibilité.
+4. Pour le coffre, distinguer enveloppes mot de passe et clé de récupération, révisions, intégrité du manifeste, réenveloppement et restauration. La preuve d'une voie ne prouve pas l'autre. Contrôler paramètres, contexte, longueurs et entrées avant opérations coûteuses. Employer l'aléa cryptographique explicite et les primitives/paramètres retenus dans les spécifications en vigueur.
+5. Pour le stockage, distinguer absence vérifiée, état partiel et lecture impossible. Une ouverture existante ne doit pas provisionner une identité/clé de remplacement. Garder la propriété des opérations, le filtrage explicite des méthodes sensibles du SDK, la durabilité du journal et les contrôles de substitution. Une relecture sous verrou/CAS ou un digest peut être indispensable malgré son coût.
+6. Pour le relais cible indépendant du SDK client, examiner la frontière de son adaptateur et distinguer autorisation de dépôt, stockage durable, déduplication, retrait/acquittement, résultat de fanout et déchiffrement effectif. Examiner l'autorisation par appareil, la révocation, le hors ligne, l'anti-rejeu et la rétention. Qualifier la livraison et la persistance du relais réel lorsque ces propriétés sont en jeu.
+7. Évaluer les coûts : KDF, mémoire, copies, allocations, accès au store, réseau et chargements. Préserver les garde-fous et les copies nécessaires à la stabilité des octets ou à leur nettoyage. Ne pas mettre en cache des secrets ni supprimer une vérification nécessaire pour accélérer une opération. Vérifier la portée réelle de tout coordinateur KDF partagé et la libération de la place après l'arrêt effectif, pas simplement après annulation logique.
 
-## 2C. Si la mission qualifie une propriété de sécurité
+## 2C. Qualifier une propriété de sécurité
 
-Construire une mini-matrice **scénario → invariant → observation attendue → preuve obtenue → limite**, limitée à la propriété visée. Sélectionner les cas discriminants parmi :
+Construire une mini-matrice scénario → invariant → observation → preuve → limite, ciblée sur la propriété étudiée.
 
-- **Identité** : substitution de clé/identité, épingle obsolète, import dans un store SDK vide, appareils partageant l'identité du compte sans partager leur état de session.
-- **Multi-appareils** : distribution partielle, appareil hors ligne, renvoi tardif après révocation, ancien paquet déjà reçu, nouvelle autorisation, rejeu et concurrence. Ne pas promettre l'effacement de données déjà déchiffrées.
-- **Coffre/récupération** : mauvais mot de passe ou secret de secours, perte de tous les appareils, rotation et réenveloppement, blob modifié ou tronqué, manifeste falsifié, version ancienne rejouée, échec intermédiaire.
-- **Stockage et historique** : restauration après fermeture forcée, isolation des stores, migration de formats/sessions, archives accessibles uniquement aux appareils autorisés.
+- Identité : substitution, épingle obsolète, import conditionnel dans un store vide, isolation des appareils, concurrence entre écrivains et reprise.
+- Multi-appareils : distribution partielle, appareil hors ligne, renvoi tardif après révocation, ancien paquet reçu, autorisation individuelle, rejeu. Ne pas promettre l'effacement des données déjà déchiffrées.
+- Coffre : mauvais mot de passe ou clé de secours, perte totale, rotation et réenveloppement, blob modifié/tronqué, manifeste falsifié, ancienne version rejouée, échec intermédiaire. Ne pas assimiler une réinitialisation e-mail à un déverrouillage.
+- Stockage et historique : mauvaises clés, absence ambiguë, états partiels, interruption réelle, réouverture, substitution avant confirmation durable, migration de formats/sessions et accès limité aux appareils autorisés.
+- Coût et concurrence : compteurs de KDF, ouvertures/fermetures, requêtes, ressources détenues et refus de concurrence si pertinents. Distinguer compteurs observés et estimation de batterie ; ne pas généraliser à partir d'une seule mesure.
 
-Un test qui démontre la réussite du chemin nominal ne démontre pas le rejet d'un adversaire. Un succès Node ne qualifie pas un runtime natif : associer `native-qualification` uniquement lorsqu'une propriété de plateforme doit aussi être prouvée.
+Préserver les vrais stores et processus lorsque leur comportement fait partie de la preuve. Les vecteurs indépendants et les comparaisons octet par octet sont utiles pour les contrats persistants. Un succès nominal ne démontre pas le refus d'un adversaire. Un succès Node ne qualifie pas Hermes ou les stores natifs : associer `native-qualification` seulement lorsqu'une propriété de plateforme doit être prouvée.
 
 ## 3. Critère de fin spécialisé
 
-Conclure, pour **chaque invariant étudié**, par l’un des états : **démontré dans le périmètre testé**, **réfuté**, **indéterminé** ou **non testé**. Associer les preuves à leur version, environnement, préconditions et observations réellement collectées. Indiquer quelle observation manque pour lever une incertitude importante ; l’absence d’anomalie observée n’est pas une garantie universelle.
+Conclure pour chaque invariant : démontré dans le périmètre testé, réfuté, indéterminé ou non testé. Associer la preuve à sa version, environnement, préconditions et observations effectives. Identifier la mesure manquante pour lever une incertitude importante. Maintenir les blocages de production et limites de qualification du pilotage tant qu'une décision et des preuves adaptées ne les lèvent pas.

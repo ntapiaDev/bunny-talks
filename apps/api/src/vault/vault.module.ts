@@ -1,12 +1,12 @@
 import type { DynamicModule, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { Module, RequestMethod } from '@nestjs/common';
-import { PostgresInitialDeviceBootstrap } from '../auth/bootstrap/postgres-initial-device-bootstrap.js';
 import { Database } from '../shared/database/database.js';
 import { exactJsonRoutePolicy, jsonBodyPolicy } from '../shared/http/http-policy.js';
-import { BootstrapController } from './bootstrap.controller.js';
-import type { BootstrapConfig } from './bootstrap-config.js';
-import { BootstrapHttpService } from './bootstrap-http.service.js';
-import { PostgresBootstrapLimits } from './postgres-bootstrap-limits.js';
+import { BootstrapController } from './bootstrap/bootstrap.controller.js';
+import type { BootstrapConfig } from './bootstrap/bootstrap-config.js';
+import { BootstrapHttpService } from './bootstrap/bootstrap-http.service.js';
+import { PostgresBootstrapLimits } from './bootstrap/postgres-bootstrap-limits.js';
+import { PostgresInitialDeviceBootstrap } from './bootstrap/postgres-initial-device-bootstrap.js';
 import { PostgresVaultRepository } from './postgres-vault-repository.js';
 
 export const bootstrapMaxBodyBytes = 192 * 1024;

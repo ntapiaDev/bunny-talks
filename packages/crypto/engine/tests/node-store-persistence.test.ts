@@ -10,21 +10,11 @@ import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
 import type { SignalProtocolLocalSecretVault } from '@open-e2ee/signal-protocol-sdk/local/vault';
 import { expect, it } from 'vitest';
 import { importIdentity } from '../src/index.js';
+import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 
 it('persists an identity in an independent encrypted Node store after reopening', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'bunny-crypto002-'));
-  const secrets = new Map<string, Uint8Array>();
-  const vault: SignalProtocolLocalSecretVault = {
-    async getSecret(name) {
-      return secrets.get(name)?.slice() ?? null;
-    },
-    async setSecret(name, value) {
-      secrets.set(name, value.slice());
-    },
-    async deleteSecret(name) {
-      secrets.delete(name);
-    },
-  };
+  const { vault, secrets, wipe } = createMemorySecretVault();
   let source: Awaited<ReturnType<typeof nodeStore>> | undefined;
   let destination: Awaited<ReturnType<typeof nodeStore>> | undefined;
   let initialized: Awaited<ReturnType<typeof nodeStore>> | undefined;
@@ -34,7 +24,7 @@ it('persists an identity in an independent encrypted Node store after reopening'
       destination?.close(),
       source?.close(),
     ]);
-    for (const secret of secrets.values()) secret.fill(0);
+    wipe();
     const removal = await Promise.allSettled([rm(directory, { recursive: true, force: true })]);
     if ([...results, ...removal].some((result) => result.status === 'rejected')) {
       throw new Error('Failed to clean up test stores');

@@ -9,6 +9,7 @@ import { expect, it } from 'vitest';
 import * as oldClient from '@bunny-talks/open-e2ee-14-4/client';
 import * as oldKeys from '@bunny-talks/open-e2ee-14-4/keys';
 import * as oldStore from '@bunny-talks/open-e2ee-14-4/local/store/node';
+import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 import { TestRelay } from './fixtures/test-relay.js';
 
 for (const [version, api, keys, storage] of [
@@ -23,18 +24,7 @@ for (const [version, api, keys, storage] of [
 ] as const) {
   it(`${version}: characterizes own-device substitution and stale own pins`, async () => {
     const directory = await mkdtemp(join(tmpdir(), 'bunny-own-identity-'));
-    const secrets = new Map<string, Uint8Array>();
-    const vault = {
-      async getSecret(name: string) {
-        return secrets.get(name)?.slice() ?? null;
-      },
-      async setSecret(name: string, value: Uint8Array) {
-        secrets.set(name, value.slice());
-      },
-      async deleteSecret(name: string) {
-        secrets.delete(name);
-      },
-    };
+    const { vault, wipe } = createMemorySecretVault();
     const stores: Awaited<ReturnType<typeof storage.nodeStore>>[] = [];
     const clients: Awaited<ReturnType<typeof api.createSignalProtocolClient>>[] = [];
     const relay = new TestRelay();
@@ -235,7 +225,7 @@ for (const [version, api, keys, storage] of [
     } finally {
       for (const client of clients) await client.stop();
       for (const store of stores) await store.close();
-      for (const value of secrets.values()) value.fill(0);
+      wipe();
       await rm(directory, { recursive: true, force: true });
     }
   }, 60000);

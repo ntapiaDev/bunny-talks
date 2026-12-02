@@ -4,7 +4,7 @@ import type { HostComponent, ViewProps } from 'react-native';
 import { Button, Platform } from 'react-native';
 // @ts-expect-error React Native's Android inset view ships without declarations.
 import NativeSafeAreaView from 'react-native/src/private/specs_DEPRECATED/components/RCTSafeAreaViewNativeComponent';
-import { createNativeHttpsTransport } from '../../../src/infrastructure/http/native-https-transport';
+import { createNativeHttpsTransport } from '../../../src/shared/http/native-https-transport';
 import { DiagnosticsScreen } from '../diagnostics/DiagnosticsScreen';
 import { initializationActions } from '../diagnostics/initialization-diagnostics';
 import { createInitializationHttpsDiagnostic } from '../diagnostics/initialization-https-diagnostics';

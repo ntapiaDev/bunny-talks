@@ -1,5 +1,5 @@
-import { createArgon2Coordinator } from '../../../src/infrastructure/crypto/argon2-coordinator';
-import { createVaultNativeProvider } from '../../../src/infrastructure/crypto/vault-native-provider';
+import { createArgon2Coordinator } from '../../../src/shared/crypto/argon2-coordinator';
+import { createVaultNativeProvider } from '../../../src/vault/vault-native-provider';
 
 // Module lifetime is independent of React mounts; callers cannot replace this provider.
 const coordinator = createArgon2Coordinator();

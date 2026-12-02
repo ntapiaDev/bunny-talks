@@ -122,7 +122,7 @@ Cette acceptation ne constitue pas une qualification native du parcours complet 
 
 ## Étape 3A — composition mobile réelle acceptée
 
-La façade `createInitialDeviceApplication` dans `apps/mobile/src/composition/initial-device-application.ts` assemble `createMobileApplicationHttpClient`, `createExpoSessionPersistence`, `createSessionService` / `createSessionWorkflow`, `initializeLocalCrypto`, `openFreshStore` / `openExistingStore`, le fournisseur aléatoire Expo, le fournisseur Argon2id natif avec coordinateur partagé et `createInitialDeviceBootstrapWorkflow`.
+La façade `createInitialDeviceApplication` aujourd’hui située dans `apps/mobile/src/vault/bootstrap/initial-device-application.ts`, assemble `createMobileApplicationHttpClient`, `createExpoSessionPersistence`, `createSessionService` / `createSessionWorkflow`, `initializeLocalCrypto`, `openFreshStore` / `openExistingStore`, le fournisseur aléatoire Expo, le fournisseur Argon2id natif avec coordinateur partagé et `createInitialDeviceBootstrapWorkflow`.
 
 La façade conserve le Bearer, le client SDK, le store vivant et les capacités du journal. Elle expose l’inscription et sa finalisation selon les schémas/DTO HTTP existants, la connexion, la validation explicite de la session, l’inspection du contexte local, l’initialisation/reprise, l’activation, la relecture du reçu à chaud ou à froid et le rejeu explicite. Elle ne déclenche jamais un login ou une nouvelle identité pour réparer une absence, une erreur ou un état divergent. L’initialisation locale et les modules de coffre sont chargés à la demande ; une promesse de composition rejetée est oubliée pour permettre un nouvel essai explicite, sans retry automatique. La composition HTTP conserve le refus iOS existant.
 
@@ -146,13 +146,37 @@ La revue indépendante accepte l’étape 3A dans le seul périmètre expérimen
 
 La qualification 3C2-B couvre le serveur local. La qualification 3C2-C couvre le trajet Android et les contrôles d’isolation rapportés dans les [prérequis mobiles](mobile-qualification-prerequisites.md#clôture-technique-3c2-c). Les étapes 3C3 et 3C4 restent séparées pour la qualification nominale puis la résilience.
 
-## Suites planifiées
+## Revue structurelle acceptée comme base de travail
 
-Le prochain jalon planifié est la **revue structurelle du mobile et de son outillage**, avant le développement fonctionnel massif. Il reste à engager. Mesurer la durée et le coût des suites, puis examiner le découpage des tests volumineux par responsabilité et la séparation pragmatique des tests unitaires, d’intégration, d’architecture et de qualification native. Examiner où mutualiser les fixtures et réduire les mocks, les duplications et les tests fragiles. Revoir la séparation du code applicatif et expérimental et harmoniser Android et iOS autant que le permettent leurs contraintes natives.
+Le développeur accepte le rapport comme base de travail et confirme que le dépôt peut évoluer avec les frontières et les packages actuels. Le premier lot porte sur l’isolation des tests HTTPS. [Rapport et suivi](mobile-structural-audit.md#suivi-du-lot-1--isolation-des-tests-https)
 
-Cette revue devra préserver intégralement les garanties de sécurité, de persistance et de non-régression. Elle reste au stade de la planification. Le découpage des dossiers et l’outillage de test seront examinés avec les résultats de la revue.
+### Lot 1 — isolation des tests HTTPS acceptée
 
-La revue sera suivie d’un nettoyage approfondi de l’environnement local WSL, Android et Docker. Mesurer l’occupation et vérifier les références avant de retirer les stages, caches et artefacts reproductibles devenus inutiles. Préserver la candidate de référence, les preuves utiles, les AVD et leurs données, les volumes PostgreSQL, la CA durable, les signatures et les configurations privées. Soumettre les suppressions à revue avant intervention et mesurer le gain côté WSL et côté Windows.
+Les deux suites Node réservent chaque port de fixture par `listen(0)`. La fixture relève les ports après le bind et les utilise pour les requêtes, les redirections et le contrôle de l’origine. Les pilotes de qualification qui demandent une base explicite continuent à utiliser les six ports consécutifs attendus.
+
+Le 2 décembre 2026, les deux suites HTTPS ont réussi leurs 22 cas et la campagne mobile ses 479 cas dans 28 fichiers. Un écouteur témoin a occupé `127.0.0.1:30443` pendant chacun des passages. Aucun service n’y écoutait avant la mise en place du témoin. La configuration et le pilotage des services existants ont été préservés. Le développeur a accepté le lot après revue du commit, des sources et du rapport. [Commandes et résultats](mobile-structural-audit.md#suivi-du-lot-1--isolation-des-tests-https)
+
+### Lot 2 — organisation des suites acceptée
+
+Huit tests purs des oracles HTTPS et onze cas de façade ou de reçu SQLCipher ont été déplacés vers des suites dédiées. Deux cas réseau permanents couvrent la préservation d’un écouteur tiers et la fermeture concurrente d’un socket avant le handshake TLS. Les POC du moteur partagent la fixture de vault en mémoire. Le README donne la commande de compilation ciblée des dépendances du mobile avant validation.
+
+La campagne mobile passe **481 cas dans 30 fichiers** avec `30443` occupé. Le moteur passe **91 cas dans 13 fichiers** après reconstruction et comparaison des sorties des packages. Le développeur a accepté le lot après revue des sources et des fixtures du commit `a8f22ce`. [Inventaire, commandes et résultats](mobile-structural-audit.md#suivi-du-lot-2--organisation-et-maintien-des-tests)
+
+### Lot 3 — maintenabilité de la présentation et cohérence du monorepo acceptées
+
+Les tests mobiles sont organisés par type de preuve et par responsabilité. Le test API de préparation d’une publication rejoint le coffre. Les interactions de l’écran du premier appareil sont vérifiées avec son runtime réel et des identifiants de test stables. Le développeur a accepté le lot après revue du commit `d7eb609` et validé l’orientation générale de l’ADR-005. [Convention](../architecture/decisions/005-monorepo-organization.md) · [Inventaire et validations](mobile-structural-audit.md#suivi-du-lot-3--présentation-et-organisation-commune)
+
+### Lot 4A — harmonisation effective définitivement acceptée
+
+Les deux applications placent leurs domaines directement sous `src`. La session mobile rejoint `auth/sessions`, les capacités d’amorçage rejoignent `vault/bootstrap` et les capacités mobiles transversales rejoignent `shared`. L’amorçage PostgreSQL reste une transaction unique assemblée par `VaultModule`. Les sélections API séparent l’architecture, l’unitaire et les intégrations, avec les mêmes commandes publiques. [ADR-005](../architecture/decisions/005-monorepo-organization.md) · [Inventaire et validations](mobile-structural-audit.md#suivi-du-lot-4a--harmonisation-effective)
+
+Le lot 4A totalise 485 cas mobiles, 346 cas unitaires et d’architecture API, 174 cas de persistance et 144 cas HTTP sur PostgreSQL 18.7 jetable. Les sept exports Metro et le préflight iOS local ont été vérifiés. Les qualifications 3C3/3C4 restent clôturées, le verrou métier iOS est maintenu et SEC-CRYPTO-002/003 restent bloquants avant production.
+
+Le bilan consolidé des lots 3 et 4A vérifie les sélections courantes, les conventions de support et la portée du banc React. Le développeur privilégie un seul commit pour la consolidation, sauf nécessité technique motivée. Les rapports et résultats intermédiaires restent les points de revue de chaque lot. [Bilan consolidé](mobile-structural-audit.md#bilan-consolidé-des-lots-3-et-4a)
+
+Le développeur a définitivement accepté le lot 4A après revue indépendante du commit `4380e56`. La revue couvre les contrôles architecturaux, l’ADR-005, le rapport de qualification et les modifications applicatives. Les validations ciblées et les 144 cas HTTP sur une nouvelle instance PostgreSQL jetable sont documentés avec les résultats intermédiaires et les limites. [Revue finale du lot 4A](mobile-structural-audit.md#revue-finale-du-lot-4a)
+
+La consolidation documentaire clôt le lot 4A. Le lot 4B et le nettoyage de l’environnement WSL, Android et Docker relèvent de missions distinctes. Pour le nettoyage, mesurer l’occupation et vérifier les références avant de soumettre les suppressions à revue. Préserver la candidate de référence, les preuves utiles, les AVD et leurs données, les volumes PostgreSQL, la CA durable, les signatures et les configurations privées. Mesurer le gain côté WSL et côté Windows après intervention autorisée.
 
 ## Limites et hygiène
 

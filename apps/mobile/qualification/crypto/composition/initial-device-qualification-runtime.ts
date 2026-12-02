@@ -1,4 +1,4 @@
-import type { CancellableRecoveryConfirmation } from '../../../src/composition/initial-device-application';
+import type { CancellableRecoveryConfirmation } from '../../../src/vault/bootstrap/initial-device-application';
 
 type ConfirmationRequest = Parameters<CancellableRecoveryConfirmation['confirmRecoveryBackup']>[0];
 type ConfirmationResult = Awaited<

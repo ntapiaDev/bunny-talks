@@ -207,7 +207,7 @@ test('refuses inherited database, PostgreSQL and application secret values in qu
 });
 
 test('serializes and reloads receipt key JSON through the real environment parser and bootstrap config', async () => {
-  const { readBootstrapConfig } = await import('../../../src/vault/bootstrap-config.js');
+  const { readBootstrapConfig } = await import('../../../src/vault/bootstrap/bootstrap-config.js');
   const directory = mkdtempSync(join(tmpdir(), 'bunny-env-roundtrip-'));
   const path = join(directory, 'api.env');
   const key = 'd'.repeat(64);

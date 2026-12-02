@@ -11,7 +11,7 @@ trap 'rm -rf -- "$stage"' EXIT
 mobile="$stage/apps/mobile"
 module=apps/mobile/modules/application-https
 native="$stage/$module/ios"
-mkdir -p "$mobile/qualification" "$mobile/src/infrastructure/http" "$native" "$stage/packages"
+mkdir -p "$mobile/qualification" "$mobile/src/shared/http" "$native" "$stage/packages"
 
 cp package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.{base,bundler,node}.json "$stage/"
 grep -E '^(save-exact|engine-strict)=(true|false)$' .npmrc > "$stage/.npmrc"
@@ -23,7 +23,7 @@ cp "$module/expo-module.config.json" "$native/../"
 cp "$module/ios/"{ApplicationHttpsModule.swift,ApplicationHttps.podspec,UrlSessionHttpsTransport.swift} "$native/"
 cp apps/mobile/qualification/{standard-json-entry.tsx,standard-json-diagnostics.ts,standard-json-scenarios.ts,verify-standard-json.ts,server.ts,certificates.sh} \
   "$mobile/qualification/"
-cp apps/mobile/src/infrastructure/http/{application-http,native-https-transport}.ts "$mobile/src/infrastructure/http/"
+cp apps/mobile/src/shared/http/{application-http,native-https-transport}.ts "$mobile/src/shared/http/"
 
 node --input-type=module - "$mobile" <<'JS'
 import { readFileSync, writeFileSync } from 'node:fs';

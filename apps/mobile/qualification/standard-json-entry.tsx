@@ -4,9 +4,9 @@ import { Platform, Text } from 'react-native';
 import {
   ApplicationHttpError,
   createApplicationHttpClient,
-} from '../src/infrastructure/http/application-http';
-import type { ApplicationHttpsModule } from '../src/infrastructure/http/native-https-transport';
-import { createNativeHttpsTransport } from '../src/infrastructure/http/native-https-transport';
+} from '../src/shared/http/application-http';
+import type { ApplicationHttpsModule } from '../src/shared/http/native-https-transport';
+import { createNativeHttpsTransport } from '../src/shared/http/native-https-transport';
 import type { CallDiagnostic } from './standard-json-diagnostics';
 import { describeNativeResult, httpFailure, httpStatus } from './standard-json-diagnostics';
 import {

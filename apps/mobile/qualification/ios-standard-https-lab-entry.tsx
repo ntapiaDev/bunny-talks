@@ -1,7 +1,7 @@
 import { registerRootComponent, requireNativeModule } from 'expo';
 import { useEffect, useRef } from 'react';
 import { Platform, Settings, Text } from 'react-native';
-import type { ApplicationHttpsModule } from '../src/infrastructure/http/native-https-transport';
+import type { ApplicationHttpsModule } from '../src/shared/http/native-https-transport';
 import type { Scenario } from './ios-standard-https-lab-plan';
 import { isPhase, labPath, marker, origin, phases, session } from './ios-standard-https-lab-plan';
 import {

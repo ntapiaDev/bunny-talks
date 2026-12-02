@@ -1,46 +1,51 @@
 ---
 name: native-qualification
-description: Concevoir ou exécuter une qualification native Expo/React Native sur Android ou iOS, notamment HTTPS, Hermes, mémoire, SQLCipher, SecureStore, Argon2id, builds et cycles de vie. Ne pas activer pour du TypeScript pur, un test Node ou une UI sans comportement natif à démontrer.
+description: Concevoir ou exécuter une qualification native Expo/React Native sur Android ou iOS, notamment HTTPS, Hermes, mémoire, énergie, SQLCipher, SecureStore, Argon2id, builds et cycles de vie. Ne pas activer pour du TypeScript pur ou une UI sans propriété native à démontrer.
 ---
 
 # Qualification native — procédure spécialisée
 
-Ce skill sert à produire une **preuve d'exécution sur une plateforme donnée**, non à répéter les instructions générales de `AGENTS.md`. L'aiguillage documentaire, la préservation des données, les jalons et la restitution générale y sont déjà définis.
+Produire une preuve d'exécution sur une plateforme identifiée. Mutualiser les scénarios et oracles Android/iOS qui caractérisent la même propriété. Vérifier les autorisations dans [AGENTS.md](../../../AGENTS.md) et les limites en vigueur dans le [pilotage](../../../docs/development/current-milestone.md). [Contrat de transport](../../../docs/architecture/decisions/004-bounded-mobile-api-responses.md) · [Prérequis de qualification mobile](../../../docs/development/mobile-qualification-prerequisites.md)
 
-## 1. Définir la cible et l'hypothèse
+## 1. Définir la cible, la provenance et l'hypothèse
 
-1. Relever la **configuration effectivement exécutée** : plateforme et version OS, appareil ou émulateur, version de l'application installée, moteur JS, debug/release, modules natifs, PID/processus si pertinent. Un fichier source modifié ou un export Metro ne prouve pas quel binaire tourne.
-2. Formuler l'observation à expliquer et **au moins une hypothèse alternative plausible**. Choisir le contrôle qui les départage avec le moins de coût et d'effets de bord.
-3. Définir une réussite, un échec et un résultat **non concluant** avant l'essai. Préciser si une recompilation/réinstallation native est nécessaire pour tester exactement le changement concerné.
+1. Relever la configuration effectivement exécutée : plateforme/OS, appareil ou émulateur, architecture, version du binaire installé, moteur JS, Debug/Release, profil, modules natifs, PID si pertinent. Identifier la provenance et les empreintes des artefacts nécessaires. Un fichier modifié ou un export Metro ne prouve pas quel binaire tourne.
+2. Formuler l'observation à expliquer et une hypothèse alternative plausible. Choisir le contrôle discriminant le moins coûteux et le moins intrusif. Définir succès, échec et résultat non concluant avant l'essai.
+3. Distinguer source, export JS, build, installation et exécution. Déterminer si une reconstruction native est réellement nécessaire ; respecter les autorisations de build et les protections d'environnement. Réutiliser les preuves historiques uniquement dans leur périmètre.
+4. Identifier les ressources détenues par la campagne : répertoire, ports, services, CA, émulateur, base et données synthétiques. Ne pas perturber le développement existant. Préserver les origines fixes imposées aux binaires et au superviseur ; utiliser des ports dynamiques pour les fixtures indépendantes lorsque compatibles. Nettoyer uniquement les ressources de la campagne, y compris sur échec ou annulation.
 
 ## 2. Adapter les vérifications au sujet
 
 ### Transport de secrets et HTTPS
 
-- Tester TLS et validation des noms/certificats, y compris certificat non approuvé et nom incorrect ; pas de contournement `trust all`.
-- Pour chaque redirection pertinente (statut, méthode et origine), confirmer **côté destination** qu'aucune requête n'a été suivie ; une exception côté client seule ne suffit pas.
-- Observer les cookies et autres identifiants ambiants, la transmission d'en-têtes factices entre hôtes et les éventuelles tentatives automatiques de rejeu.
-- Mesurer les octets **décompressés** et les buffers **natifs et JS**, y compris producteur plus rapide que consommateur ; une limite après mise en mémoire n'est pas une borne de transport.
-- Vérifier timeout et annulation **effective côté réseau**, ainsi que fermeture prématurée, réponse tronquée, erreurs assainies et comportement en arrière-plan si pertinent.
-- Les autorités de certification de test et exceptions de debug ne doivent pas affecter la configuration ni les artefacts release. Contrôler le manifeste/artefact final, pas seulement le fichier de configuration.
-- Le certificate pinning n’est **pas une obligation par défaut**. S’il est explicitement retenu, vérifier son application dans le binaire et les comportements de renouvellement/rotation des certificats.
+- Tester TLS et validation des noms/certificats, dont CA inconnue et SAN incorrect ; aucune confiance universelle ni contournement de validation.
+- Pour les redirections pertinentes (statut, méthode et origine), confirmer côté destination qu'aucune requête interdite n'a été suivie. Un refus client ne suffit pas. Vérifier cookies, identifiants ambiants et transmission d'en-têtes factices entre hôtes.
+- Préserver les politiques retenues de taille, cadrage, encodage, connexion et reprises. Distinguer lecture de session explicitement autorisée à reprendre et mutation sensible à émission unique ; observer les requêtes réellement émises, les réponses perdues et l'anti-rejeu. Ne pas introduire de retry générique.
+- Mesurer les octets décompressés et buffers natifs/JS, y compris producteur plus rapide que consommateur ; une limite après mise en mémoire n'est pas une borne de transport.
+- Vérifier échéance, annulation effective côté réseau, fermeture prématurée, réponse tronquée, erreurs assainies, réutilisation de connexion et comportement en arrière-plan selon le périmètre. Comparer les scénarios communs OkHttp/URLSession sans exiger une implémentation identique.
+- Vérifier l'absence de CA ou exceptions Debug dans les artefacts Release lorsque concerné ; contrôler manifeste, binaire et provenance, pas seulement configuration source. Le certificate pinning n'est pas une obligation par défaut ; si retenu, vérifier son application et sa rotation.
+- Ne pas utiliser de vrais secrets sur une origine non qualifiée. Respecter les verrous de plateforme actuels.
 
-### Mémoire, Hermes et flux
+### Mémoire, Hermes, performances et énergie
 
-- Séparer allocations JS, allocations natives, copies de réponse et coûts d'instrumentation ; relever tailles, volumes, PID et points de mesure reproductibles.
-- Confronter plusieurs hypothèses : références toujours accessibles, collecte différée, cache ou rétention native, fuite durable. Distinguer **objets encore accessibles**, **mémoire réservée par le runtime** et **RSS du processus**. Une survie après une GC ou une RSS stable ne prouve ni fuite ni absence de fuite.
-- Préférer une trace ou un contrôle **discriminant** à une répétition à l'identique. Comparer l'état après libération des références et collecte, sans interpréter une seule mesure bruitée comme une preuve définitive.
+- Séparer allocations JS/natives, copies de réponse, mémoire des KDF et coût de l'instrumentation. Relever tailles, volumes, PID et points de mesure reproductibles.
+- Confronter références accessibles, collecte différée, cache/rétention native et fuite durable. Distinguer objets accessibles, mémoire réservée, PSS et RSS. Une survie après GC ou une RSS stable ne prouve ni fuite ni absence de fuite.
+- Examiner calculs, réveils, connexions, minuteurs, polling, accès disque et durée de vie des ressources. Mesurer les opérations réelles plutôt que déduire leur coût des temps Vitest ou du nombre de modules Metro.
+- Pour un benchmark, définir appareil, variante, scénario, répétitions et conditions identiques. Une observation sur émulateur Debug ne permet pas de conclure sur l'énergie, la mémoire maximale ou la fluidité en Release sur téléphone physique.
+- Préférer un contrôle discriminant à des répétitions identiques. Ne pas supprimer un contrôle de sécurité, un digest, une copie de protection ou une relecture durable pour un gain supposé. Préserver l'efficacité des piles natives et le chargement différé sans multiplier les surcouches.
 
 ### Stockage sécurisé, crypto native et cycle de vie
 
-- Tester refus d'une clé erronée, isolation des stores, persistance après **arrêt forcé**, réouverture et reprise avec le même état de données ; distinguer verrouillage logique et destruction physique.
-- Pour SQLCipher, SecureStore et Argon2id, vérifier le **backend et la configuration effectivement intégrés au binaire**, ainsi que le comportement exécuté (stockage, profil KDF, durée et mémoire) ; ne pas extrapoler des vecteurs Node ou d’une API JS.
-- Selon la propriété visée, étendre la qualification au cycle de vie : fermeture forcée, déconnexion/reconnexion, réinstallation ou restauration système sur **environnement jetable et contrôlé**. Ne pas supposer les mêmes comportements entre Android et iOS.
-- Pour tout changement de configuration ou de module natif, distinguer code modifié, build compilé, build déployé et fonctionnalité effectivement observée.
+- Tester refus de clé erronée, isolation des stores, absence vérifiée versus état partiel/lecture impossible, persistance après arrêt forcé, réouverture et reprise sans provisionnement de remplacement. Distinguer verrouillage logique et destruction physique.
+- Pour SQLCipher, SecureStore et Argon2id, vérifier le backend/configuration réellement intégrés au binaire et le comportement exécuté. Ne pas extrapoler d'une API JS ou d'un vecteur Node.
+- Vérifier selon le risque propriétaire de l'opération, exclusion des calculs concurrents, durée de vie des handles et buffers, fermeture incertaine et libération après arrêt réel. L'exclusion entre deux fournisseurs ne vaut que pour la portée du coordinateur effectivement partagé.
+- Étendre au cycle de vie pertinent : arrière-plan, arrêt forcé, déconnexion/reconnexion, réinstallation ou restauration système sur cible jetable contrôlée. Distinguer effacement visuel d'un champ, nettoyage des buffers détenus et effacement de toutes les copies en mémoire, qui n'est pas prouvé par le rendu.
+- Vérifier les propriétés pertinentes de Keychain/Keystore et du système de fichiers pour la plateforme exécutée.
 
 ## 3. Décision d'essai et portée de la conclusion
 
-- Arrêter la campagne lorsque le test a répondu à la question, lorsque des répétitions ne sont plus discriminantes, ou si l'isolation de l'environnement n'est pas assurée. Proposer la **mesure minimale supplémentaire** en cas d'incertitude.
-- Formuler une qualification **scénario × plateforme × appareil × mode de build × version**, avec ses exclusions explicites. Android émulateur debug ne qualifie ni iOS, ni appareil physique, ni release, ni production.
-- Si le scénario porte sur la justesse du protocole, employer `crypto-engineering` en complément ; ne pas dupliquer son audit cryptographique ici.
-- Pour une qualification native significative, conserver un rapport **reproductible** précisant plateforme/appareil/OS, version et mode du build, préconditions, procédure, observations, résultat et limites. Employer uniquement des données et artefacts assainis.
+- Arrêter la campagne lorsqu'elle répond à la question, lorsque les répétitions ne discriminent plus ou si l'isolation n'est pas assurée. Proposer le contrôle minimal supplémentaire pour lever l'incertitude.
+- Formuler scénario × plateforme × appareil × mode de build × version, avec exclusions explicites. Android émulateur Debug ne qualifie ni iOS, ni appareil physique, ni Release, ni production. Un préflight de sources ou un oracle simulé ne constitue pas un runtime exécuté.
+- Associer `crypto-engineering` seulement si la justesse du protocole doit aussi être démontrée ; ne pas dupliquer son audit.
+- Conserver un rapport reproductible : provenance du binaire/bundle, plateforme/appareil/OS, préconditions, procédure, observations, résultat et limites. Distinguer un échec observé, un résultat non concluant et un scénario non exécuté. Conserver les résultats initiaux en cas de nouvelle tentative. Employer uniquement des données et preuves assainies.
+- Identifier ce qui justifie réellement la conservation d'un artefact et sa méthode de reproduction. Ne pas conserver indéfiniment caches et builds reproductibles. Ne supprimer aucune preuve nécessaire ou donnée non reproductible sans décision.

@@ -2,13 +2,13 @@ import type { ReactNode } from 'react';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { AppState, Button, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { generateVaultId } from '@bunny-talks/crypto-backup';
+import { expoCryptographicRandomSource } from '../../../src/shared/crypto/random-provider';
 import type {
   InitialDeviceProgress,
   InitialDeviceProgressObserver,
   LocalBootstrapDiscovery,
-} from '../../../src/composition/initial-device-application';
-import type { RecoveryBackupConfirmation } from '../../../src/composition/initial-device-bootstrap';
-import { expoCryptographicRandomSource } from '../../../src/infrastructure/crypto/random-provider';
+} from '../../../src/vault/bootstrap/initial-device-application';
+import type { RecoveryBackupConfirmation } from '../../../src/vault/bootstrap/initial-device-bootstrap';
 import type { DiagnosticEntry } from '../diagnostics/diagnostic-entry';
 import {
   codeOf,
@@ -335,6 +335,7 @@ export default function InitialDeviceQualificationApp(props: {
         />
         <Button
           disabled={disableActions}
+          testID="validate-session"
           title="Valider la session originale"
           onPress={() =>
             void act(
@@ -344,12 +345,15 @@ export default function InitialDeviceQualificationApp(props: {
             )
           }
         />
-        <Text style={styles.result}>Dernier état de session observé : {form.sessionStatus}</Text>
+        <Text testID="session-status" style={styles.result}>
+          Dernier état de session observé : {form.sessionStatus}
+        </Text>
       </Section>
 
       <Section title="Découverte locale">
         <Button
           disabled={disableActions}
+          testID="discover-local-context"
           title="Découvrir l’état local"
           onPress={() =>
             void act(
@@ -385,6 +389,7 @@ export default function InitialDeviceQualificationApp(props: {
         <TextInput
           autoCapitalize="none"
           onChangeText={(value) => dispatch({ type: 'vault-id', value })}
+          testID="vault-id"
           placeholder="Identifiant de coffre synthétique"
           style={styles.input}
           value={form.vaultId}
@@ -437,6 +442,7 @@ export default function InitialDeviceQualificationApp(props: {
         <TextInput
           autoCapitalize="none"
           onChangeText={(value) => dispatch({ type: 'recovery-key-input', value })}
+          testID="recovery-key"
           placeholder="Clé de récupération hexadécimale (64 caractères)"
           editable={!disableActions}
           secureTextEntry
@@ -445,6 +451,7 @@ export default function InitialDeviceQualificationApp(props: {
         />
         <Button
           disabled={disableActions || !context}
+          testID="initialize-local"
           title="Créer et initialiser le coffre"
           onPress={() => initialize('create', 'Initialisation')}
         />
@@ -489,6 +496,7 @@ export default function InitialDeviceQualificationApp(props: {
       <Section title="Activation, reçu et rejeu explicites">
         <TextInput
           onChangeText={(value) => dispatch({ type: 'password', value })}
+          testID="activation-password"
           placeholder="Mot de passe de la session / activation"
           editable={!disableActions}
           secureTextEntry
@@ -497,6 +505,7 @@ export default function InitialDeviceQualificationApp(props: {
         />
         <Button
           disabled={disableActions}
+          testID="activate-device"
           title="Activer le premier appareil"
           onPress={() =>
             void act('Activation', async () => {
@@ -514,11 +523,13 @@ export default function InitialDeviceQualificationApp(props: {
         />
         <Button
           disabled={disableActions}
+          testID="recover-receipt"
           title="Récupérer le reçu à chaud ou à froid"
           onPress={() => void act('Reçu', () => application!.recoverReceipt())}
         />
         <Button
           disabled={disableActions}
+          testID="replay-activation"
           title="Rejouer explicitement l’activation"
           onPress={() =>
             void act('Rejeu', () => application!.replayActivation({ password: form.password }))
@@ -534,10 +545,12 @@ export default function InitialDeviceQualificationApp(props: {
             façon indépendante. Cette action est distincte de son affichage et de l’activation.
           </Text>
           <Button
+            testID="confirm-recovery-backup"
             title="Oui, j’ai sauvegardé la clé indépendamment"
             onPress={() => finishConfirmation(true)}
           />
           <Button
+            testID="cancel-activation"
             title="Annuler l’activation"
             onPress={() => {
               setControlResult('Confirmation de sauvegarde annulée; activation refusée.');
@@ -551,6 +564,7 @@ export default function InitialDeviceQualificationApp(props: {
       <Text style={styles.result}>{stopResult}</Text>
       <Button
         disabled={host.stopped}
+        testID="stop-application"
         title="Arrêter la façade et attendre les opérations engagées"
         onPress={() => {
           if (!props.isActivePanel() || host.stopped) return;
