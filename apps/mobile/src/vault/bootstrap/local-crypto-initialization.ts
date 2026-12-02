@@ -36,10 +36,7 @@ import {
   initialBootstrapOperationMetadataKey,
   initializationMetadataKey,
 } from './bootstrap-metadata-keys.ts';
-import type {
-  ExistingBootstrapAttempt,
-  ExistingBootstrapMetadataStore,
-} from './bootstrap-operation-metadata.ts';
+import type { ExistingBootstrapMetadataStore } from './bootstrap-operation-metadata.ts';
 import { createBootstrapOperationMetadataStore } from './bootstrap-operation-metadata.ts';
 import type { BootstrapStoreContext } from './bootstrap-store-context.ts';
 import { validBootstrapStoreContext } from './bootstrap-store-context.ts';
@@ -149,14 +146,6 @@ async function withExistingBootstrapStore<T>(
   } finally {
     if (owned) await releaseStore(owned);
   }
-}
-
-/** Reads structurally ready metadata. This capability does not open the vault or construct a client. */
-export async function readExistingBootstrapAttempt(
-  expected: BootstrapStoreContext,
-  dependencies: Pick<Dependencies, 'openExistingStore'>,
-): Promise<ExistingBootstrapAttempt> {
-  return readBootstrapAttempt(snapshotContext(expected), dependencies);
 }
 
 /** Reads durable attempt state for startup routing without opening the SDK client or mutating data. */

@@ -8,7 +8,7 @@ Trois identités sont utilisées : `bunny_admin` initialise les ressources, `bun
 
 ### Première installation
 
-Ne pas écraser `apps/api/.env` existant. Copier l'exemple uniquement si le fichier est absent, puis adapter les valeurs manuellement : `POSTGRES_USER=bunny_admin`, `POSTGRES_DB=postgres`, trois mots de passe distincts (au moins 16 caractères pour chacun, valeurs `replace_with_` refusées), et les deux URL avec les rôles applicatifs correspondants. Encoder les caractères réservés dans les URL. Les variables de processus priment sur le fichier local ; ne pas afficher les URL ou la configuration Compose résolue.
+Créer `apps/api/.env` uniquement s’il est absent, avec `install -m 600 apps/api/.env.example apps/api/.env`. Un fichier existant doit appartenir au compte courant et rester privé. `chmod 600 apps/api/.env` corrige son mode en conservant son contenu. Renseigner `POSTGRES_USER=bunny_admin`, `POSTGRES_DB=postgres`, trois mots de passe distincts d’au moins 16 caractères et les deux URL avec les rôles applicatifs correspondants. Encoder les caractères réservés dans les URL. Les variables de processus priment sur le fichier local standard. Garder les URL et la configuration Compose résolue hors des journaux.
 
 Pour démarrer ou reprendre l’environnement local :
 
@@ -21,13 +21,15 @@ pnpm --filter @bunny-talks/api prisma:migrate
 
 `pnpm db:up` vérifie les URL, la configuration Compose résolue et l’identité du conteneur et du volume sélectionnés. Il attend le healthcheck, inspecte à nouveau la destination et teste les trois authentifications TCP. `docker compose config --quiet` vérifie la syntaxe mais ne détecte ni les valeurs d'exemple ni la cohérence des mots de passe avec les URL. Une commande Compose directe contourne cette prévalidation. Les variables déjà présentes dans le shell ont priorité. Les valeurs validées par Node sont transmises identiquement à la résolution et au démarrage Compose ; la comparaison tient compte du doublement des caractères `$` dans le JSON produit par Compose.
 
+Le superviseur, `db:up` et les vérifications Docker de la migration de qualification utilisent le socket WSL `unix:///var/run/docker.sock`. Les commandes directes refusent un `DOCKER_HOST` différent ou un `DOCKER_CONTEXT` autre que `default`. Le superviseur construit son environnement Docker filtré. [Priorité des variables Docker](https://docs.docker.com/reference/cli/docker/#environment-variables)
+
 Pour consulter l’état du projet Compose depuis la racine sans modifier les ressources, fournir explicitement le même fichier d’environnement, le même fichier Compose et le même nom de projet :
 
 ```sh
 docker compose --env-file apps/api/.env -f compose.yaml -p bunny-talks ps
 ```
 
-Sans `--env-file apps/api/.env`, Compose peut échouer à interpoler les variables requises avant même d’interroger les conteneurs. `pnpm db:up` lit ce fichier explicitement dans `apps/api/db-up.mjs`.
+Sans `--env-file apps/api/.env`, Compose peut échouer à interpoler les variables requises avant même d’interroger les conteneurs. `pnpm db:up` lit ce fichier explicitement dans `apps/api/scripts/db-up.mjs`.
 
 Si l'authentification échoue sur un volume existant, son mot de passe administrateur enregistré peut différer de `POSTGRES_PASSWORD` dans le fichier courant : changer ce fichier ne modifie pas le rôle PostgreSQL. Vérifier les identifiants précédemment utilisés et les variables du shell, sans les afficher ni les remplacer automatiquement. Une installation incomplète doit être inspectée selon la procédure ci-dessous ; ne pas supprimer le volume pour corriger les identifiants. La commande ne provisionne pas les rôles et n'applique aucune migration.
 
@@ -72,9 +74,21 @@ node apps/api/tests/support/qualify-local-postgres.mjs bunny45a-nopublish-202611
 
 Ce test écrit uniquement dans le conteneur désigné, crée un témoin, simule des conflits de droits puis restaure ces changements de test. Il ne doit jamais cibler un environnement permanent. Il ne remplace pas les suites Node/Prisma. Un volume persistant n'est pas une sauvegarde : une suppression, une corruption ou la perte de Docker Desktop peut perdre ses données ; une sauvegarde et une restauration vérifiées sont nécessaires pour des données importantes.
 
+### Campagne automatisée PostgreSQL
+
+```sh
+pnpm check postgres
+```
+
+Depuis la racine du dépôt sous WSL, prévoir l’image locale `postgres:18.7`, l’accès au socket Docker local avec le contexte par défaut, un store pnpm déjà alimenté et le moteur de schéma Prisma correspondant au lockfile et à la plateforme. Prévoir environ 470 Mio sur le disque Linux pour la copie préparée, plus l’espace de compilation et du volume jetable. Le pilote installe hors ligne en mode `copy` dans un répertoire privé, avec ses propres liens, client Prisma et sorties compilées. Il génère les identifiants factices, vérifie le projet, le volume, la publication locale et les droits, puis exécute les migrations, le qualificateur SQL, la persistance, HTTP et les contrôles finaux.
+
+Le processus PostgreSQL dans le conteneur doit pouvoir parcourir le dossier public `local-init` et lire ses scripts via le montage en lecture seule. La campagne acceptée utilise l’UID 999 et des répertoires de scripts en `0755`. Un `umask 077` hérité peut créer ces répertoires en `0700` pour l’utilisateur WSL et empêcher le démarrage. Depuis un shell plus restrictif, limiter l’ajustement à la commande avec `(umask 022; pnpm check postgres)`. Le lanceur protège la copie privée en `0700` et le fichier d’identifiants de campagne en `0600`. Les fichiers d’environnement permanents conservent leurs permissions. [Constat et vérification](mobile-structural-audit.md#échecs-conservés-et-corrections)
+
+En fin d’exécution ou après `Ctrl+C`, le lanceur attend l’arrêt de ses processus et retire les ressources dont l’identité est encore vérifiée. Si Docker ne confirme pas une mutation ou si l’identité a changé, conserver le répertoire privé et examiner le diagnostic avant tout retrait ciblé. Les profils permanents sur 15432 et 15433 conservent leurs propres gardes. [Vérifications opérationnelles](mobile-structural-audit.md#implémentation-et-vérifications-postgresql)
+
 ### Qualification Compose jetable
 
-Le fichier `apps/api/tests/support/compose.qualification.yaml` surcharge uniquement le port (boucle locale, attribution dynamique), l'étiquette temporaire et le nom physique du volume. Le healthcheck et l'initialisation restent ceux du Compose racine.
+La procédure manuelle reste disponible pour la qualification SQL ciblée. Le fichier `apps/api/tests/support/compose.qualification.yaml` surcharge le port (boucle locale, attribution dynamique), l'étiquette temporaire, la politique de redémarrage et le nom physique du volume. Le healthcheck et l'initialisation restent ceux du Compose racine.
 
 Avant démarrage, inspecter les projets, conteneurs et volumes et vérifier que `bunny45a-qualification` et `bunny45a-qualification-data` ne désignent aucune ressource préexistante à préserver. Préparer un fichier d'environnement de test distinct avec des mots de passe jetables ; ne pas utiliser ni modifier le `.env` permanent.
 

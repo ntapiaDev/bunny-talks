@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest';
-import { validateDisposablePostgres } from '../../support/qualify-local-postgres-guard.mjs';
+import {
+  disposablePort,
+  validateDisposablePostgres,
+} from '../../support/qualify-local-postgres-guard.mjs';
 
 const volume = {
   Type: 'volume',
@@ -8,7 +11,7 @@ const volume = {
   RW: true,
 };
 const fixture = {
-  Config: { Labels: { bunny45a: 'temporary' } },
+  Config: { Image: 'postgres:18.7', Labels: { bunny45a: 'temporary' } },
   State: { Running: true },
   Mounts: [volume],
 };
@@ -28,6 +31,16 @@ it.each([
   expect(() => validateDisposablePostgres({ ...fixture, Mounts })).toThrow();
 });
 it('rejects an unlabelled or stopped container', () => {
-  expect(() => validateDisposablePostgres({ ...fixture, Config: { Labels: {} } })).toThrow();
+  expect(() =>
+    validateDisposablePostgres({ ...fixture, Config: { ...fixture.Config, Labels: {} } }),
+  ).toThrow();
   expect(() => validateDisposablePostgres({ ...fixture, State: { Running: false } })).toThrow();
+});
+it.each(['15432', '15433', '0', '65536'])('refuses unsafe published port %s', (HostPort) => {
+  expect(() =>
+    disposablePort(
+      { NetworkSettings: { Ports: { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort }] } } },
+      true,
+    ),
+  ).toThrow('Unsafe disposable PostgreSQL publication');
 });

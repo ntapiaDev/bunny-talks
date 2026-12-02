@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../../../generated/prisma/client.js';
-import { loadLocalEnv } from '../../../../local-env.mjs';
+import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import { PostgresSessionRepository } from '../../../../src/auth/sessions/postgres-session-repository.js';
 import * as tokens from '../../../../src/auth/sessions/session-token.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';

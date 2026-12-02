@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loginEmailSchema } from '@bunny-talks/validation';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client.js';
-import { loadLocalEnv } from '../../../../local-env.mjs';
+import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import * as passwords from '../../../../src/auth/password-verifier.js';
 import type { RegistrationEmailTransport } from '../../../../src/auth/registration/postgres-email-registration.js';
 import { PostgresEmailRegistration } from '../../../../src/auth/registration/postgres-email-registration.js';

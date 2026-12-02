@@ -1,6 +1,6 @@
 # Vérificateurs de mot de passe serveur — jalon 4.3A
 
-Statut : primitives expérimentales pour revue, sans connexion ni autorisation. Aucune qualification de production. SEC-CRYPTO-003 reste ouvert.
+**Portée de 4.3A.** Le jalon décrit ici a livré les primitives de vérification. Elles sont depuis utilisées par l’[inscription HTTP](../development/http-email-registration.md), la [connexion HTTP](../development/http-login.md), la [réauthentification](../development/reauthentication-grants.md) et l’[amorçage initial](../development/http-initial-device-bootstrap.md). La vérification du mot de passe reste distincte de l’autorisation individuelle d’un appareil. Aucune qualification de production. SEC-CRYPTO-003 reste ouvert.
 
 ## Fournisseur et profil
 

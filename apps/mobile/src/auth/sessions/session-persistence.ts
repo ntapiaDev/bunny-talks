@@ -6,12 +6,12 @@ import {
   sessionTokenSchema,
 } from '@bunny-talks/validation';
 
-export interface SessionSecretStorage {
+interface SessionSecretStorage {
   read(): Promise<string | null>;
   write(value: string): Promise<void>;
 }
 
-export interface SessionMetadataStorage {
+interface SessionMetadataStorage {
   read(): Promise<string | null>;
   write(value: string): Promise<void>;
 }

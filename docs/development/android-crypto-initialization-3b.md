@@ -27,7 +27,7 @@ Le staging a été créé sous `apps/` depuis `apps/mobile`, lié au `node_modul
 | SHA-256 APK construit                  | `e955eb5ac4271517409d6b6efb135850dcf4e5fde105d366493ef28cb1b28656`                                                       |
 | SHA-256 APK extrait après installation | Identique à l’artefact construit                                                                                         |
 | Bundle                                 | `assets/index.android.bundle`, Hermes embarqué ; `libhermesvm.so` présente                                               |
-| Artefact conservé                      | `/tmp/bunny-talks-3b-cryptoinitialization.apk`                                                                           |
+| Chemin de l’APK lors de la campagne    | `/tmp/bunny-talks-3b-cryptoinitialization.apk`                                                                           |
 
 La signature Debug n’est pas une signature de production. Les chaînes d’aide React Native mentionnant Metro sont présentes dans le bundle, mais le cold launch observé n’a requis aucun serveur Metro.
 
@@ -70,4 +70,4 @@ L’oracle de fichiers exige maintenant la présence positive du fichier de coor
 - `apps/mobile/tests/expo-local-store.test.ts` : attente alignée sur la catégorie SDK désormais distincte.
 - `docs/development/current-milestone.md` et ce rapport : état de pilotage et preuve 3B.
 
-Le staging temporaire et son cache Gradle ont été supprimés après conservation de l’APK indiqué ci-dessus. Aucun nettoyage de données d’application ou des trois paquets protégés n’a été effectué.
+Le staging temporaire et son cache Gradle ont été supprimés après conservation de l’APK indiqué ci-dessus. Aucun nettoyage de données d’application ou des trois paquets protégés n’a été effectué pendant cette campagne. La copie historique de l’APK a été retirée lors du nettoyage après clôture. Son empreinte et les résultats de la campagne restent consignés ici.

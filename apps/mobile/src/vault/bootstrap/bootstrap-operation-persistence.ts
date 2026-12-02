@@ -11,7 +11,7 @@ import { parseBootstrapOperationRecord } from './bootstrap-operation-record';
 import type { PreparedInitialBootstrap } from './initial-device-bootstrap';
 import { restorePreparedInitialBootstrap } from './initial-device-bootstrap';
 
-export class BootstrapOperationPersistenceError extends Error {
+class BootstrapOperationPersistenceError extends Error {
   public constructor(readonly code: 'INVALID_INPUT' | 'OUTCOME_UNKNOWN' | 'STATE') {
     super(`Bootstrap operation persistence: ${code}`);
     this.name = 'BootstrapOperationPersistenceError';

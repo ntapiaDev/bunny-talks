@@ -14,7 +14,10 @@ Bunny Talks est une application sociale mobile centrée sur la correspondance, l
 Consulter uniquement les sources utiles à la mission, sans relecture exhaustive ni reconstruction systématique du projet.
 
 - Reprise ou clôture : `docs/development/current-milestone.md`. `docs/development/milestone-history.md` décrit les étapes passées, pas l'état courant.
-- Produit : `docs/product/project-overview.md`.
+- Consulter la [feuille de route](docs/product/roadmap.md) lors de la préparation, de la réalisation ou de la clôture d'un jalon pour vérifier son ordre, ses dépendances et ses critères de clôture.
+- Consulter le [cahier des charges produit](docs/product/project-overview.md) pour la vision, les règles métier et le périmètre fonctionnel.
+- Consulter la [spécification UX](docs/product/user-experience.md) lorsque la mission concerne les parcours, la navigation, les interactions ou les états d'interface.
+- Consulter le [design system](docs/product/design-system.md) pour l'identité visuelle, les choix graphiques et l'organisation des styles, des éléments d'interface et des ressources communes.
 - Architecture : `docs/architecture/architecture-overview.md`, puis les ADR pertinents, notamment `docs/architecture/decisions/005-monorepo-organization.md` pour les conventions du monorepo.
 - Sécurité : `docs/security/threat-model.md`, puis les spécifications et rapports pertinents sous `docs/security/` et `docs/development/`.
 - API, mobile, données, outils et qualification : code, configurations et rapports ciblés sous `docs/development/`.

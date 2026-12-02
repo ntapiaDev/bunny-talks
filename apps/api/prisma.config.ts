@@ -1,5 +1,5 @@
 import { defineConfig } from 'prisma/config';
-import { loadLocalEnv } from './local-env.mjs';
+import { loadLocalEnv } from './scripts/local-env.mjs';
 
 loadLocalEnv();
 

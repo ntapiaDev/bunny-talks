@@ -9,7 +9,7 @@ import {
 import { isHttpRequestNotSent, isHttpStatus } from '../../shared/http/application-http';
 import type { createSessionPersistence, PersistedSession } from './session-persistence';
 
-export type SessionRequest = (input: {
+type SessionRequest = (input: {
   readonly path: string;
   readonly method: 'GET' | 'POST';
   readonly body?: unknown;
@@ -53,7 +53,7 @@ export class SessionValidationProgress {
   }
 }
 
-export interface SessionService {
+interface SessionService {
   login(input: unknown): Promise<LoginResponse>;
   read(
     token: string,

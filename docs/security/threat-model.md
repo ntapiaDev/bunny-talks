@@ -34,7 +34,7 @@ L'objectif est de définir précisément :
 
 ### 2.1. Confidentialité des communications
 
-Les lettres, conversations instantanées, notes éphémères et médias privés doivent être chiffrés de bout en bout.
+Les lettres, conversations instantanées, Petits mots et médias privés doivent être chiffrés de bout en bout.
 
 Dans le fonctionnement prévu, le serveur ne reçoit pas les clés E2EE en clair et ne doit pas déchiffrer ces contenus. Cette propriété reste soumise aux limites d'un serveur d'authentification activement compromis, décrites en section 6.1.
 
@@ -88,7 +88,7 @@ Ces limites doivent être intégrées à la conception et expliquées aux utilis
 
 - Lettres.
 - Messages.
-- Notes éphémères.
+- Petits mots et copies volontairement conservées.
 - Photos.
 - Vidéos.
 - Médias.
@@ -297,7 +297,7 @@ Protections attendues :
 - Récupération de compte contrôlée.
 - Séparation entre récupération du compte et récupération cryptographique.
 
-Le MFA n'est pas prévu dans la V1, mais l'architecture doit permettre de l'ajouter.
+La double authentification classique obligatoire des comptes ordinaires n'est pas prévue en V1. L'architecture doit permettre de l'ajouter. La double authentification est obligatoire pour les accès administratifs et de modération, y compris sur mobile.
 
 La dérivation cliente de protection du coffre possède son propre sel, ses paramètres et sa séparation de domaine, indépendants du vérificateur serveur. Le serveur d'authentification reçoit le mot de passe : s'il est activement compromis, il peut le capturer et potentiellement ouvrir un coffre obtenu. OPAQUE, qui répond à un autre modèle d'authentification à mot de passe, n'est pas retenu en V1 ; aucune protection absolue contre un serveur actif n'est promise.
 
@@ -352,24 +352,28 @@ Protections attendues :
 - Accès contrôlé aux fichiers chiffrés.
 - Pas d'URL publique permanente.
 
-### 6.4. Notes éphémères
+### 6.4. Petits mots
 
 Menaces :
 
-- Conservation au-delà de la durée prévue.
-- Restauration d'une note expirée.
+- Conservation au-delà de la durée autorisée.
+- Restauration d'un original expiré ou d'une copie supprimée.
 - Présence involontaire dans les sauvegardes.
 - Exposition dans les notifications ou caches.
+- Déduction d'une lecture masquée par l'échéance, un changement de réglage ou une synchronisation tardive.
 
 Protections attendues :
 
-- Expiration après 24 heures.
-- Exclusion des sauvegardes.
+- Expiration de l'original selon la réciprocité des accusés de lecture et les [échéances fonctionnelles](../product/project-overview.md#74-petits-mots).
+- Conservation en archive et restauration limitées aux copies volontairement conservées dans Souvenirs communs et toujours autorisées.
+- Liaison durable entre l'original et ses copies internes pour appliquer les suppressions pour tous aux copies concernées.
 - Gestion de l'expiration côté serveur et client.
 - Suppression des données temporaires.
 - Gestion adaptée des clés éphémères.
 
 L'expiration ne peut pas empêcher un destinataire de copier le contenu avant sa disparition.
+
+La détermination authentifiée de la première consultation, sa coordination hors ligne et entre appareils, ainsi que l'application des changements d'accusés restent à concevoir et qualifier sans révéler un état de lecture masqué.
 
 ### 6.5. Multi-appareils
 
@@ -425,7 +429,8 @@ Protections attendues :
 - Versionnement du format.
 - Vérification de l'intégrité.
 - Restauration contrôlée.
-- Révocation explicite des appareils selon l'incident, distincte du changement ordinaire du mot de passe.
+- Révocation à la demande selon l'incident, distincte du changement ordinaire du mot de passe.
+- Dans le parcours de perte totale choisi explicitement, révocation systématique des anciens appareils après réussite de la récupération cryptographique et activation sécurisée du nouvel appareil. [Règle de récupération](encrypted-archive-and-recovery.md#6-récupération-après-perte-de-tous-les-appareils)
 
 Un coffre ou une enveloppe copiés permettent des essais hors ligne indépendants de la limitation de débit serveur. La résistance dépend du mot de passe, du KDF et de ses paramètres, ainsi que de la protection d'accès aux enveloppes. L'e-mail seul ne déchiffre pas le coffre après réinitialisation. Les données non sauvegardées et les secrets perdus peuvent être irrécupérables ; un ancien coffre authentique n'établit pas sa propre fraîcheur.
 
@@ -470,6 +475,7 @@ Protections attendues :
 - Contexte limité.
 - Zone de stockage distincte.
 - Accès réservé aux personnes autorisées.
+- Double authentification obligatoire des accès administratifs et de modération, y compris sur mobile.
 - Journal d'audit append-only.
 - Séparation des rôles.
 - Conservation limitée.

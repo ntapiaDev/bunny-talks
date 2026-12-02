@@ -1,6 +1,8 @@
 # Inscription HTTP et vérification e-mail — jalon 4.4C2A
 
-Implémentation locale pour revue critique. Aucun commit, aucune connexion HTTP ni création de session ajoutée. **4.4C2B n’est pas commencé.** L’inscription est désactivée par défaut ; ses deux routes répondent alors `503 SERVICE_UNAVAILABLE` aux corps valides. Ne pas activer une instance publique avant les qualifications d’exploitation décrites ci-dessous. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts.
+Ce rapport décrit l’inscription HTTP livrée en 4.4C2A. À cette étape, la connexion HTTP et la création de session relevaient du jalon suivant. La [connexion 4.4C2B](http-login.md) et l’[amorçage initial 4.4C3](http-initial-device-bootstrap.md) ont depuis été ajoutés dans leurs périmètres respectifs.
+
+L’inscription est désactivée par défaut. Ses deux routes répondent alors `503 SERVICE_UNAVAILABLE` aux corps valides. Ne pas activer une instance publique avant les qualifications d’exploitation décrites ci-dessous. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts.
 
 ## Audit initial
 

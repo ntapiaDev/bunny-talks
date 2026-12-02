@@ -2,7 +2,7 @@ import process from 'node:process';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { expect, it } from 'vitest';
 import { PrismaClient } from '../../../../generated/prisma/client.js';
-import { loadLocalEnv } from '../../../../local-env.mjs';
+import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import {
   validateTestDatabaseUrl,
   verifyTestDatabase,

@@ -1,0 +1,40 @@
+{
+  "abi": "x86_64",
+  "profiles": {
+    "standard": {
+      "package": "fr.bunnytalks.mobile",
+      "variant": "debug",
+      "crypto": null,
+      "https": false,
+      "metroPort": 8082
+    },
+    "standard-release": {
+      "package": "fr.bunnytalks.mobile",
+      "variant": "release",
+      "crypto": null,
+      "https": false,
+      "metroPort": null
+    },
+    "synthetic": {
+      "package": "fr.bunnytalks.mobile.cryptoqualification",
+      "variant": "debug",
+      "crypto": "synthetic",
+      "https": false,
+      "metroPort": null
+    },
+    "initialization": {
+      "package": "fr.bunnytalks.mobile.cryptoinitialization",
+      "variant": "debug",
+      "crypto": "initialization",
+      "https": false,
+      "metroPort": null
+    },
+    "initialization-https": {
+      "package": "fr.bunnytalks.mobile.cryptoinitialization",
+      "variant": "debug",
+      "crypto": "initialization",
+      "https": true,
+      "metroPort": 8083
+    }
+  }
+}

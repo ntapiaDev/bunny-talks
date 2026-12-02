@@ -23,7 +23,7 @@ L'archive doit conserver :
 - Les informations nécessaires à l'organisation chronologique des conversations.
 - Les données cryptographiques durables nécessaires à la continuité de l'identité du compte.
 
-Les messages éphémères sont exclus de l'archive permanente après leur expiration, conformément à leur fonctionnement.
+L'original d'un Petit mot suit les [échéances fonctionnelles](../product/project-overview.md#74-petits-mots). Seule une copie volontairement conservée avant l'expiration dans Souvenirs communs, dans les limites des autorisations, peut subsister dans l'archive. La provenance et la liaison fiable entre l'original et ses copies internes doivent être conservées au-delà de l'expiration de l'original pour que les suppressions pour tous s'appliquent aux copies concernées. La restauration n'a pas valeur de première consultation et ne renouvelle aucune échéance.
 
 Chaque utilisateur possède sa propre copie chiffrée des communications qu'il a envoyées ou reçues. La suppression personnelle d'une copie ne doit pas entraîner automatiquement la suppression de celle de l'autre correspondant.
 
@@ -88,9 +88,13 @@ La récupération ne doit pas nécessiter l'accès à un ancien appareil.
 
 Un coffre de récupération chiffré est donc indispensable.
 
-Avec le mot de passe connu, l'utilisateur s'authentifie, autorise son nouvel appareil par e-mail, puis déverrouille le coffre localement avec ce mot de passe. La révocation éventuelle des anciens appareils est une action distincte.
+Avec le mot de passe connu, l'utilisateur s'authentifie, autorise son nouvel appareil par e-mail, puis déverrouille le coffre localement avec ce mot de passe.
 
 Après oubli du mot de passe, la réinitialisation par e-mail ne déchiffre pas le coffre. L'utilisateur doit ensuite fournir sa clé de récupération aléatoire ou bénéficier d'une intervention cryptographiquement valide d'un appareil encore autorisé. Sans ces moyens, l'accès aux anciennes données ne peut pas être promis. Après perte totale des appareils, seule la clé de récupération permet ce parcours si le mot de passe est oublié.
+
+Lorsque l'utilisateur choisit explicitement le parcours de perte totale, la récupération cryptographique réussie et l'activation sécurisée du nouvel appareil entraînent systématiquement la révocation de tous les anciens appareils, que le coffre ait été ouvert avec le mot de passe ou la clé de récupération. Le nouvel appareil est conservé, les anciens sont exclus des accès et distributions futurs, et une alerte est émise. Une tentative échouée ne provoque aucune révocation prématurée. [Parcours de récupération](../product/project-overview.md#129-parcours-de-récupération)
+
+L'autorisation requise précède tout accès aux données protégées. Les modalités de transition et de reprise, les autorisations limitées à la tentative, la gestion des cinq places et les mécanismes transactionnels restent à concevoir et à qualifier.
 
 La clé de récupération doit être présentée dès l'inscription, accompagnée d'instructions pour la conserver hors du seul appareil. La restauration du coffre, de l'identité et des données sauvegardées reste à implémenter et à tester.
 
@@ -138,13 +142,13 @@ Le serveur ne doit pas avoir besoin de déchiffrer les contenus pour gérer les 
 La suppression d'un compte, d'une conversation ou d'un message doit suivre des règles explicites.
 
 - **Suppression personnelle :** la suppression demandée par un utilisateur concerne sa propre copie et son archive, selon les règles de propagation et de conservation retenues. Elle ne supprime pas automatiquement les copies ou archives des autres correspondants.
-- **Suppression pour tous :** fonctionnalité retenue pour les messages. Une demande valide doit entraîner immédiatement la suppression logique du message côté serveur et rendre ses copies chiffrées concernées inaccessibles par les accès ordinaires, puis propager la suppression aux appareils des participants. Les conditions d'utilisation et la frontière exacte de prise d'effet restent à spécifier et à tester.
+- **Suppression pour tous :** dès sa prise d'effet, une demande valide rend le contenu et ses copies chiffrées concernées inaccessibles par tout accès serveur ordinaire, y compris la consultation directe, la distribution et la restauration. La suppression se propage ensuite aux appareils concernés. La frontière technique de prise d'effet reste à spécifier et à tester. [Suppression pour tous](../product/project-overview.md#93-suppression-pour-tous)
 
 Les responsabilités suivantes doivent être assurées sans confondre leurs délais :
 
 1. **Serveur :** dès la prise d'effet de la demande, refuser l'accès et la distribution du message supprimé, y compris aux copies chiffrées conservées pour les participants. Traiter les opérations concurrentes afin d'éviter sa réapparition par une écriture ou une synchronisation tardive.
 2. **Appareils :** propager la demande authentifiée et supprimer les copies locales et éléments d'archive concernés. Un appareil hors ligne applique la suppression à sa reconnexion ; les reprises, échecs et éventuels accusés restent à concevoir.
-3. **Archives et sauvegardes :** conserver et propager les tombstones nécessaires pour qu'une restauration, y compris depuis un ancien snapshot ou une sauvegarde, n'expose pas à nouveau un message supprimé pour tous. Avant de rendre des contenus restaurés accessibles, prendre en compte les suppressions applicables ; définir le comportement lorsque leur état ne peut pas être établi, ainsi que leur durée de conservation et leur cohérence entre appareils.
+3. **Archives et sauvegardes :** conserver et propager les tombstones nécessaires pour qu'une restauration, y compris depuis un ancien snapshot ou une sauvegarde, n'expose pas à nouveau un contenu supprimé pour tous ou une copie interne concernée. Exclure également de la restauration tout contenu supprimé selon la portée de la demande et tout contenu expiré dont la conservation n'est pas autorisée, y compris l'original d'un Petit mot expiré. Avant de rendre des contenus restaurés accessibles, prendre en compte les suppressions applicables ; définir le comportement lorsque leur état ne peut pas être établi, ainsi que leur durée de conservation et leur cohérence entre appareils.
 4. **Effacement physique :** supprimer les objets chiffrés, copies et sauvegardes concernés selon les politiques de stockage, de purge et de conservation applicables. La suppression logique immédiate ne démontre pas un effacement physique instantané sur tous les supports ou appareils.
 
 Les mécanismes de tombstones, leur authentification, leur fraîcheur et le traitement des sauvegardes restent à concevoir et tester. Un serveur malveillant peut masquer une suppression ou présenter un ancien état ; sans référence fiable de fraîcheur, la détection d'une omission n'est pas garantie. L'effacement ne peut pas être imposé aux copies déjà exportées, enregistrées ou déchiffrées par un destinataire.
@@ -163,7 +167,7 @@ Les durées de conservation et les règles exactes de suppression devront être 
 Avant validation de l'architecture, les scénarios suivants doivent être testés :
 
 - Restauration sur un nouveau téléphone des contenus effectivement archivés et de leurs clés disponibles.
-- Récupération après perte du dernier appareil.
+- Récupération après perte totale des appareils, avec révocation de tous les anciens appareils après réussite de la récupération cryptographique et activation sécurisée du nouvel appareil, et sans révocation prématurée en cas d'échec.
 - Restauration des lettres et des messages de chat effectivement conservés.
 - Restauration des pièces jointes.
 - Récupération de l'identité cryptographique.
@@ -172,6 +176,7 @@ Avant validation de l'architecture, les scénarios suivants doivent être testé
 - Restauration après corruption de la base locale.
 - Restauration après corruption d'une sauvegarde.
 - Suppression pour tous : refus immédiat côté serveur, propagation après reconnexion et absence de réapparition après restauration d'une ancienne sauvegarde, y compris en cas de synchronisation concurrente.
+- Restauration d'une copie de Petit mot conservée selon les règles applicables, sans réapparition d'un original expiré ou d'une copie visée par une suppression pour tous.
 - Synchronisation de brouillons depuis plusieurs appareils.
 - Révocation d'un appareil perdu.
 - Ajout et révocation successifs d'appareils.

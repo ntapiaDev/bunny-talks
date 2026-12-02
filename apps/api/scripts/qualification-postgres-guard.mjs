@@ -118,3 +118,17 @@ export const qualificationPostgresIdentity = Object.freeze({
   dataDirectory,
   publicationPort,
 });
+const localDockerSocket = 'unix:///var/run/docker.sock';
+
+export function localDockerEnvironment(env) {
+  if (
+    (env.DOCKER_HOST && env.DOCKER_HOST !== localDockerSocket) ||
+    (env.DOCKER_CONTEXT && env.DOCKER_CONTEXT !== 'default')
+  )
+    throw new Error(
+      'Local PostgreSQL tooling requires the local Docker socket and default context.',
+    );
+
+  const { HOME, PATH, USER, LOGNAME, LANG } = env;
+  return { HOME, PATH, USER, LOGNAME, LANG, DOCKER_HOST: localDockerSocket };
+}

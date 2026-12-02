@@ -3,7 +3,7 @@ import process from 'node:process';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../../generated/prisma/client.js';
-import { loadLocalEnv } from '../../../local-env.mjs';
+import { loadLocalEnv } from '../../../scripts/local-env.mjs';
 import { verifyPassword } from '../../../src/auth/password-verifier.js';
 import { PostgresEmailRegistration } from '../../../src/auth/registration/postgres-email-registration.js';
 import { PostgresRegistrationLimits } from '../../../src/auth/registration/postgres-registration-limits.js';

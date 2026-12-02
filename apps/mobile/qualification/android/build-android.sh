@@ -12,18 +12,18 @@ usage() {
 profile=${1:-}
 [[ $# -ge 1 ]] || usage
 shift
-variant=debug
-package=fr.bunnytalks.mobile
-crypto=
-case "$profile" in
-  standard) ;;
-  standard-release) variant=release ;;
-  synthetic) crypto=synthetic; package+=.cryptoqualification ;;
-  initialization|initialization-https) crypto=initialization; package+=.cryptoinitialization ;;
-  *) usage ;;
-esac
+selection=$(env -i "PATH=$PATH" node --input-type=commonjs - "$script_dir/profiles.json" "$profile" <<'JS'
+const [path, name] = process.argv.slice(2);
+const { abi, profiles } = require(path);
+if (!Object.hasOwn(profiles, name)) process.exit(2);
+const { variant, package: id, crypto, https } = profiles[name];
+console.log([variant, id, crypto ?? '', abi, https].join('\n'));
+JS
+) || usage
+mapfile -t fields <<< "$selection"
+variant=${fields[0]} package=${fields[1]} crypto=${fields[2]} abi=${fields[3]} https=${fields[4]}
 ca_path=
-if [[ "$profile" == initialization-https ]]; then
+if [[ "$https" == true ]]; then
   if [[ $# == 0 ]]; then
     ca_path="${HOME:?}/.config/bunny-talks/qualification/tls/ca.pem"
     ca_dir=${ca_path%/*}
@@ -53,13 +53,13 @@ workers=${BUNNY_ANDROID_WORKERS:-2}
 [[ "$workers" =~ ^[1-9][0-9]?$ ]] || { echo 'BUNNY_ANDROID_WORKERS must be an integer from 1 to 99.' >&2; exit 2; }
 
 work=$(mktemp -d /tmp/bunny-android-build.XXXXXXXX)
-pending=
+publication=
 cleanup() {
   local result=$?
   if [[ "$result" != 0 ]]; then
     printf 'Android build failed (exit %s).\n' "$result" >&2
   fi
-  if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi
+  if [[ -n "$publication" ]]; then rm -rf -- "$publication"; fi
   rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -108,7 +108,8 @@ if [[ -n "${ANDROID_HOME:-}" && -n "${ANDROID_SDK_ROOT:-}" ]] &&
   exit 2
 fi
 aapt="$sdk/build-tools/36.0.0/aapt"
-[[ -x "$aapt" ]] || { echo 'Android Build Tools 36.0.0 (aapt) are required.' >&2; exit 2; }
+[[ -x "$aapt" && -x "${aapt%/*}/apksigner" ]] ||
+  { echo 'Android Build Tools 36.0.0 (aapt and apksigner) are required.' >&2; exit 2; }
 
 # Resolve the private output location before staging. Reject links and existing shared directories.
 output_dir="$HOME/.cache/bunny-talks/android"
@@ -134,24 +135,60 @@ printf '[android:build] Running Expo prebuild.\n' >&2
 "${clean_env[@]}" "${profile_env[@]}" node ./node_modules/expo/bin/cli prebuild --platform android --no-install \
   2>&1 | tee "$work/build.log" >&2
 cd android
-printf '[android:build] Compiling %s (x86_64) with %s Gradle workers.\n' "$variant" "$workers" >&2
+printf '[android:build] Compiling %s (%s) with %s Gradle workers.\n' "$variant" "$abi" "$workers" >&2
 "${clean_env[@]}" "${profile_env[@]}" ./gradlew --no-daemon "--max-workers=$workers" --console=plain --info \
-  "${init_scripts[@]}" -PreactNativeArchitectures=x86_64 ":app:assemble${variant^}" \
+  "${init_scripts[@]}" "-PreactNativeArchitectures=$abi" ":app:assemble${variant^}" \
   2>&1 | tee -a "$work/build.log" >&2
 
 apk="$PWD/app/build/outputs/apk/$variant/app-$variant.apk"
 printf '[android:build] Inspecting the APK.\n' >&2
-"${clean_env[@]}" bash "$script_dir/inspect-android.sh" "$aapt" "$apk" "$package" "$variant" "$work" "$ca" > "$work/inspection"
+"${clean_env[@]}" bash "$script_dir/inspect-android.sh" "$aapt" "$apk" "$package" "$variant" "$work" "$ca" "$abi" > "$work/inspection"
 if [[ -n "$ca" ]] && ! grep -E -- 'Command: .*export:embed .*--dev false([[:space:]]|$)' "$work/build.log" >/dev/null; then
   echo 'Gradle output does not confirm an embedded JS export with --dev false.' >&2
   exit 1
 fi
-digest=$(sha256sum -- "$apk")
-# Publish with a rename on the cache filesystem. Interrupted builds keep the previous APK.
+# The report is the commit point. Prepare the inactive slot without touching the
+# one named by the previous report. The legacy APK path is a separate hard link.
 printf '[android:build] Publishing the inspected APK.\n' >&2
-pending=$(mktemp "$output_dir/.$profile.XXXXXXXX")
-cp -- "$apk" "$pending"
-mv -fT -- "$pending" "$output_dir/$profile.apk"
+report="$output_dir/$profile.apk.json"
+publication=$(mktemp -d "$output_dir/.$profile.XXXXXXXX")
+[[ ! -L "$report" ]] || { echo 'Build report is a symlink.' >&2; exit 1; }
+cp -- "$apk" "$publication/apk"
+digest=$(sha256sum < "$publication/apk")
+digest=${digest%% *}
+slot=$("${clean_env[@]}" node --input-type=commonjs - \
+  "$report" "$publication/report" "$profile" "$package" "$variant" "$abi" "$digest" "$work" <<'JS'
+const fs = require('node:fs');
+const [report, pending, profile, id, variant, abi, sha256, work] = process.argv.slice(2);
+const first = profile + '.a.apk';
+const second = profile + '.b.apk';
+let apk = first;
+if (fs.existsSync(report)) {
+  const previous = JSON.parse(fs.readFileSync(report, 'utf8'));
+  if (previous.version !== 1 || previous.profile !== profile ||
+      (previous.apk !== first && previous.apk !== second)) {
+    throw new Error('Unrecognized previous Android build report');
+  }
+  apk = previous.apk === first ? second : first;
+}
+const inspection = (name) => {
+  const path = work + '/' + name + '.sha256';
+  return fs.existsSync(path) ? fs.readFileSync(path, 'utf8').trim() : null;
+};
+fs.writeFileSync(pending, JSON.stringify({
+  version: 1, profile, package: id, variant, abi, apk, sha256,
+  hermesSha256: inspection('hermes'),
+  caSha256: inspection('ca'),
+  signerSha256: inspection('signer'),
+}, null, 2) + '\n');
+console.log(apk);
+JS
+)
+ln -- "$publication/apk" "$publication/legacy"
+mv -fT -- "$publication/apk" "$output_dir/$slot"
+mv -fT -- "$publication/report" "$report"
+mv -fT -- "$publication/legacy" "$output_dir/$profile.apk"
 cat "$work/inspection"
-echo "SHA-256 APK: ${digest%% *}"
+echo "SHA-256 APK: $digest"
 echo "APK: $output_dir/$profile.apk"
+echo "Build report: $report"

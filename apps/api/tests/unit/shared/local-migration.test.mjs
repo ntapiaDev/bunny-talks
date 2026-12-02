@@ -3,8 +3,8 @@ import {
   validateLocalMigrationUrl,
   verifyQualificationContainer,
   verifyLocalMigrationConnection,
-} from '../../../migrate-local.mjs';
-import { validateQualificationVolume } from '../../../qualification-postgres-guard.mjs';
+} from '../../../scripts/migrate-local.mjs';
+import { validateQualificationVolume } from '../../../scripts/qualification-postgres-guard.mjs';
 
 it.each([
   undefined,

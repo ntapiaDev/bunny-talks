@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../../generated/prisma/client.js';
-import { loadLocalEnv } from '../../../local-env.mjs';
+import { loadLocalEnv } from '../../../scripts/local-env.mjs';
 import { createHttpApplication } from '../../../src/application.js';
 import {
   createPasswordVerifier,
@@ -430,7 +430,7 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
     await new Promise<void>((resolve, reject) =>
       probe.close((error) => (error ? reject(error) : resolve())),
     );
-    const child = spawn(process.execPath, ['server.mjs'], {
+    const child = spawn(process.execPath, ['scripts/server.mjs'], {
       env: {
         ...process.env,
         DATABASE_URL: db.url,

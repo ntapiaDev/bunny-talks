@@ -52,7 +52,7 @@ export function localExpoStorePaths(context: BootstrapStoreContext) {
   };
 }
 
-export type LocalStoreReservation =
+type LocalStoreReservation =
   | { readonly status: 'none' }
   | { readonly status: 'reserved'; readonly context: BootstrapStoreContext }
   | { readonly status: 'partial' }

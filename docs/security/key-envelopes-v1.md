@@ -47,7 +47,7 @@ Tous les champs ci-dessous sont obligatoires ; les noms anglais sont les noms su
 
 ## Opérations cryptographiques
 
-Le fournisseur actuel est Noble 2.4.0, déjà installé directement ; aucun ajout de dépendance. Les primitives ne sont pas réimplémentées.
+Noble 2.4.0 fournit les primitives JavaScript, dont Argon2id par défaut. Les fonctions qui dérivent une clé à partir du mot de passe acceptent aussi un fournisseur Argon2id injecté pour le même profil. Le [rapport Android](../development/native-argon2-qualification.md#intégration-expérimentale-dans-les-api-du-coffre) précise le périmètre expérimental du fournisseur natif. Les primitives ne sont pas réimplémentées.
 
 Pour le mot de passe, calculer Argon2id version 0x13 sur ses octets UTF-8, avec 65 536 Kio, trois passes, quatre voies, sel de 16 octets et sortie de 32 octets. Puis dériver la clé AEAD par HKDF-SHA-256 avec cette sortie, le même sel public, `info = UTF8(header.domain)` et une sortie de 32 octets. Pour la récupération, appliquer directement HKDF-SHA-256 à la clé aléatoire de 32 octets avec son sel et son domaine distinct. HKDF n'ajoute aucune entropie et ne remplace pas Argon2id pour un mot de passe.
 

@@ -9,7 +9,7 @@ import process from 'node:process';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { SMTPServer } from 'smtp-server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadLocalEnv } from '../../../local-env.mjs';
+import { loadLocalEnv } from '../../../scripts/local-env.mjs';
 import { SmtpRegistrationEmail } from '../../../src/auth/registration/smtp-registration-email.js';
 import { generateOpaqueToken } from '../../../src/auth/sessions/session-token.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';

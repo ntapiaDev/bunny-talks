@@ -1,15 +1,12 @@
 # Bunny Talks — Architecture technique
 
-**Version : 1.1 — Novembre 2026**
-
-**Statut : architecture de référence.** Le jalon 4.4C1 bis est une harmonisation historique, pas l'état courant complet du backend.
+**Version 1.2 — actualisée le 5 décembre 2026.** Architecture de référence. L'harmonisation avec le design system est définitivement acceptée le 5 décembre 2026. La feuille de route fixe l'ordre des réalisations et des qualifications. Le pilotage et les rapports associés précisent la portée des résultats acquis. [Feuille de route](../product/roadmap.md) · [Jalon courant](../development/current-milestone.md)
 
 ## 1. Objectifs architecturaux
 
 L'architecture de Bunny Talks doit répondre à plusieurs objectifs fondamentaux :
 
-- Permettre le développement d'une application mobile iOS et Android.
-- Préparer une future application web.
+- Concevoir et optimiser l'application mobile pour Android et iOS.
 - Garantir la confidentialité des communications privées grâce au chiffrement de bout en bout.
 - Permettre la gestion de plusieurs appareils par utilisateur.
 - Faciliter l'évolution indépendante des fonctionnalités.
@@ -24,18 +21,14 @@ L'architecture retenue est un **monolithe modulaire organisé en monorepo**, ave
 
 ### 2.1. Applications
 
-Les applications suivantes ont des responsabilités distinctes. `apps/mobile` contient des diagnostics Expo, dont une fixture HTTPS qualifiée sur AVD Android 17 et des diagnostics cryptographiques encore expérimentaux ; cela ne qualifie pas les parcours métier, iOS ou production. `apps/api` contient une API NestJS et la persistance Prisma/PostgreSQL pour sessions, inscription, connexion et amorçage initial ; les capacités activables et leurs limites sont précisées à la section 5.1. `apps/crypto-lab` n'est pas implémentée.
+| Application   | Responsabilité                                                      | Technologie                | État observé                                                                               |
+| ------------- | ------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------ |
+| `apps/api`    | HTTP et persistance métier                                          | NestJS, Prisma, PostgreSQL | Sessions, inscription, connexion et amorçage initial sous les conditions de la section 5.1 |
+| `apps/mobile` | Racine produit minimale et entrées de qualification Expo distinctes | React Native, Expo         | Diagnostics HTTPS et E2EE expérimentaux                                                    |
 
-| Application       | Responsabilité                                      | Technologie                | Statut                                                                         |
-| ----------------- | --------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------ |
-| `apps/api`        | API et persistance métier actuellement implémentées | NestJS ; Prisma/PostgreSQL | Routes expérimentales ; certaines sont désactivées ou interdites en production |
-| `apps/mobile`     | Client mobile et diagnostics                        | React Native, Expo         | Diagnostics expérimentaux ; preuve HTTPS Android limitée à une fixture         |
-| `apps/crypto-lab` | Banc d'essai et démonstration cryptographique       | À déterminer               | Prévu, non implémenté                                                          |
-| `apps/web`        | Application web future                              | À déterminer               | Différée                                                                       |
+Les preuves Android 3C3 et 3C4 concernent leurs candidates Initialization HTTPS Android Debug avec Hermes sur émulateur. Les campagnes iOS de transport et de runtime standard couvrent leurs propres bancs. Le parcours métier iOS reste verrouillé. La qualification de production et celle sur appareils physiques restent ouvertes. [Périmètres natifs](../development/mobile-qualification-prerequisites.md) · [Preuves HTTPS](../development/native-https-foundation.md)
 
-L'application mobile est prévue comme premier client du produit.
-
-L'application web sera développée ultérieurement, sans imposer de dépendance architecturale au client mobile.
+Le lancement public vise Android et iOS simultanément. Le client Web destiné aux utilisateurs est différé après la V1. Les besoins d'Android et d'iOS priment dans la conception, qui préserve l'indépendance du client mobile vis-à-vis du futur client Web. L’administration Web et les outils de modération mobiles font partie du périmètre fonctionnel de lancement. [Priorité mobile](../product/design-system.md#5-mobile-first-et-plateformes) · [Périmètre de lancement](../product/project-overview.md#171-première-version-publique)
 
 ### 2.2. Packages partagés
 
@@ -101,43 +94,23 @@ Expo Go ne constitue pas l'environnement de référence pour les fonctionnalité
 
 Les conventions communes à l’API et au mobile sont définies dans [l’ADR-005 accepté](decisions/005-monorepo-organization.md).
 
-L'arborescence ci-dessous présente la cible, avec les statuts actuels. Un répertoire local vide ne constitue pas une application ou un package implémenté ; sa présence n'est pas garantie dans un nouveau checkout Git.
+Le workspace compte deux applications et cinq packages. Les capacités natives Expo et les bancs de qualification se trouvent dans `apps/mobile`. L’API possède son schéma Prisma et ses migrations.
 
 ```text
-bunny-talks/
-├── apps/
-│   ├── api/                     # NestJS HTTP et persistance interne Prisma/PostgreSQL
-│   ├── mobile/                  # diagnostics Expo/Hermes ; Android partiellement qualifié
-│   ├── crypto-lab/              # prévu ; répertoire local vide
-│   └── web/                     # différé
-│
-├── packages/
-│   ├── contracts/               # présent ; contrats de publication du coffre
-│   ├── validation/              # présent
-│   └── crypto/
-│       ├── core/                # présent ; fondations
-│       ├── engine/              # présent ; expérimental
-│       ├── storage/             # prévu ; répertoire local vide
-│       ├── backup/              # présent ; expérimental
-│       └── devices/             # prévu ; répertoire local vide
-│
-├── docs/
-│   ├── product/
-│   ├── architecture/
-│   │   └── decisions/
-│   ├── security/
-│   └── development/
-│
-├── package.json
-├── pnpm-workspace.yaml
-├── pnpm-lock.yaml
-├── eslint.config.mjs
-├── tsconfig.base.json
-├── tsconfig.node.json
-└── tsconfig.bundler.json
+apps/
+├── api/                      # HTTP, persistance PostgreSQL et scripts propres à l’API
+└── mobile/                   # produit, modules natifs, scripts mobiles et qualification
+packages/
+├── contracts/
+├── validation/
+└── crypto/
+    ├── core/
+    ├── engine/
+    └── backup/
+scripts/                      # supervision, préparation et tests de l’outillage transversal
 ```
 
-Les répertoires sont initialisés progressivement, au moment où leurs responsabilités deviennent concrètes.
+[Frontières et organisation des tests](decisions/005-monorepo-organization.md#convention-retenue)
 
 ## 5. Architecture backend
 
@@ -154,7 +127,7 @@ Les domaines envisagés comprennent notamment :
 - Relations et demandes de contact.
 - Lettres.
 - Messagerie instantanée.
-- Notes éphémères.
+- Petits mots.
 - Médias.
 - Espaces partagés.
 - Modules collaboratifs.
@@ -167,6 +140,8 @@ Les domaines envisagés comprennent notamment :
 Ces domaines ne doivent pas devenir automatiquement des services indépendants.
 
 Ils restent des modules d'un même backend tant qu'une raison technique ou opérationnelle ne justifie pas leur séparation.
+
+La double authentification classique obligatoire des comptes ordinaires n'est pas prévue en V1. La double authentification est obligatoire pour les accès administratifs et de modération, y compris sur mobile.
 
 ### 5.2. Clean Architecture pragmatique
 
@@ -185,8 +160,11 @@ Les fonctions pures restent des fonctions. Les contrôleurs reçoivent des capac
 
 ```text
 apps/api/
+├── scripts/                    # compilation, démarrage, environnement et outils PostgreSQL/TLS
 ├── src/
 │   ├── app.module.ts, application.ts, config.ts, main.ts
+│   ├── http-error-filter.ts     # traduction globale des erreurs HTTP
+│   ├── http-transport.ts        # installation du filtre et des protections HTTP
 │   ├── auth/
 │   │   ├── password-verifier.ts
 │   │   ├── registration/        # identité, inscription HTTP, adaptateurs et budgets
@@ -197,7 +175,7 @@ apps/api/
 │   │   └── bootstrap/           # amorçage unique, transport et transaction complète
 │   └── shared/
 │       ├── database/            # propriétaire Prisma/pool et module de composition
-│       └── http/                # transport, erreurs et contrôle de politique d’entrée
+│       └── http/                # politique de lecture HTTP et contrôle d’entrée
 ├── tests/
 │   ├── unit/{auth,vault,shared}/
 │   ├── architecture/
@@ -245,17 +223,9 @@ Les schémas aléatoires sont créés uniquement dans la base locale dédiée `b
 
 Pour une nouvelle route, composer explicitement dans le module fonctionnel les méthodes, le parseur borné et la politique corps/query, puis valider les données avec les schémas Zod et les pipes natifs Nest. Les protections globales restent indépendantes : en-têtes sûrs, refus des en-têtes ambigus, timeouts, erreurs et politique proxy. Les routes sans entrée utilisent `jsonBodyPolicy()` puis `noInputPolicy(...)`. Les routes JSON sensibles appliquent la politique exacte de méthode et chemin. Le corps est limité à 8 Kio, avec 192 Kio pour les deux routes d’amorçage. Le parsing et la politique d’entrée précèdent l’authentification. Le guard global `HttpInputGuard` refuse un handler dont aucun middleware d’entrée n’a accepté la requête, même public. `acceptHttpInput` constate ce passage ; il ne valide aucun schéma et n’accorde aucune identité. Pour une route avec corps, il ne remplace jamais un schéma et un pipe de validation. Le contrôle de schéma reste à examiner dans chaque nouvelle route.
 
-La comparaison du build 4.4C1 révèle des variantes de casse et de slash final déjà acceptées par le routeur, malgré les réglages Express explicites. Les tests caractérisent ces variantes et les requêtes HEAD historiques pour la liveness et la session. Les routes JSON sensibles exigent leurs chemins exacts. Toute modification du routage historique reste une décision distincte.
+Les suites HTTP conservent les témoins historiques de casse, de slash final et de requête HEAD pour la liveness et la session. Elles exercent aussi une fixture de pipe de validation Nest avec un schéma partagé, distincte des routes actives. Les routes JSON sensibles ont des contrôles de méthode et de chemin explicites. [Suites d’intégration HTTP](../../apps/api/tests/integration/http)
 
-Une fixture non émise dans le build démontre `@Body({ schema, pipes: [new StandardSchemaValidationPipe()] })` avec un schéma Zod partagé, une limite de 16 Kio et un refus de query. Il n’existe ni registre de routes maison ni moteur de validation supplémentaire. Une limite de publication E2EE sera décidée avec son endpoint et ses contraintes, sans modifier silencieusement celles des sessions. Aucune route d’inscription ni de connexion n’est ajoutée ici.
-
-Restent différés : nouveaux modules Nest d’inscription/coffre/messagerie, organisation plus fine justifiée par leur volume futur, événements internes, infrastructure générique de ports, limites des publications, quotas et budgets Argon2id/anti-abus de 4.4C2. Les exigences TLS, qualification mobile et sécurité E2EE existantes demeurent ouvertes.
-
-Le contrôle de dépendances des tests API suit les imports et les entrées de packages, y compris les types. Les packages partagés n’importent aucune application. `contracts` décrit la forme des données échangées et `validation` exécute les contrôles Zod. L’API importe ces deux packages et `crypto-backup`. Le mobile utilise `crypto-engine`, `crypto-backup` et les entrées publiques du SDK. `crypto-engine` dépend de `crypto-core`, dont les sources restent indépendantes du SDK. Les manifests exposent les entrées construites sous `dist`. Les configurations de production excluent les tests. Les références croisées de fixtures du coffre et du moteur appartiennent aux qualifications.
-
-La résolution Metro de `jsonc-parser` vers `lib/esm/main.js` dépend du format de publication de la version 3.3.1, utilisée par `crypto-backup`. Les contrôles d’architecture couvrent les dépendances connues statiquement. Les imports dynamiques, les résolutions Metro et l’autolinking se vérifient dans leurs environnements d’exécution.
-
-L’audit de consolidation a retrouvé un usage pour chaque dépendance directe déclarée et a parcouru les 827 résolutions verrouillées. Les manifests et le lockfile sont conservés. L’alias OpenE2EE 14.4.0 sert aux tests de migration et au POC de comparaison. Les vecteurs Argon2id standalone justifient la dépendance directe à `@noble/hashes` dans le mobile. L’évaluation de leur retrait éventuel suit la séparation des diagnostics au prochain jalon. Les modules natifs se vérifient aussi via Gradle, CocoaPods et l’autolinking. [Plan d’isolation](../development/mobile-architecture.md#isolation-des-diagnostics-cryptographiques)
+Les manifests exposent les entrées de packages construites sous `dist`. Metro redirige l’entrée UMD de `jsonc-parser` 3.3.1 vers l’ESM fourni par le même package. Les contrôles d’architecture suivent les chemins qu’ils modélisent. Les exports Metro et les campagnes natives établissent la résolution JavaScript et l’autolinking dans leurs périmètres respectifs. [ADR-005](decisions/005-monorepo-organization.md) · [Audit des usages et dépendances](../development/mobile-structural-audit.md#suivi-du-lot-6a--hygiène-et-consolidation-finale)
 
 ## 6. Architecture des communications
 
@@ -280,9 +250,11 @@ Les trois canaux restent séparés :
 
 - Lettres.
 - Chat.
-- Notes éphémères.
+- Petits mots.
 
 Une boîte de réception globale pourra agréger leurs événements sans fusionner leurs historiques.
+
+Le cycle de vie d'un Petit mot dépend de la réciprocité des accusés de lecture. La prise en compte de la première consultation, la coordination multi-appareils et la confidentialité de l'expiration restent à concevoir et qualifier. Une copie volontairement conservée dans Souvenirs communs reste liée à l'original pour permettre la suppression pour tous après expiration. [Échéances](../product/project-overview.md#74-petits-mots) · [Règles de conservation](../security/encrypted-archive-and-recovery.md#2-contenu-de-larchive-personnelle)
 
 ### 6.2. Distribution multi-appareils
 
@@ -291,6 +263,8 @@ Les appareils de confiance d'un même compte partagent une identité cryptograph
 Un compte peut disposer au maximum de cinq appareils de confiance.
 
 Un appareil supplémentaire s'authentifie puis obtient une autorisation individuelle par lien e-mail à usage unique lié à sa demande, avant tout accès aux données protégées. Il peut ensuite déverrouiller localement le coffre avec le mot de passe et restaurer l'identité sans ancien appareil. Une archive chiffrée indépendante des sessions de transport est à étudier pour l'historique ; sa conception et sa récupération ne sont pas démontrées. Le transfert par QR code est facultatif et reporté. Le premier appareil d’un compte jamais initialisé suit l’amorçage 4.4B : e-mail déjà vérifié à l’inscription, session valide et mot de passe récent, sans seconde preuve e-mail automatique. Une perte totale d’appareils ne réouvre jamais cet amorçage.
+
+Dans le parcours de perte totale choisi explicitement, tous les anciens appareils sont révoqués après réussite de la récupération cryptographique et activation sécurisée du nouvel appareil. [Règle de récupération](../security/encrypted-archive-and-recovery.md#6-récupération-après-perte-de-tous-les-appareils)
 
 La distribution des messages doit tenir compte :
 
@@ -327,9 +301,11 @@ Cette séparation doit permettre de tester les comportements sans dépendre syst
 
 #### Principes durables de l'interface produit
 
-L'interface produit privilégie des composants de taille raisonnable, modulaires et à responsabilités claires, ainsi qu'une réutilisation maximale lorsqu'elle reste pertinente. Les fonctionnalités métier organisent leurs propres composants; présentation, logique applicative et infrastructure gardent des frontières explicites. La composition est préférée aux abstractions génériques excessives. Aucune classification Atomic Design en atomes, molécules, organismes ou templates, limite arbitraire de lignes ni multiplication artificielle de composants n'est imposée.
+Les composants propres à une fonctionnalité restent dans leur domaine. Présentation, logique applicative et infrastructure gardent des frontières explicites. L'interface privilégie la composition et regroupe les éléments selon leurs responsabilités concrètes.
 
-Bunny Talks se dotera de son propre design system cohérent, centralisant les design tokens, thèmes, couleurs, typographies, espacements et règles visuelles. Sa conception et son implémentation feront l'objet d'un périmètre ultérieur; aucun dossier, composant produit ni dépendance n'est créé par anticipation. Les choix UI doivent aussi favoriser la simplicité de maintenance, la mutualisation Android/iOS, l'accessibilité, la fluidité et la maîtrise de la consommation énergétique. `InitialDeviceQualificationApp` et les autres écrans de qualification restent expérimentaux et ne constituent pas des modèles d'organisation de l'interface produit.
+Le design system transversal fournit la configuration graphique, les éléments d'interface communs et les ressources partagées. Il reste indépendant des domaines, des services et de la composition applicative. Sa réalisation suit les besoins des écrans, selon les conventions du monorepo. [Architecture du design system](../product/design-system.md#3-architecture-du-design-system) · [ADR-005](decisions/005-monorepo-organization.md)
+
+`InitialDeviceQualificationApp` et les autres écrans de qualification restent expérimentaux et ne constituent pas des modèles d'organisation de l'interface produit.
 
 ### 7.1. Stockage local
 
@@ -373,9 +349,7 @@ Responsabilité :
 - Gestion des sessions.
 - Encapsulation du SDK choisi.
 
-Le moteur doit être accessible au travers d'interfaces définies par le cœur cryptographique.
-
-OpenE2EE Signal Protocol SDK 14.5.0 est un candidat en évaluation ; son utilisation en production n'est pas encore validée.
+La racine de `crypto-engine` expose la validation des paires brutes. L’entrée `/open-e2ee` porte l’adaptation au SDK 14.5.0. Les types et formats de stockage liés au SDK restent expérimentaux. [Entrées du moteur](decisions/001-crypto-packages.md#entrées-du-moteur-acceptées-au-lot-5) · [Conditions avant la messagerie et tout nouveau consommateur Argon2id concurrent](decisions/003-open-e2ee-evaluation.md#conditions-pour-la-messagerie-et-les-consommateurs-concurrents)
 
 ### `crypto/storage`
 
@@ -409,24 +383,9 @@ Responsabilité :
 
 Les frontières exactes entre ces packages pourront évoluer après validation du protocole.
 
-### 8.1. Laboratoire cryptographique
+### 8.1. Laboratoires cryptographiques
 
-`apps/crypto-lab` est prévu comme banc d'essai ; son répertoire local est actuellement vide.
-
-Il pourra permettre de tester :
-
-- Les identités.
-- Les échanges entre utilisateurs.
-- Les sessions.
-- La distribution multi-appareils.
-- Les sauvegardes.
-- La restauration.
-- Les révocations.
-- Les cas de panne.
-
-Il ne doit pas contenir d'implémentation cryptographique de production jetable.
-
-Toute logique réutilisable doit être développée directement dans les packages cryptographiques appropriés.
+Les preuves actuelles sont produites par les suites de packages et les entrées de qualification du mobile. Une application de laboratoire distincte reste une possibilité si de nouveaux scénarios la justifient. [Bancs et preuves](../development/mobile-structural-audit.md#suivi-du-lot-6a--hygiène-et-consolidation-finale)
 
 ## 9. Contrats et validation
 

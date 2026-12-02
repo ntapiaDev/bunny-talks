@@ -32,7 +32,6 @@ import {
   initializeLocalCrypto,
   initializeLocalCryptoForQualification,
   inspectExistingLocalInitialization,
-  readExistingBootstrapAttempt,
 } from '../../../src/vault/bootstrap/local-crypto-initialization';
 import {
   createNodeInitializationScenario,
@@ -305,7 +304,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
         dependencies,
       ),
     ).rejects.toMatchObject({ code: 'CONTEXT' });
-    await expect(readExistingBootstrapAttempt(invalid, dependencies)).rejects.toMatchObject({
+    await expect(inspectExistingLocalInitialization(invalid, dependencies)).rejects.toMatchObject({
       code: 'CONTEXT',
     });
     expect(() => createExistingBootstrapMetadataCapability(invalid, dependencies)).toThrow(
@@ -926,7 +925,10 @@ describe('local cryptographic initialization with SQLCipher', () => {
     const publication = Uint8Array.from(ready.publication);
     await ready.close();
 
-    const reopened = await readExistingBootstrapAttempt(context, fixture);
+    const reopened = await createExistingBootstrapMetadataCapability(
+      context,
+      fixture,
+    ).readAttempt();
     expect(reopened.operationMetadata).toBe(operation);
     expect(reopened.publicationBytes).toEqual(publication);
 
@@ -980,7 +982,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       },
     };
     const metadata = createExistingBootstrapMetadataCapability(context, duplicate);
-    await expect(readExistingBootstrapAttempt(context, duplicate)).rejects.toMatchObject({
+    await expect(metadata.readAttempt()).rejects.toMatchObject({
       code: 'UNAVAILABLE',
     });
     await expect(metadata.read()).rejects.toMatchObject({ code: 'UNAVAILABLE' });
@@ -1023,11 +1025,9 @@ describe('local cryptographic initialization with SQLCipher', () => {
         return store;
       },
     };
-    await expect(readExistingBootstrapAttempt(context, dependencies)).rejects.toMatchObject({
-      code: 'UNAVAILABLE',
-    });
-    expect(failedClose).toHaveBeenCalledOnce();
     const metadata = createExistingBootstrapMetadataCapability(context, dependencies);
+    await expect(metadata.readAttempt()).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+    expect(failedClose).toHaveBeenCalledOnce();
     await expect(metadata.read()).rejects.toMatchObject({ code: 'UNAVAILABLE' });
     expect(failedClose).toHaveBeenCalledOnce();
   });
@@ -1115,7 +1115,10 @@ describe('local cryptographic initialization with SQLCipher', () => {
     } finally {
       release();
     }
-    const reopened = await readExistingBootstrapAttempt(context, fixture);
+    const reopened = await createExistingBootstrapMetadataCapability(
+      context,
+      fixture,
+    ).readAttempt();
     expect(reopened).toEqual({
       publicationBytes: ready.publication,
       operationMetadata: 'journal-before-close',

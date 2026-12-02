@@ -15,7 +15,7 @@ export interface RegistrationEmailTransport {
   ): Promise<void>;
 }
 
-export interface RegistrationReceipt {
+interface RegistrationReceipt {
   readonly status: 'account-created';
   readonly accountId: string;
 }

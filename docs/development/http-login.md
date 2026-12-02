@@ -1,6 +1,6 @@
 # Connexion HTTP — Jalon 4.4C2B
 
-Implémentation locale pour revue critique, sans commit ni démarrage du jalon suivant. Login désactivé par défaut et activation refusée en mode production. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts.
+Ce rapport décrit l’ajout de la connexion HTTP en 4.4C2B. La connexion est désactivée par défaut et son activation est refusée en mode production. L’[amorçage du premier appareil par HTTP](http-initial-device-bootstrap.md) a été ajouté séparément en 4.4C3. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts.
 
 ## Audit des primitives locales
 
@@ -136,9 +136,9 @@ Alternatives écartées : appel direct de `createAfterAuthentication` après com
 
 ## Futur mobile et exposition publique
 
-Le mobile devra utiliser HTTPS, un stockage natif sécurisé des tokens et une UX tenant compte des réponses perdues, quotas et appareils abandonnés. Perdre une session sur le même téléphone ne prouve pas une nouvelle possession de son ancien appareil : le protocole indépendant de reconnexion reste à concevoir.
+Le client mobile doit utiliser HTTPS, un stockage natif sécurisé des tokens et une UX tenant compte des réponses perdues, quotas et appareils abandonnés. Une candidate expérimentale a depuis exercé la connexion et l’amorçage initial sur Android dans le [périmètre 3C3](native-argon2-qualification.md#validation-métier-de-la-candidate-consolidée--003-et-004). Perdre une session sur le même téléphone ne prouve pas une nouvelle possession de son ancien appareil : le protocole indépendant de reconnexion reste à concevoir.
 
-Le premier appareil utilisera ultérieurement l’exposition HTTP de l’amorçage 4.4B : session valide, mot de passe revérifié et publication initiale atomique, sans ancienne association d’amorçage réussie. Aucun endpoint correspondant n’est livré ici. Les appareils supplémentaires nécessitent leur parcours renforcé distinct avec approbation e-mail. `pending` ne donne accès qu’aux opérations explicitement permises ; `authorizedAt` ne prouve pas la possession E2EE.
+À l’étape 4.4C2B, l’amorçage 4.4B restait interne. Son [exposition HTTP en 4.4C3](http-initial-device-bootstrap.md) reprend les préconditions du premier appareil : session valide, mot de passe revérifié et publication initiale atomique, sans ancienne association d’amorçage réussie. Les appareils supplémentaires nécessitent leur parcours renforcé distinct avec approbation e-mail. `pending` ne donne accès qu’aux opérations explicitement permises ; `authorizedAt` ne prouve pas la possession E2EE.
 
 Avant exposition publique : garantie d’exécution/concurrence renforcée, TLS et proxy approuvés, protection réseau générale, supervision assainie des refus et pannes, rétention auditable, maintenance planifiée, tests de charge et de distribution temporelle, revue de sécurité et fermeture des prérequis cryptographiques applicables. Les tests locaux ne qualifient pas ces conditions.
 

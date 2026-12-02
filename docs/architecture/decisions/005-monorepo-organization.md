@@ -52,6 +52,7 @@ Les notions communes sont une session, le coffre, l’appareil, la publication i
 
 ```text
 apps/<application>/
+  scripts/                         # outillage propre à l’application
   src/
     <entrées et assemblage propres à la plateforme>
     auth/{sessions,login,registration,...}/
@@ -65,6 +66,8 @@ apps/<application>/
 ```
 
 Chaque domaine s’ouvre directement sous `src`. Les adaptateurs propres à un domaine restent près de lui. `shared/<responsabilité>` exige des usages transversaux réels. Le code de composition assemble les capacités au point d’entrée ou dans le domaine. Un dossier apparaît lorsqu’il contient une responsabilité nécessaire. Les composants React suivent le domaine qu’ils servent et le module Expo natif garde sa structure Kotlin et Swift.
+
+Les outils qui coordonnent plusieurs workspaces sont dans `scripts/` à la racine. Leurs tests sont dans `scripts/tests/unit/` et sont inclus dans `pnpm test` depuis la racine. `apps/api/scripts/` et `apps/mobile/scripts/` regroupent les outils propres à chaque application. Les pilotes, bancs et fixtures de qualification gardent leurs emplacements spécialisés. Les fichiers de configuration attendus par les outils, comme `apps/api/prisma.config.ts`, restent à la racine du workspace concerné.
 
 Les deux applications utilisent `tests/architecture`, `tests/unit` et `tests/integration`. Le mobile possède également `tests/qualification`. Les prérequis réels déterminent les sélections.
 
@@ -90,7 +93,7 @@ Une fixture propre à une famille reste dans son dossier `fixtures`. Le banc SQL
 - Les applications et les packages consomment les exports documentés des autres packages. Les packages ne dépendent d’aucune application, et les deux applications ne s’importent pas mutuellement. La qualification peut importer les capacités de l’application et les vecteurs JSON publics de `tests/fixtures` dans les packages. L’entrée produit reste indépendante des bancs.
 - Les règles pures et les DTO dépendent de types et fonctions stables. La présentation invoque les opérations applicatives. Les I/O privilégiées restent dans des adaptateurs assemblés sous contrôle explicite. Les contrôleurs restent sans accès direct à Prisma ni aux repositories privilégiés. La racine mobile et les écrans n’obtiennent ni le Bearer ni les capacités brutes d’écriture du store.
 - Les domaines consomment les capacités de `shared`. Ces capacités restent indépendantes des domaines et de l’assemblage applicatif. Elles peuvent dépendre de leur fournisseur, par exemple Prisma pour `shared/database`, Expo pour l’aléa ou le pont HTTPS mobile. Une dépendance vers un autre domaine passe par une capacité identifiée et des préconditions explicites. Dans l’API, les exceptions actuelles sont l’amorçage qui appelle les capacités désignées de l’authentification et la réauthentification qui appelle les capacités de préparation et de persistance du coffre. Sur mobile, le coffre utilise le workflow de session. Les vérifications d’autorisation, la propriété des stores et les transactions restent dans leurs domaines.
-- Les points de composition et les adaptateurs globaux peuvent connaître les domaines qu’ils assemblent. Dans l’API, `src/http-error-filter.ts` traduit les erreurs métier à la frontière publique et `src/http-transport.ts` installe le filtre et les protections du transport. La politique de lecture HTTP reste dans `shared/http`. Côté mobile, `shared/http/http-composition.ts` assemble le client générique et son pont natif sans dépendance de domaine. Les interfaces produit peuvent suivre les domaines qui les utilisent. Un design system transversal disposera de son propre périmètre lorsque plusieurs écrans en auront besoin.
+- Les points de composition et les adaptateurs globaux peuvent connaître les domaines qu’ils assemblent. Dans l’API, `src/http-error-filter.ts` traduit les erreurs métier à la frontière publique et `src/http-transport.ts` installe le filtre et les protections du transport. La politique de lecture HTTP reste dans `shared/http`. Côté mobile, `shared/http/http-composition.ts` assemble le client générique et son pont natif sans dépendance de domaine. Les interfaces produit peuvent suivre les domaines qui les utilisent. Le design system transversal disposera de son propre périmètre lorsque plusieurs écrans en auront besoin. [Frontières du design system](../../product/design-system.md#33-frontières-et-réutilisation)
 - Conserver les contrôles AST et les tests comportementaux aux frontières. Vérifier la résolution NodeNext ou Metro au point d’entrée réellement touché et l’autolinking avec ses preuves spécifiques. Pour les vérifications courantes, actualiser les sorties de packages dont les sources ont changé. [Compilation ciblée](../../../README.md#vérifications)
 
 ## Application au lot 4A

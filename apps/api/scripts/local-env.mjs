@@ -1,12 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { parseEnv } from 'node:util';
 import { URL } from 'node:url';
 
-const qualificationFile = resolve(homedir(), '.config/bunny-talks/qualification/api.env');
+export const qualificationEnvFile = resolve(homedir(), '.config/bunny-talks/qualification/api.env');
 const protectedKeys = new Set([
   'DATABASE_URL',
   'TEST_DATABASE_URL',
@@ -47,6 +57,9 @@ const httpFixtureOverrides = new Set([
 ]);
 
 export function validateSelectedEnvironment(fileEnvironment, shell = process.env) {
+  if ([fileEnvironment, shell].some((env) => env.NODE_TLS_REJECT_UNAUTHORIZED !== undefined))
+    throw new Error('Qualification requires normal certificate verification.');
+
   const vitestContext =
     typeof shell.VITEST_POOL_ID === 'string' &&
     /^\d+$/.test(shell.VITEST_POOL_ID) &&
@@ -112,11 +125,11 @@ export function selectedLocalEnvPath(env = process.env) {
   if (selected === undefined) {
     if (env.BUNNY_API_PROFILE !== undefined)
       throw new Error('Qualification profile requires an explicitly selected environment file');
-    return new URL('.env', import.meta.url);
+    return new URL('../.env', import.meta.url);
   }
-  if (resolve(selected) !== qualificationFile)
+  if (resolve(selected) !== qualificationEnvFile)
     throw new Error('Invalid selected API environment file');
-  return qualificationFile;
+  return qualificationEnvFile;
 }
 
 export function serializeQualificationEnvironment(values) {
@@ -130,7 +143,8 @@ export function serializeQualificationEnvironment(values) {
 }
 
 export function replaceQualificationTlsFiles(path, { certFile, keyFile, caFile }) {
-  const content = readFileSync(path, 'utf8');
+  const content = readPrivateEnvFile(path);
+  if (content === undefined) throw new Error('Selected API environment file is unavailable');
   const replacements = {
     API_TLS_CERT_FILE: certFile,
     API_TLS_KEY_FILE: keyFile,
@@ -176,30 +190,41 @@ export function replaceQualificationTlsFiles(path, { certFile, keyFile, caFile }
   }
 }
 
+export function readPrivateEnvFile(path) {
+  let descriptor;
+  try {
+    descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    if (error.code === 'ELOOP')
+      throw new Error('API environment file permissions are unsafe', { cause: error });
+    throw new Error('API environment file is unavailable', { cause: error });
+  }
+  try {
+    const file = fstatSync(descriptor);
+    if (!file.isFile() || (file.mode & 0o077) !== 0 || file.uid !== process.getuid())
+      throw new Error('API environment file permissions are unsafe');
+    return readFileSync(descriptor, 'utf8');
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
 export function readQualificationEnvironment(path, shell = process.env) {
-  let link;
   let directory;
   try {
     directory = lstatSync(resolve(path, '..'));
-    link = lstatSync(path);
   } catch (error) {
     throw new Error('Selected API environment file is unavailable', { cause: error });
   }
   if (
     !directory.isDirectory() ||
     (directory.mode & 0o077) !== 0 ||
-    directory.uid !== process.getuid() ||
-    !link.isFile() ||
-    (link.mode & 0o077) !== 0 ||
-    link.uid !== process.getuid()
+    directory.uid !== process.getuid()
   )
     throw new Error('Selected API environment file permissions are unsafe');
-  let content;
-  try {
-    content = readFileSync(path, 'utf8');
-  } catch (error) {
-    throw new Error('Selected API environment file is unavailable', { cause: error });
-  }
+  const content = readPrivateEnvFile(path);
+  if (content === undefined) throw new Error('Selected API environment file is unavailable');
   const fileEnvironment = parseEnv(content);
   if (fileEnvironment.BUNNY_API_PROFILE !== undefined)
     throw new Error('Qualification profile marker must not be stored in the environment file');
@@ -232,13 +257,8 @@ export function loadLocalEnv(path) {
     return;
   }
   // Keep the historical shell-over-dotenv precedence for the permanent profile.
-  let content;
-  try {
-    content = readFileSync(path, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
+  const content = readPrivateEnvFile(path);
+  if (content === undefined) return;
   const fileEnvironment = parseEnv(content);
   for (const [key, value] of Object.entries(fileEnvironment)) {
     if (process.env[key] === undefined) process.env[key] = value;

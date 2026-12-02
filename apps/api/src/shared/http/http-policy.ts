@@ -8,7 +8,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { json } from 'express';
 import { acceptHttpInput } from './http-input.guard.js';
 
-export const maxBodyBytes = 8192;
+const maxBodyBytes = 8192;
 
 /** Global transport protections run before any route-specific parsing. */
 export function httpPolicy(request: Request, response: Response, next: NextFunction): void {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-aapt=$1 apk=$2 package=$3 variant=$4 work=$5 ca=$6
+aapt=$1 apk=$2 package=$3 variant=$4 work=$5 ca=$6 abi=$7
 fail() { echo "APK inspection failed: $1" >&2; exit 1; }
 [[ -s "$apk" ]] || fail 'missing APK'
 "$aapt" dump badging "$apk" > "$work/badging"
@@ -9,7 +9,7 @@ fail() { echo "APK inspection failed: $1" >&2; exit 1; }
 "$aapt" dump resources "$apk" > "$work/resources"
 unzip -Z1 "$apk" > "$work/inventory"
 grep -F "package: name='$package' " "$work/badging" >/dev/null || fail 'application identity'
-grep -Fx "native-code: 'x86_64'" "$work/badging" >/dev/null || fail 'native ABI'
+grep -Fx "native-code: '$abi'" "$work/badging" >/dev/null || fail 'native ABI'
 if [[ "$variant" == debug ]]; then
   grep -Fx 'application-debuggable' "$work/badging" >/dev/null || fail 'Debug flag'
 elif grep -Fx 'application-debuggable' "$work/badging" >/dev/null; then
@@ -19,11 +19,19 @@ if grep -Ei '\.(key|p12|pfx|pkcs12|jks|keystore|pk8)$' "$work/inventory" >/dev/n
     grep -qi bunny_https_qualification "$work/resources" "$work/inventory"; then
   fail 'unexpected private-key filename or historical fixture resource'
 fi
+if ! signer=$("${aapt%/*}/apksigner" verify --print-certs "$apk" |
+  awk '/^Signer #[0-9]+ certificate SHA-256 digest: / { print $NF }') ||
+  [[ ! "$signer" =~ ^[0-9a-fA-F]{64}$ ]]; then
+  fail 'APK signature or signer digest'
+fi
+echo "${signer,,}" > "$work/signer.sha256"
+
 if [[ "$variant" == release || -n "$ca" ]]; then
   unzip -p "$apk" assets/index.android.bundle > "$work/hermes" || fail 'missing embedded bundle'
   magic=$(od -An -N8 -tx1 "$work/hermes" | tr -d ' \n')
   [[ "$magic" == c61fbc03c103191f ]] || fail 'bundle is not Hermes bytecode'
   digest=$(sha256sum -- "$work/hermes")
+  echo "${digest%% *}" > "$work/hermes.sha256"
   echo "SHA-256 Hermes: ${digest%% *}"
 fi
 
@@ -35,7 +43,7 @@ if [[ -z "$ca" ]]; then
   if [[ "$variant" == debug ]] && grep -Fx assets/index.android.bundle "$work/inventory" >/dev/null; then
     fail 'unexpected embedded bundle in a Metro profile'
   fi
-  echo "APK inspected: $package, $variant, x86_64."
+  echo "APK inspected: $package, $variant, $abi."
   exit 0
 fi
 
@@ -82,5 +90,10 @@ EOF_POLICY
 cmp -s "$work/network-expected" "$work/network-normalized" || fail 'compiled network trust policy differs'
 unzip -p "$apk" "res/raw/$raw.pem" > "$work/apk-ca" || fail 'missing packaged CA'
 cmp -s "$ca" "$work/apk-ca" || fail 'packaged CA does not match the supplied public certificate'
-openssl x509 -in "$work/apk-ca" -noout -fingerprint -sha256
-echo "APK inspected: $package, $variant, x86_64, embedded Hermes, scoped CA."
+fingerprint=$(openssl x509 -in "$work/apk-ca" -noout -fingerprint -sha256)
+digest=${fingerprint#*=}
+digest=${digest//:/}
+[[ "$digest" =~ ^[0-9a-fA-F]{64}$ ]] || fail 'invalid public CA digest'
+echo "${digest,,}" > "$work/ca.sha256"
+echo "$fingerprint"
+echo "APK inspected: $package, $variant, $abi, embedded Hermes, scoped CA."

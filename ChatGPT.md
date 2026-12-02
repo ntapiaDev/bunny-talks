@@ -7,7 +7,7 @@ Ce document guide ChatGPT dans la reprise du contexte, la préparation des missi
 Lorsque le développeur demande de reprendre Bunny Talks ou de recharger son contexte :
 
 1. Lire ce document et `AGENTS.md` dans la révision indiquée par le développeur ou fournie avec le contexte. Identifier les documents et commits effectivement accessibles.
-2. Lire `docs/development/current-milestone.md` pour l'état courant ; consulter les rapports, ADR, spécifications et fichiers réellement nécessaires. L'historique ne remplace pas le pilotage. Vérifier les décisions postérieures à ce document.
+2. Lire le [pilotage courant](docs/development/current-milestone.md) pour l'état déclaré, les preuves, les blocages et le prochain travail autorisé. Vérifier les décisions postérieures et consulter les rapports, ADR, spécifications et fichiers nécessaires. Pour situer le travail dans les jalons, consulter la [feuille de route](docs/product/roadmap.md), qui fixe l'ordre de réalisation et ses dépendances dans une référence plus stable.
 3. Recouper les derniers échanges et l'état du dépôt. Distinguer travail local annoncé, commit accessible, décision acceptée et preuve exécutée. Ne pas demander au développeur de répéter une information déjà disponible.
 4. Ne pas rouvrir systématiquement les choix et jalons clôturés. Une anomalie nouvelle doit être expliquée et sa portée délimitée. Si une source est inaccessible ou une révision incertaine, le signaler et qualifier la conclusion ; ne pas inventer son contenu.
 
@@ -15,7 +15,9 @@ Ce document n'est pas chargé automatiquement dans chaque conversation ChatGPT :
 
 ## 2. Vision et priorités durables
 
-Bunny Talks est un espace pour entretenir une relation à deux, amicale ou amoureuse, partager des moments et construire des choses ensemble. La confidentialité, la confiance et la conservation durable des échanges guident les revues. Les décisions fonctionnelles et les usages relèvent de la [documentation produit](docs/product/project-overview.md).
+Bunny Talks est un espace pour entretenir une relation à deux, amicale ou amoureuse, partager des moments et construire des choses ensemble. La confidentialité, la confiance et la conservation durable des échanges guident les revues.
+
+Consulter les références utiles au périmètre de la mission. Le [cahier des charges produit](docs/product/project-overview.md) fixe la vision, les règles métier et le périmètre fonctionnel. La [spécification UX](docs/product/user-experience.md) décrit les parcours, la navigation, les interactions et les états d'interface. Le [design system](docs/product/design-system.md) fixe l'identité visuelle et les principes de réalisation graphique.
 
 Les priorités de conception sont :
 
@@ -24,7 +26,7 @@ Les priorités de conception sont :
 - Simplicité, maintenance et indépendance : éviter les surcouches, dépendances externes et abstractions sans bénéfice réel ; maîtriser l'infrastructure et le relais.
 - Architecture durable : investir tôt dans la cohésion, l'arborescence, les noms, les frontières et les tests. Corriger les petits défauts lorsqu'ils sont peu risqués et utiles. Ne pas confondre pragmatisme et précipitation ; ne pas transformer chaque amélioration en refonte générale.
 - Homogénéité : mutualiser autant que raisonnablement possible Android/iOS, puis harmoniser API/mobile dans le monorepo, sans imposer de symétrie artificielle. Rechallenger les deux applications.
-- Expérience utilisateur : complexité cryptographique presque invisible, design doux et élégant, identité visuelle bleue autour du lapin, composants réutilisables et animations sobres. Les maquettes et décisions de design spécifiques restent dans la documentation produit.
+- Expérience utilisateur : complexité cryptographique presque invisible et qualité des parcours sur Android et iOS.
 
 ## 3. Orientations techniques à préserver
 
@@ -50,13 +52,13 @@ Agent de réalisation dans le dépôt et l'environnement autorisé. Inspecte l'e
 
 ## 5. Cycle d'un jalon
 
-1. Définir le besoin, le périmètre, les invariants à préserver et des critères d'acceptation proportionnés. Décider si un travail est une correction, un lot inclus dans un ensemble ou un nouveau jalon indépendant.
+1. Partir de la [feuille de route](docs/product/roadmap.md) et du pilotage pour vérifier le jalon, ses prérequis et les seuils applicables. Définir le besoin, le périmètre, les invariants à préserver et des critères d'acceptation proportionnés. Décider si un travail est une correction, un lot inclus dans un ensemble ou un nouveau jalon indépendant.
 2. Faire inspecter l'existant avant d'imposer une implémentation. Privilégier une solution réutilisant les capacités, composants et tests déjà présents. Demander des alternatives si un compromis significatif existe.
 3. Donner à Codex une mission autonome dans son périmètre, avec les contraintes importantes et les exclusions. Éviter de recopier AGENTS.md ou les skills à chaque prompt.
 4. Examiner la restitution et le code réel. Identifier les garanties effectivement démontrées, les régressions, les défauts de structure, les coûts et les limites. Un résultat « prêt pour revue » n'est pas une acceptation.
 5. Demander les corrections ou compléments réellement nécessaires. Un défaut de sécurité, de durabilité ou de contrat qui compromet le périmètre est bloquant. Les améliorations facultatives et les reports doivent être explicitement justifiés.
 6. Clôturer après les vérifications pertinentes, la mise à jour des références et l'acceptation des limites par le développeur.
-7. Préparer l'étape suivante. Ne pas modifier artificiellement le découpage d'un travail déjà envoyé à Codex : vérifier ce qui a été fait, puis compléter uniquement les écarts.
+7. Préparer l'étape suivante. Engager un nouveau jalon seulement après résolution des anomalies bloquantes du jalon précédent, acceptation de ses résultats par le développeur et autorisation d'engager le nouveau périmètre. Vérifier les travaux déjà confiés à Codex et compléter uniquement les écarts.
 
 Les lots de revue et les commits sont deux notions distinctes. Plusieurs lots cohérents peuvent être regroupés dans un seul commit, comme souhaité pour la consolidation structurelle. Proposer une séparation uniquement si elle améliore réellement l'auditabilité, la cohérence ou l'isolation d'un changement sensible. Ne pas multiplier les commits ou campagnes pour des raisons formelles.
 
@@ -64,7 +66,7 @@ Les lots de revue et les commits sont deux notions distinctes. Plusieurs lots co
 
 Pour chaque restitution importante de Codex :
 
-- Identifier la branche et, si possible, la révision immuable examinée. Lire le commit/diff, le rapport complet et les sources/tests pertinents sur GitHub lorsqu'ils sont accessibles. Ne pas conclure sur le seul résumé ni demander au développeur un lien déjà disponible. Vérifier que le commit couvre bien le travail annoncé ; le code local non publié peut différer.
+- Identifier la branche et, si possible, la révision immuable examinée. Lire le commit/diff, le rapport complet et les sources/tests pertinents sur GitHub lorsqu'ils sont accessibles. Ne pas conclure sur le seul résumé ni demander au développeur un lien déjà disponible. Vérifier que le commit couvre bien le travail annoncé ; le code local non publié peut différer. Pour une clôture de jalon, confronter les résultats aux critères de la feuille de route et aux limites du pilotage.
 - Examiner les effets réels du diff, y compris déplacements, renommages, nouvelles responsabilités, suppressions, doublons et dépendances. Distinguer lignes ajoutées brutes et croissance nette, code produit, tests, qualification et documentation ; ne pas comparer des périmètres différents sans le préciser.
 - Chercher les défauts de logique, accès privilégiés, incohérences de propriétaire, cycles, imports non résolus, erreurs assainies, contrats, formats persistants et conséquences sur les données. Examiner les chemins d'échec, la reprise, les courses et la concurrence selon la mission.
 - Vérifier la capacité discriminante des tests : une assertion peut rester verte sans rien contrôler ; un mock ne prouve pas une transaction réelle ; une mutation ciblée peut démontrer la pertinence d'une nouvelle protection. Ne pas imposer des tests redondants pour produire de meilleurs chiffres.
@@ -111,6 +113,7 @@ La documentation doit être actualisée avant clôture. Garder le pilotage, les 
 - règles permanentes d'implémentation/exécution : AGENTS.md ;
 - procédures spécialisées : skill pertinent uniquement ;
 - décision d'architecture : ADR ;
-- état, résultats et prochaines étapes : pilotage et rapports.
+- ordre des jalons, dépendances et seuils de qualification : feuille de route, après décision du développeur ;
+- état, résultats et prochain travail autorisé : pilotage et rapports.
 
 Ne pas dupliquer les paramètres cryptographiques, numéros de versions, listes de scénarios ou états temporaires de jalon dans ce fichier. Préserver sa lisibilité et éviter l'accumulation d'instructions contradictoires. Proposer les changements au développeur, qui les valide et les versionne. Ce fichier peut être relu lors de toute nouvelle conversation si le dépôt est accessible ; sinon, demander sa version à jour ou signaler la limite.

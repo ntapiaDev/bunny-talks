@@ -41,6 +41,7 @@ Thumbs.db
 # Temporary files
 .tmp/
 .temp/
+.bunny-build-*/
 
 # Prisma generated client
 /apps/api/generated/

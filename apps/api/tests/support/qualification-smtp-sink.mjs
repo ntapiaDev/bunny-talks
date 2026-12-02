@@ -6,7 +6,7 @@ import process from 'node:process';
 import { createSecureContext } from 'node:tls';
 import { pathToFileURL } from 'node:url';
 import { SMTPServer } from 'smtp-server';
-import { loadLocalEnv } from '../../local-env.mjs';
+import { loadLocalEnv } from '../../scripts/local-env.mjs';
 import { assertQualificationServerFiles } from '../../src/qualification-tls-files.ts';
 
 const host = '127.0.0.1';

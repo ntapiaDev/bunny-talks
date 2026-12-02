@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import * as crypto from 'node:crypto';
 import { encodeEnvelopePassword } from '@bunny-talks/crypto-backup';
 
-export type PasswordVerifierErrorCode =
+type PasswordVerifierErrorCode =
   'INVALID_PASSWORD' | 'INVALID_VERIFIER' | 'CRYPTO_UNAVAILABLE' | 'BUSY';
 
 export class PasswordVerifierError extends Error {

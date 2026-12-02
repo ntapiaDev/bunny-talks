@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { InitialVaultPublication } from '@bunny-talks/contracts';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client.js';
-import { loadLocalEnv } from '../../../../local-env.mjs';
+import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import * as passwords from '../../../../src/auth/password-verifier.js';
 import { PostgresSessionRepository } from '../../../../src/auth/sessions/postgres-session-repository.js';
 import { generateSessionToken } from '../../../../src/auth/sessions/session-token.js';

@@ -21,7 +21,7 @@ Le lot 0 est accepté. Le développeur confirme les six ZIP, leurs contrôles SH
 
 Emplacement local : `~/.local/share/bunny-talks/archives/https/`. Bundle : `bunny-talks-https-history.bundle`, SHA-256 `929890081bb68c0406da42cebbad58e5fce86d25ccf20702660866fbcf91b563`, 1 893 633 octets. L’inventaire `git-revisions.txt` contient 32 SHA complets : 30 révisions historiques et les clôtures documentaires `ba2c8d44f35e2eb46138e176e421345878f0990c` et `72ee385bb3a51c6bcf6eb34090b664f9e8d5c72a`. La restauration indépendante rapportée par le développeur n’a pas été répétée. Vingt-cinq des 30 révisions historiques ne sont pas des ancêtres de la révision terminale du laboratoire `610ac5362d60c41c8360a87e411ab786c319885e`.
 
-Les ZIP et le bundle visibles localement sont des copies WSL. Ne pas les traiter comme preuve de l’emplacement externe confirmé. Ne pas supprimer ni déplacer la copie indépendante.
+La copie WSL conserve le bundle et les trois ZIP `14717914245.zip`, `14722656618.zip` et `14723035221.zip` pour leurs sources historiques, relevés, manifestes ou binaires d’origine. Les trois ZIP Apple `15129922529.zip`, `15132180090.zip` et `15132880416.zip` ont été retirés de WSL après comparaison octet pour octet de leur seul rapport avec le fichier du dépôt. Le tableau et le manifeste conservent leurs empreintes historiques. La sauvegarde indépendante est préservée.
 
 ## ZIP, empreintes et restauration
 
@@ -51,7 +51,7 @@ La sauvegarde Git autonome suffit comme référence compacte; aucune branche ou 
 
 ## Éléments indisponibles
 
-Les archives d’actions et de builds temporaires ne sont pas nécessaires à la restauration des sources protégées. Les traces brutes, captures mémoire Perfetto et journaux privés ne sont pas dans cet index et ne doivent pas être publiés. Les quatre rapports actifs, les six ZIP et le bundle sont les preuves durables référencées ici.
+La restauration des sources protégées utilise le bundle. Les rapports du dépôt et les ZIP encore disponibles sont référencés ci-dessus. Les traces brutes, captures mémoire Perfetto et journaux privés restent dans leur emplacement privé.
 
 ## Rapports retirés de l’arbre actif
 

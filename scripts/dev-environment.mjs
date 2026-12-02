@@ -1,62 +1,57 @@
 import { execFile, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { lstatSync, readFileSync, rmSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { createConnection, createServer } from 'node:net';
-import { join, relative } from 'node:path';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { connect as connectTls } from 'node:tls';
 import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 
 /* global AbortController, AbortSignal */
-import { parseEnv, promisify } from 'node:util';
-import { inspectLocalDatabase, validateConfiguration } from './db-up.mjs';
-import { startStartupGuard } from './dev-startup.mjs';
-import { readQualificationEnvironment } from './local-env.mjs';
-import { checkQualificationTls, qualificationEnvFile } from './qualification-tls.mjs';
+import { promisify } from 'node:util';
+import {
+  inspectLocalDatabase,
+  readDatabaseEnvironment,
+  validateConfiguration,
+} from '../apps/api/scripts/db-up.mjs';
+import { openDevelopmentWorkspace } from './dev-workspace.mjs';
+import {
+  closeGroup,
+  controlDirectory,
+  developmentEnv as inherited,
+  developmentIdentity,
+  hasOwnedListener,
+  listeners,
+  metroPorts,
+  openControl,
+  watchSupervisor,
+} from './dev-startup.mjs';
+import { qualificationEnvFile, selectedLocalEnvPath } from '../apps/api/scripts/local-env.mjs';
+import { localDockerEnvironment } from '../apps/api/scripts/qualification-postgres-guard.mjs';
+import { checkQualificationTls } from '../apps/api/scripts/qualification-tls.mjs';
 
 const execute = promisify(execFile);
-const root = fileURLToPath(new URL('../..', import.meta.url));
+const root = fileURLToPath(new URL('../', import.meta.url));
 const api = join(root, 'apps/api');
 const mobile = join(root, 'apps/mobile');
 const host = '127.0.0.1';
 const uid = process.getuid();
-const checkout = createHash('sha256').update(root).digest('hex').slice(0, 16);
-const identity = `bunny-dev-${uid}-${checkout}`;
-const directory = join('/tmp', identity);
-const inherited = Object.fromEntries(
-  ['HOME', 'PATH', 'USER', 'LOGNAME', 'LANG']
-    .filter((key) => process.env[key] !== undefined)
-    .map((key) => [key, process.env[key]]),
-);
-const dockerEnv = { ...inherited, DOCKER_HOST: 'unix:///var/run/docker.sock' };
-const metroPort = 8082;
+const identity = developmentIdentity(root);
+const dockerEnv = localDockerEnvironment(inherited);
+const metroPort = metroPorts.standard;
 const smtpPort = 2465;
 const inboxPort = 8025;
-const protectedPorts = new Set([15432, 15433, 30443, metroPort, smtpPort, inboxPort]);
-// The detached service's IPC pipe closes if its supervisor dies unexpectedly.
-const watchSupervisor =
-  'data:text/javascript,' +
-  encodeURIComponent(
-    `import process from 'node:process';
-  if (process.env.BUNNY_DEV_SUPERVISED === '1' && process.channel) {
-    delete process.env.BUNNY_DEV_SUPERVISED;
-    process.on('disconnect', () => process.kill(-process.pid, 'SIGKILL'));
-    process.channel.unref();
-  }`,
-  );
-
+const protectedPorts = new Set([
+  15432,
+  15433,
+  30443,
+  ...Object.values(metroPorts),
+  smtpPort,
+  inboxPort,
+]);
 function parseCommand(args) {
   const [command, profile, ...extra] = args;
   if (
@@ -69,10 +64,9 @@ function parseCommand(args) {
 }
 
 function configuration(qualification) {
-  const env = qualification
-    ? readQualificationEnvironment(qualificationEnvFile, {})
-    : parseEnv(readFileSync(join(api, '.env'), 'utf8'));
   const profile = qualification ? 'qualification' : 'permanent';
+  const file = qualification ? qualificationEnvFile : selectedLocalEnvPath({});
+  const env = readDatabaseEnvironment(file, {}, profile);
   validateConfiguration(env, profile);
   if (
     !qualification &&
@@ -81,8 +75,6 @@ function configuration(qualification) {
     )
   )
     throw new Error('Standard API configuration includes experimental transport settings.');
-  if (env.NODE_TLS_REJECT_UNAUTHORIZED !== undefined)
-    throw new Error('Qualification requires normal certificate verification.');
   const port = Number(env.API_PORT ?? '3000');
   if (
     (env.API_HOST ?? host) !== host ||
@@ -93,25 +85,6 @@ function configuration(qualification) {
     throw new Error('Development API requires its own loopback address and port.');
   if (qualification) checkQualificationTls(env);
   return { env, port };
-}
-
-async function listeners(port) {
-  const { stdout } = await execute('ss', ['-H', '-ltnp', 'sport', '=', `:${port}`], {
-    env: inherited,
-    timeout: 3000,
-  });
-  return stdout.trim().split('\n').filter(Boolean);
-}
-
-async function hasOwnedListener(port, child) {
-  const rows = await listeners(port);
-  return (
-    rows.length === 1 &&
-    rows[0].trim().split(/\s+/)[3] === `${host}:${port}` &&
-    child.exitCode === null &&
-    child.signalCode === null &&
-    new RegExp(`\\bpid=${child.pid},`).test(rows[0])
-  );
 }
 
 function probeHttp(port, route, ca, valid) {
@@ -167,67 +140,6 @@ function probeSmtp(ca) {
   });
 }
 
-async function assertPrismaClientCurrent(run, work) {
-  const stale = () =>
-    new Error(
-      'Prisma client is missing or out of date. Run pnpm --filter @bunny-talks/api prisma:generate for this profile.',
-    );
-  const generated = join(api, 'generated/prisma');
-  const implementation = join(generated, 'internal/class.ts');
-  if (!existsSync(join(generated, 'client.ts')) || !existsSync(implementation)) throw stale();
-  // Prisma 7 emits the formatted schema as a JSON string in the generated client.
-  const embedded = /^\s*"inlineSchema": ("(?:[^"\\]|\\.)*"),?\s*$/m.exec(
-    readFileSync(implementation, 'utf8'),
-  )?.[1];
-  if (!embedded) throw stale();
-
-  const source = readFileSync(join(api, 'prisma/schema.prisma'));
-  const schema = join(work, 'schema.prisma');
-  const config = join(work, 'prisma.config.mjs');
-  writeFileSync(schema, source);
-  writeFileSync(config, "export default { schema: './schema.prisma' };\n");
-  await run(
-    'Prisma schema formatting',
-    [join(api, 'node_modules/.bin/prisma'), 'format', '--config', config],
-    undefined,
-    { quiet: true },
-  );
-  if (JSON.parse(embedded) !== readFileSync(schema, 'utf8')) throw stale();
-}
-
-function buildFingerprint({ outputs = true } = {}) {
-  const paths = [
-    'pnpm-lock.yaml',
-    'pnpm-workspace.yaml',
-    'package.json',
-    'tsconfig.base.json',
-    'tsconfig.node.json',
-    'apps/api/build.mjs',
-    'apps/api/package.json',
-    'apps/api/tsconfig.json',
-    'apps/api/src',
-    'apps/api/prisma/schema.prisma',
-    'apps/api/generated/prisma',
-  ];
-  if (outputs) paths.push('apps/api/dist');
-  for (const path of ['packages/contracts', 'packages/validation', 'packages/crypto/backup']) {
-    for (const entry of ['package.json', 'tsconfig.json', 'src']) paths.push(join(path, entry));
-    if (outputs) paths.push(join(path, 'dist'));
-  }
-  const hash = createHash('sha256').update(process.version);
-  function include(path) {
-    const entry = lstatSync(path, { throwIfNoEntry: false });
-    hash.update(relative(root, path) + '\0');
-    if (entry?.isDirectory()) {
-      for (const name of readdirSync(path).sort())
-        if (name !== '.dev-build') include(join(path, name));
-    } else if (entry?.isFile()) hash.update(readFileSync(path));
-    hash.update('\0');
-  }
-  for (const path of paths) include(join(root, path));
-  return hash.digest('hex');
-}
-
 function listen(server, address) {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -240,41 +152,6 @@ function listen(server, address) {
 
 function close(server) {
   return new Promise((resolve) => server.close(resolve));
-}
-
-function openControl(path, command) {
-  return new Promise((resolve, reject) => {
-    const socket = createConnection(path);
-    let response = '';
-    socket.setTimeout(command === 'down' ? 15000 : 6000, () =>
-      socket.destroy(new Error('Supervisor response timed out.')),
-    );
-    socket.on('error', (error) => {
-      if (['ENOENT', 'ECONNREFUSED'].includes(error.code)) resolve(undefined);
-      else reject(error);
-    });
-    socket.on('connect', () => socket.write(command + '\n'));
-    socket.on('data', (chunk) => {
-      response += chunk.toString();
-      if (response.length > 2048) socket.destroy(new Error('Invalid supervisor response.'));
-    });
-    socket.on('end', () => {
-      try {
-        resolve(JSON.parse(response || '{}'));
-      } catch {
-        reject(new Error('Invalid supervisor response.'));
-      }
-    });
-  });
-}
-
-function closeGroup(child, signal) {
-  if (!child.pid) return;
-  try {
-    process.kill(-child.pid, signal);
-  } catch (error) {
-    if (error.code !== 'ESRCH') throw error;
-  }
 }
 
 async function supervise(profileName, qualification, controlPath) {
@@ -294,6 +171,7 @@ async function supervise(profileName, qualification, controlPath) {
   const stop = new AbortController();
   let failure;
   let state = 'starting';
+  let readsOutputs = false;
   let finish;
   const finished = new Promise((resolve) => {
     finish = resolve;
@@ -318,7 +196,9 @@ async function supervise(profileName, qualification, controlPath) {
       socket.pause();
       const respond = (status, ok = true) => socket.end(JSON.stringify({ status, ok }));
       try {
-        if (command === 'down\n') {
+        if (command === 'outputs\n') {
+          socket.end(JSON.stringify({ readsOutputs }));
+        } else if (command === 'down\n') {
           state = 'stopping';
           shutdown();
           await finished;
@@ -408,41 +288,27 @@ async function supervise(profileName, qualification, controlPath) {
       );
     }
 
-    startup = startStartupGuard(identity + '-api-build', {
-      cwd: root,
-      env: inherited,
-      signal: stop.signal,
-    });
-    const work = await startup.ready;
-    const inputs = buildFingerprint({ outputs: false });
-    await assertPrismaClientCurrent(startup.run, work);
-    const stamp = join(api, 'dist/.dev-build');
-    const before = buildFingerprint();
-    const needsBuild = !existsSync(stamp) || readFileSync(stamp, 'utf8') !== before;
-    if (needsBuild) {
-      process.stdout.write('Building the API and its workspace dependencies.\n');
-      await startup.run('API build', [
-        'pnpm',
-        '--filter',
-        '@bunny-talks/api...',
-        '-r',
-        '--if-present',
-        'build',
-      ]);
-    }
-    if (inputs !== buildFingerprint({ outputs: false }))
-      throw new Error('API inputs changed during startup. Run dev:up again.');
-    if (needsBuild) writeFileSync(stamp, buildFingerprint());
+    startup = await openDevelopmentWorkspace(root, stop.signal);
+    await startup.prepare(qualification ? 'api' : 'standard');
+    startup.verify();
 
-    const { readHttpConfig } = await import('./dist/src/config.js');
+    const { readHttpConfig } = await import(
+      new URL('../apps/api/dist/src/config.js', import.meta.url).href
+    );
     readHttpConfig(qualification ? { ...env, BUNNY_API_PROFILE: 'qualification' } : env);
     const target = qualification ? { BUNNY_API_ENV_FILE: qualificationEnvFile } : {};
     await startup.run(
       'PostgreSQL',
-      [process.execPath, join(api, 'db-up.mjs'), ...(qualification ? ['--qualification'] : [])],
+      [
+        process.execPath,
+        join(api, 'scripts/db-up.mjs'),
+        ...(qualification ? ['--qualification'] : []),
+      ],
       { ...dockerEnv, ...target },
     );
 
+    startup.verify();
+    readsOutputs = true;
     const ca = qualification ? readFileSync(env.NODE_EXTRA_CA_CERTS) : undefined;
     const serviceEnv = { ...inherited, ...target };
     if (qualification) {
@@ -459,7 +325,7 @@ async function supervise(profileName, qualification, controlPath) {
         async () => (await probeSmtp(ca)) && (await probeHttp(inboxPort, '/messages')),
       );
     }
-    await startService('NestJS', join(api, 'server.mjs'), [], api, serviceEnv, [port], () =>
+    await startService('NestJS', join(api, 'scripts/server.mjs'), [], api, serviceEnv, [port], () =>
       probeHttp(port, '/health/live', ca, (body) => {
         try {
           return JSON.parse(body).status === 'ok';
@@ -468,8 +334,6 @@ async function supervise(profileName, qualification, controlPath) {
         }
       }),
     );
-    await startup.close();
-    startup = undefined;
     if (!qualification) {
       await startService(
         'Metro',
@@ -490,6 +354,9 @@ async function supervise(profileName, qualification, controlPath) {
       );
     }
 
+    startup.verify();
+    await startup.close();
+    startup = undefined;
     stop.signal.throwIfAborted();
     state = 'ready';
     process.stdout.write(
@@ -511,6 +378,7 @@ async function supervise(profileName, qualification, controlPath) {
     ]);
     for (const { child } of children) closeGroup(child, 'SIGKILL');
     await Promise.all(children.map(({ done }) => done));
+    readsOutputs = false;
     await startup?.close();
     finish();
     // Flush responses to pending dev:down requests before closing the socket.
@@ -529,11 +397,7 @@ async function main() {
   const { command, qualification } = parseCommand(process.argv.slice(2));
   const profile = qualification ? 'qualification' : 'permanent';
   const profileName = qualification ? 'Qualification' : 'Standard';
-  mkdirSync(directory, { recursive: true });
-  const metadata = lstatSync(directory);
-  if (!metadata.isDirectory() || metadata.uid !== uid || metadata.mode & 0o077)
-    throw new Error('Unsafe supervisor directory.');
-  const controlPath = join(directory, profile + '.sock');
+  const controlPath = join(controlDirectory(root), profile + '.sock');
   if (command === 'up') return supervise(profileName, qualification, controlPath);
   const response = await openControl(controlPath, command);
   if (response?.status) {

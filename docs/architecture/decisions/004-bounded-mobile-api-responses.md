@@ -38,6 +38,8 @@ Le plafond de 1 Mio s’applique à chaque réponse décodée d’une opération
 
 Les futurs parcours couvrent les Lettres asynchrones avec historique durable, le Chat instantané avec événements temps réel et les Petits mots éphémères de 24 heures. La conception devra permettre la distribution E2EE vers plusieurs appareils et les accusés de réception et de lecture. La livraison durable et la reprise après déconnexion exigent des garanties propres, indépendantes de la présence d’une connexion temps réel.
 
+> **Note historique non normative.** La mention de 24 heures reflète le contexte produit à la rédaction de l’ADR. Les échéances applicables figurent dans le [cahier des charges, § 7.4](../../product/project-overview.md#74-petits-mots).
+
 Le domaine de messagerie reste indépendant de HTTPS, du client natif et de WebSocket. L’infrastructure pourra choisir un transport adapté à chaque opération et appliquer une politique commune de sécurité et d’autorisation. Les futurs besoins concrets guideront la définition des interfaces.
 
 ## Alternatives

@@ -1,4 +1,4 @@
-export type VaultRepositoryErrorCode =
+type VaultRepositoryErrorCode =
   | 'INVALID_INPUT'
   | 'INVALID_PUBLICATION'
   | 'KEY_UNAVAILABLE'

@@ -1,9 +1,13 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  effectiveEnvironment,
+  readDatabaseEnvironment,
   startLocalDatabase,
   validateConfiguration,
-} from '../../../db-up.mjs';
+} from '../../../scripts/db-up.mjs';
+import { localDockerEnvironment } from '../../../scripts/qualification-postgres-guard.mjs';
 
 const admin = 'admin-fixture-password-123';
 const dev = 'dev-fixture-password-123';
@@ -103,24 +107,33 @@ describe('local database startup', () => {
     env.DATABASE_URL = env.DATABASE_URL.replace('%3A', '%ZZ');
     expect(() => validateConfiguration(env)).toThrow('Configuration PostgreSQL locale invalide');
   });
-  it('preserves shell precedence over file variables', () => {
-    const env = effectiveEnvironment('POSTGRES_USER=from_file\nPOSTGRES_DB=postgres\n', {
-      POSTGRES_USER: 'bunny_admin',
-    });
-    expect(env.POSTGRES_USER).toBe('bunny_admin');
-    expect(env.POSTGRES_DB).toBe('postgres');
-  });
-  it('keeps the permanent profile as the default and rejects qualification shell overrides', () => {
+  it('keeps standard shell precedence and refuses qualification destination overrides', () => {
     expect(validateConfiguration(fixture()).dev.port).toBe('15432');
-    expect(() =>
-      effectiveEnvironment(
-        'DATABASE_URL=dedicated\n',
-        {
-          DATABASE_URL: 'permanent',
-        },
-        'qualification',
-      ),
-    ).toThrow('Conflicting inherited qualification environment value');
+    const directory = mkdtempSync(join(tmpdir(), 'bunny-db-env-'));
+    const path = join(directory, 'api.env');
+    try {
+      writeFileSync(
+        path,
+        'POSTGRES_USER=from_file\nPOSTGRES_DB=postgres\nDATABASE_URL=dedicated\n',
+        { mode: 0o600 },
+      );
+      const env = readDatabaseEnvironment(path, { POSTGRES_USER: 'bunny_admin' }, 'permanent');
+      expect(env.POSTGRES_USER).toBe('bunny_admin');
+      expect(env.POSTGRES_DB).toBe('postgres');
+      expect(() =>
+        readDatabaseEnvironment(path, { DATABASE_URL: 'permanent' }, 'qualification'),
+      ).toThrow('Conflicting inherited API environment value');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+  it('uses the local Docker socket and refuses external destinations', () => {
+    const env = localDockerEnvironment({ DOCKER_CONTEXT: 'default', DATABASE_URL: 'fixture' });
+    expect(env.DOCKER_HOST).toBe('unix:///var/run/docker.sock');
+    expect(env).not.toHaveProperty('DOCKER_CONTEXT');
+    expect(env).not.toHaveProperty('DATABASE_URL');
+    for (const override of [{ DOCKER_HOST: 'tcp://127.0.0.1:2375' }, { DOCKER_CONTEXT: 'other' }])
+      expect(() => localDockerEnvironment(override)).toThrow('requires the local Docker socket');
   });
   it('accepts only the dedicated persistent qualification project, volume and replaced port', async () => {
     const env = qualificationFixture();

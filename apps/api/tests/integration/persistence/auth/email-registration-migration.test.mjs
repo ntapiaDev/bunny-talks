@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { URL } from 'node:url';
 import { test } from 'vitest';
-import { loadLocalEnv } from '../../../../local-env.mjs';
+import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import { openTestDatabase } from '../../../support/test-database-guard.mjs';
 
 loadLocalEnv();

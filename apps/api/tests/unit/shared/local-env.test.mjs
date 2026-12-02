@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
@@ -13,7 +21,7 @@ import {
   serializeQualificationEnvironment,
   replaceQualificationTlsFiles,
   validateSelectedEnvironment,
-} from '../../../local-env.mjs';
+} from '../../../scripts/local-env.mjs';
 
 test('loads a local env file while preserving injected variables', () => {
   const directory = mkdtempSync(join(tmpdir(), 'bunny-env-test-'));
@@ -25,12 +33,19 @@ test('loads a local env file while preserving injected variables', () => {
     delete process.env.BUNNY_API_ENV_FILE;
     delete process.env.BUNNY_TEST_FILE_VALUE;
     process.env.BUNNY_TEST_INJECTED_VALUE = 'injected';
-    writeFileSync(path, 'BUNNY_TEST_FILE_VALUE=from_file\nBUNNY_TEST_INJECTED_VALUE=from_file\n');
+    writeFileSync(path, 'BUNNY_TEST_FILE_VALUE=from_file\nBUNNY_TEST_INJECTED_VALUE=from_file\n', {
+      mode: 0o600,
+    });
     loadLocalEnv(path);
     assert.equal(process.env.BUNNY_TEST_FILE_VALUE, 'from_file');
     assert.equal(process.env.BUNNY_TEST_INJECTED_VALUE, 'injected');
     loadLocalEnv(join(directory, 'absent'));
     assert.throws(() => loadLocalEnv(directory));
+    const alias = join(directory, 'alias');
+    symlinkSync(path, alias);
+    assert.throws(() => loadLocalEnv(alias), /environment file permissions are unsafe/);
+    chmodSync(path, 0o644);
+    assert.throws(() => loadLocalEnv(path), /environment file permissions are unsafe/);
   } finally {
     if (previousSelectedPath === undefined) delete process.env.BUNNY_API_ENV_FILE;
     else process.env.BUNNY_API_ENV_FILE = previousSelectedPath;
@@ -55,13 +70,13 @@ test('selects only the durable user qualification environment path', () => {
   );
 });
 
-test('revalidates the selected environment across the Node process that loads Prisma config', () => {
+function withQualificationProcess(check) {
   const home = mkdtempSync(join(tmpdir(), 'bunny-qualification-home-'));
   const directory = join(home, '.config/bunny-talks/qualification');
   const path = join(directory, 'api.env');
   const database = 'postgresql://bunny_dev:fixture@127.0.0.1:15433/bunny_talks';
   const testDatabase = 'postgresql://bunny_test:fixture@127.0.0.1:15433/bunny_talks_test';
-  const loader = new URL('../../../local-env.mjs', import.meta.url).href;
+  const loader = new URL('../../../scripts/local-env.mjs', import.meta.url).href;
   const prismaConfig = new URL('../../../prisma.config.ts', import.meta.url).href;
   const env = { HOME: home, BUNNY_API_ENV_FILE: path };
   const load = `const { loadLocalEnv } = await import(${JSON.stringify(loader)}); loadLocalEnv();`;
@@ -72,9 +87,7 @@ test('revalidates the selected environment across the Node process that loads Pr
       timeout: 5000,
     });
   const marked = { ...env, BUNNY_API_PROFILE: 'qualification' };
-  try {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    assert.match(run(load, marked).stderr, /environment file is unavailable/);
+  const writeSelected = () =>
     writeFileSync(
       path,
       serializeQualificationEnvironment({
@@ -83,8 +96,31 @@ test('revalidates the selected environment across the Node process that loads Pr
       }),
       { mode: 0o600 },
     );
-    const result = run(
-      `${load}
+  try {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    check({
+      home,
+      path,
+      database,
+      testDatabase,
+      prismaConfig,
+      env,
+      load,
+      run,
+      marked,
+      writeSelected,
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+test('revalidates the selected environment across the Node process that loads Prisma config', () => {
+  withQualificationProcess(
+    ({ load, prismaConfig, testDatabase, database, run, env, writeSelected }) => {
+      writeSelected();
+      const result = run(
+        `${load}
       import assert from 'node:assert/strict';
       import { execFileSync } from 'node:child_process';
       const script = ${JSON.stringify(`
@@ -106,9 +142,17 @@ test('revalidates the selected environment across the Node process that loads Pr
       });
       loadLocalEnv();
       assert.equal(process.env.DATABASE_URL, ${JSON.stringify(database)});`,
-      env,
-    );
-    assert.equal(result.status, 0, result.stderr);
+        env,
+      );
+      assert.equal(result.status, 0, result.stderr);
+    },
+  );
+});
+
+test('refuses invalid qualification environments in a fresh Node process', () => {
+  withQualificationProcess(({ home, path, database, load, marked, run, writeSelected }) => {
+    assert.match(run(load, marked).stderr, /environment file is unavailable/);
+    writeSelected();
     assert.match(
       run(load, { HOME: home, BUNNY_API_PROFILE: 'qualification' }).stderr,
       /explicitly selected environment file/,
@@ -131,9 +175,7 @@ test('revalidates the selected environment across the Node process that loads Pr
     assert.match(run(load, marked).stderr, /Invalid qualification database destination/);
     writeFileSync(path, `DATABASE_URL='${database}'\nBUNNY_API_PROFILE='qualification'\n`);
     assert.match(run(load, marked).stderr, /profile marker must not be stored/);
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+  });
 });
 
 test('refuses inherited database, PostgreSQL and application secret values in qualification mode', () => {
@@ -164,6 +206,15 @@ test('refuses inherited database, PostgreSQL and application secret values in qu
   assert.throws(
     () => validateSelectedEnvironment(selected, { NODE_EXTRA_CA_CERTS: '/tmp/other-ca.pem' }),
     /Conflicting inherited API environment value/,
+  );
+  const tlsOverride = { NODE_TLS_REJECT_UNAUTHORIZED: '0' };
+  assert.throws(
+    () => validateSelectedEnvironment(selected, tlsOverride),
+    /certificate verification/,
+  );
+  assert.throws(
+    () => validateSelectedEnvironment({ ...selected, ...tlsOverride }, {}),
+    /certificate verification/,
   );
   assert.doesNotThrow(() => validateSelectedEnvironment(selected, {}));
   const vitest = { VITEST_POOL_ID: '1', VITEST_WORKER_ID: '1' };
@@ -293,7 +344,7 @@ test('refuses a missing or group-readable qualification environment file', () =>
     chmodSync(path, 0o640);
     assert.throws(
       () => readQualificationEnvironment(path, {}),
-      /Selected API environment file permissions are unsafe/,
+      /API environment file permissions are unsafe/,
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });

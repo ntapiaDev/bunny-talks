@@ -1,23 +1,25 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { homedir } from 'node:os';
-import { resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 import { parseEnv } from 'node:util';
 import pg from 'pg';
-import { loadLocalEnv } from './local-env.mjs';
+import {
+  qualificationEnvFile,
+  readPrivateEnvFile,
+  readQualificationEnvironment,
+  selectedLocalEnvPath,
+} from './local-env.mjs';
 import { validateLocalMigrationUrl } from './migrate-local.mjs';
 import {
+  localDockerEnvironment,
   validateLocalPostgresContainer,
   validateLocalPostgresVolume,
 } from './qualification-postgres-guard.mjs';
 export { validateQualificationContainer } from './qualification-postgres-guard.mjs';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
-const permanentEnvFile = fileURLToPath(new URL('./.env', import.meta.url));
-const qualificationEnvFile = resolve(homedir(), '.config/bunny-talks/qualification/api.env');
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const permanentEnvFile = fileURLToPath(selectedLocalEnvPath({}));
 const composeKeys = [
   'POSTGRES_USER',
   'POSTGRES_DB',
@@ -51,16 +53,11 @@ function assertPortAvailable(port) {
   });
 }
 
-export function effectiveEnvironment(fileContent, shell, profile = 'permanent') {
-  const file = parseEnv(fileContent);
-  if (profile === 'qualification') {
-    for (const key of [...composeKeys, 'DATABASE_URL', 'TEST_DATABASE_URL']) {
-      if (shell[key] !== undefined && shell[key] !== file[key])
-        throw new Error('Conflicting inherited qualification environment value');
-    }
-    return { ...shell, ...file };
-  }
-  return { ...file, ...shell };
+export function readDatabaseEnvironment(path, shell, profile) {
+  if (profile === 'qualification') return readQualificationEnvironment(path, shell);
+  const content = readPrivateEnvFile(path);
+  if (content === undefined) throw new Error('API environment file is unavailable');
+  return { ...parseEnv(content), ...shell };
 }
 
 export function validateConfiguration(env, profile = 'permanent') {
@@ -218,9 +215,10 @@ export function inspectLocalDatabase(profile, env = process.env) {
   const volumeName = qualification
     ? 'bunny-talks-3c2-qualification-data'
     : 'bunny-talks_bunny_postgres_data';
+  const dockerEnv = localDockerEnvironment(env);
   const docker = (args) =>
     execFileSync('docker', args, {
-      env,
+      env: dockerEnv,
       encoding: 'utf8',
       stdio: 'pipe',
       timeout: 15000,
@@ -254,7 +252,7 @@ export function inspectLocalDatabase(profile, env = process.env) {
 }
 
 async function main() {
-  const shell = { ...process.env };
+  const shell = process.env;
   const options = process.argv.slice(2);
   if (options.some((value) => value !== '--qualification') || options.length > 1)
     throw new Error('Unsupported database profile');
@@ -263,16 +261,15 @@ async function main() {
     throw new Error('Qualification requires an explicitly selected environment file');
   if (profile === 'permanent' && shell.BUNNY_API_ENV_FILE)
     throw new Error('An explicitly selected environment file requires --qualification');
-  loadLocalEnv();
-  const envFile = profile === 'qualification' ? qualificationEnvFile : permanentEnvFile;
-  const env = effectiveEnvironment(readFileSync(envFile, 'utf8'), shell, profile);
+  const dockerEnv = localDockerEnvironment(shell);
+  const env = readDatabaseEnvironment(selectedLocalEnvPath(shell), shell, profile);
   await startLocalDatabase(
     env,
     {
       compose(args, fixed = {}, selectedProfile = profile) {
         return execFileSync('docker', [...composeArgsFor(selectedProfile), ...args], {
           cwd: root,
-          env: { ...shell, ...fixed },
+          env: { ...dockerEnv, ...fixed },
           encoding: 'utf8',
           stdio: 'pipe',
           timeout: 90000,
@@ -344,6 +341,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       'Qualification container identity mismatch',
       'Standard PostgreSQL container or volume identity mismatch',
       'PostgreSQL port is unavailable',
+      'Local PostgreSQL tooling requires the local Docker socket and default context.',
       'Configuration Docker Compose incohérente',
       'Impossible de vérifier la configuration Docker Compose',
       'Échec du démarrage ou du healthcheck PostgreSQL',

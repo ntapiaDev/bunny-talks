@@ -21,7 +21,6 @@ import {
   createExistingBootstrapMetadataCapability,
   initializeLocalCrypto,
   isOwnedBootstrapCapability,
-  readExistingBootstrapAttempt,
 } from '../../../src/vault/bootstrap/local-crypto-initialization';
 import {
   createNodeInitializationScenario,
@@ -596,7 +595,8 @@ describe('initial device façade and receipts with SQLCipher', () => {
     ).rejects.toMatchObject({ code: 'CONTEXT' });
     expect(openExistingStore).toHaveBeenCalledOnce();
     expect(requestWithStatus).not.toHaveBeenCalled();
-    expect((await readExistingBootstrapAttempt(context, fixture)).operationMetadata).toBeNull();
+    const original = createExistingBootstrapMetadataCapability(context, fixture);
+    expect((await original.readAttempt()).operationMetadata).toBeNull();
   });
 
   it('recovers a durably prepared journal after SQLCipher closes without sending or writing', async () => {

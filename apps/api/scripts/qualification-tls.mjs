@@ -15,16 +15,19 @@ import {
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { readQualificationEnvironment, replaceQualificationTlsFiles } from './local-env.mjs';
+import {
+  qualificationEnvFile,
+  readQualificationEnvironment,
+  replaceQualificationTlsFiles,
+} from './local-env.mjs';
 import {
   assertPrivateDirectory,
   assertPrivateKey,
   assertQualificationServerFiles,
   durableTlsDirectory,
-} from './src/qualification-tls-files.ts';
+} from '../src/qualification-tls-files.ts';
 
 const tlsDirectory = durableTlsDirectory;
-export const qualificationEnvFile = join(dirname(tlsDirectory), 'api.env');
 const caFile = join(tlsDirectory, 'ca.pem');
 const san = 'IP:10.0.2.2,IP:127.0.0.1,DNS:localhost';
 const verification = ['verify', '-no-CApath', '-no-CAstore', '-x509_strict'];

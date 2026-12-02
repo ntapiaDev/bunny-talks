@@ -13,9 +13,9 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { serializeQualificationEnvironment } from '../../../local-env.mjs';
+import { serializeQualificationEnvironment } from '../../../scripts/local-env.mjs';
 
-const script = fileURLToPath(new URL('../../../qualification-tls.mjs', import.meta.url));
+const script = fileURLToPath(new URL('../../../scripts/qualification-tls.mjs', import.meta.url));
 let home;
 let apiEnv;
 let tls;
@@ -56,8 +56,8 @@ function validate(path = apiEnv) {
       '--input-type=module',
       '-e',
       `
-    import { checkQualificationTls } from ${JSON.stringify(new URL('../../../qualification-tls.mjs', import.meta.url).href)};
-    import { readQualificationEnvironment } from ${JSON.stringify(new URL('../../../local-env.mjs', import.meta.url).href)};
+    import { checkQualificationTls } from ${JSON.stringify(new URL('../../../scripts/qualification-tls.mjs', import.meta.url).href)};
+    import { readQualificationEnvironment } from ${JSON.stringify(new URL('../../../scripts/local-env.mjs', import.meta.url).href)};
     checkQualificationTls(readQualificationEnvironment(process.argv[1], {}));
   `,
       path,

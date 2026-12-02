@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../../../generated/prisma/client.js';
-import { loadLocalEnv } from '../../../../local-env.mjs';
+import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import { PostgresEmailRegistration } from '../../../../src/auth/registration/postgres-email-registration.js';
 import { PostgresRegistrationLimits } from '../../../../src/auth/registration/postgres-registration-limits.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';

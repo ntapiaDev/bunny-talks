@@ -5,6 +5,7 @@ import { URL, pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { loadLocalEnv } from './local-env.mjs';
 import {
+  localDockerEnvironment,
   validateQualificationContainer,
   validateQualificationVolume,
 } from './qualification-postgres-guard.mjs';
@@ -49,8 +50,14 @@ export async function verifyLocalMigrationConnection(client) {
 export const verifyQualificationContainer = validateQualificationContainer;
 
 function verifyQualificationDockerIdentity() {
-  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
   const envFile = process.env.BUNNY_API_ENV_FILE;
+  const dockerOptions = {
+    cwd: root,
+    env: localDockerEnvironment(process.env),
+    encoding: 'utf8',
+    stdio: 'pipe',
+  };
   const base = [
     'compose',
     '--project-directory',
@@ -64,24 +71,19 @@ function verifyQualificationDockerIdentity() {
     '-p',
     'bunny-talks-3c2-qualification',
   ];
-  const ids = execFileSync('docker', [...base, 'ps', '--all', '--quiet', 'postgres'], {
-    cwd: root,
-    encoding: 'utf8',
-    stdio: 'pipe',
-  })
+  const ids = execFileSync('docker', [...base, 'ps', '--all', '--quiet', 'postgres'], dockerOptions)
     .trim()
     .split(/\s+/)
     .filter(Boolean);
   if (ids.length !== 1) throw new Error('Qualification container identity mismatch');
-  const container = JSON.parse(
-    execFileSync('docker', ['inspect', ids[0]], { encoding: 'utf8', stdio: 'pipe' }),
-  )[0];
+  const container = JSON.parse(execFileSync('docker', ['inspect', ids[0]], dockerOptions))[0];
   verifyQualificationContainer(container, { requireRunning: true });
   const volume = JSON.parse(
-    execFileSync('docker', ['volume', 'inspect', 'bunny-talks-3c2-qualification-data'], {
-      encoding: 'utf8',
-      stdio: 'pipe',
-    }),
+    execFileSync(
+      'docker',
+      ['volume', 'inspect', 'bunny-talks-3c2-qualification-data'],
+      dockerOptions,
+    ),
   )[0];
   validateQualificationVolume(volume);
 }
@@ -107,7 +109,7 @@ export async function migrateLocal() {
   }
   // The CLI opens its own connections. Fixed credentials and server permissions remain essential.
   execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
-    cwd: new URL('.', import.meta.url),
+    cwd: new URL('../', import.meta.url),
     env: { ...process.env, DATABASE_URL: url.toString() },
     stdio: 'pipe',
   });

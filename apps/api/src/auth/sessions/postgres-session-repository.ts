@@ -14,7 +14,7 @@ import {
 
 export { sessionIsActive } from './session-lifecycle.js';
 
-export interface SessionPolicy {
+interface SessionPolicy {
   readonly absoluteMs: number;
   readonly idleMs: number | null;
 }

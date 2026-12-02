@@ -4,7 +4,7 @@ Statut : composition cryptographique implémentée pour revue sous Node, indépe
 
 ## API et garanties
 
-Les fonctions mot de passe et de composition acceptent désormais un dernier argument optionnel `Argon2idProvider` ; Noble reste le fournisseur par défaut. La publication serveur et les transactions restent à implémenter.
+Les fonctions mot de passe et de composition acceptent un dernier argument optionnel `Argon2idProvider`. Noble reste le fournisseur par défaut. Le package valide et compose les octets du coffre. Le [repository PostgreSQL](../development/transactional-vault-repository.md) fournit la persistance et les reçus de publication. Le [parcours d’amorçage initial](../development/http-initial-device-bootstrap.md) orchestre les préconditions et la publication dans sa transaction. La récupération métier complète reste à réaliser.
 
 La racine de `@bunny-talks/crypto-backup` expose :
 

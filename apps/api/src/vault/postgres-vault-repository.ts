@@ -39,7 +39,7 @@ import {
 
 export type { PreparedPasswordChange } from './prepared-password-change.js';
 
-export interface VaultTransactionOptions {
+interface VaultTransactionOptions {
   readonly maxWaitMs: number;
   readonly timeoutMs: number;
   readonly lockTimeoutMs: number;

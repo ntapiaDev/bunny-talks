@@ -1,6 +1,6 @@
 # Repository transactionnel du coffre — jalon 4.2B
 
-Statut historique : jalon terminé et commité (`90d8507`). Cette page décrit 4.2B ; les sessions et la réauthentification sont depuis livrées. L’[amorçage 4.4B](http-initial-device-bootstrap.md) compose désormais cette primitive interne, sans endpoint HTTP. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production.
+**Portée historique de 4.2B.** Ce jalon a livré le repository interne (`90d8507`). Les sessions et la réauthentification ont été ajoutées ensuite. L’amorçage 4.4B compose le repository dans une transaction applicative, exposée depuis par l’[endpoint d’amorçage initial 4.4C3](http-initial-device-bootstrap.md). SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production.
 
 ## Audit et structure
 

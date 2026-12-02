@@ -132,6 +132,28 @@ EXPO_NO_GIT_STATUS=1 pnpm --filter @bunny-talks/mobile test
 (cd apps/mobile/android && ./gradlew --offline --no-daemon :application-https:testDebugUnitTest)
 ```
 
+### Contrôler les ressources Android sans build
+
+Le contrôle Groovy exécute les callbacks des scripts `init.gradle` sur des doubles du DSL. Il vérifie la séparation des ressources et points d’entrée de qualification. Il ne lit aucun binaire et ne vérifie pas les certificats. Utiliser le répertoire `lib` d’une distribution Gradle installée. Le contrôle 6A a utilisé Gradle 9.3.1 avec Groovy 4.0.29 et Java 17.
+
+Depuis la racine, lancer chaque profil dans un environnement sans variables de qualification héritées. Donner à `GRADLE_LIB` le chemin absolu vers `lib` et à `generated` celui du répertoire temporaire préparé pour le profil. Passer les affectations indiquées après `env -i PATH="$PATH"` et avant `java`.
+
+```sh
+env -i PATH="$PATH" java -cp "$GRADLE_LIB/*" groovy.ui.GroovyMain \
+  apps/mobile/tests/qualification/tooling/verify-android-qualification-resources.groovy \
+  "$PWD/apps/mobile" "$profile" "$generated"
+```
+
+| Profil           | Affectations à ajouter                                                                                 | Contenu du répertoire temporaire                                                                                                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `standard`       | Aucune                                                                                                 | Vide                                                                                                                                                                                           |
+| `historical`     | `EXPO_PUBLIC_BUNNY_HTTPS_QUALIFICATION=1`, `BUNNY_HTTPS_STANDARD_JSON=1`                               | `raw/bunny_https_qualification_ca.pem` factice                                                                                                                                                 |
+| `synthetic`      | `BUNNY_CRYPTO_QUALIFICATION=synthetic`, `EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=synthetic`             | Vide                                                                                                                                                                                           |
+| `initialization` | `BUNNY_CRYPTO_QUALIFICATION=initialization`, `EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization`   | Vide                                                                                                                                                                                           |
+| `https`          | Variables d’`initialization` et `EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN=https://10.0.2.2:30443` | `raw/bunny_initialization_qualification_ca.pem` factice et copie du XML `qualification/android/initialization-https/res/xml/bunny_initialization_qualification_network_security.xml` du mobile |
+
+Les fichiers PEM factices contiennent seulement du texte non vide. Préparer des répertoires distincts pour les deux profils HTTPS. Dans le profil `https`, donner la valeur `synthetic` à la seule variable `EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION` pour vérifier que le script refuse spécifiquement l’incohérence de profil.
+
 ### Récupérer et interpréter les rapports
 
 Dans la page du run Actions, télécharger seulement l’artefact assaini `ios-https-urlsession-<run>-<tentative>`, `ios-standard-runtime-c1-<run>-<tentative>` ou `ios-standard-https-lab-<run>-<tentative>`. Pour le télécharger en CLI, utiliser `gh run download <run> -n <nom-artefact> -D <répertoire-temporaire>`. Comparer la révision, le profil, la complétude et les étapes à la mission, puis lire `report.json`. `PASS` concerne le périmètre déclaré. `FAIL` signale une contradiction ou un critère non satisfait. `NOT_RUN` signale un essai non exécuté ou une preuve indisponible ou insuffisante. Une collecte incomplète ne valide jamais un résultat. Le laboratoire peut passer ses 16 observations HTTPS tout en restant globalement `NOT_RUN` lorsque la comparaison SwiftDriver n’est pas disponible.
@@ -142,7 +164,7 @@ Pour une nouvelle campagne, conserver la recette et les résultats assainis néc
 
 Restent hors preuve : parcours métier iOS, comparaison exhaustive SwiftDriver, exécution iOS 16.4, appareil physique, trajet TLS déployé, confinement complet, mémoire, performance et énergie. Le verrou iOS n’est pas ouvert.
 
-Le lot 0 est accepté. Six ZIP et `bunny-talks-https-history.bundle` sont conservés dans `~/.local/share/bunny-talks/archives/https/`; le développeur confirme également la sauvegarde indépendante hors WSL. Les SHA des 30 révisions historiques et les deux révisions documentaires, leurs runs, empreintes et procédures de restauration sont consignés dans l’[index de conservation](https-archive-index.md). Le bundle restauré couvre 32/32 révisions; 25 des 30 révisions historiques ne sont pas ancêtres de la révision terminale du laboratoire. Une copie locale WSL seule n’est pas une sauvegarde indépendante.
+Le lot 0 est accepté. Le bundle `bunny-talks-https-history.bundle` et trois ZIP historiques restent dans `~/.local/share/bunny-talks/archives/https/`. Les trois rapports Apple sont conservés dans le dépôt. Le développeur a confirmé la sauvegarde indépendante hors WSL. Le bundle restauré couvre 32 révisions sur 32. Vingt-cinq des 30 révisions historiques ne sont pas ancêtres de la révision terminale du laboratoire. Les révisions, runs, empreintes et procédures de restauration figurent dans l’[index de conservation](https-archive-index.md).
 
 Pour retrouver une source historique, utiliser une copie de travail isolée restaurée depuis le bundle et vérifier le SHA complet de la révision visée. La procédure de restauration et l’intégrité du bundle ont été confirmées par le développeur; elles n’ont pas été rejouées pendant le nettoyage. Les rapports de qualification essentiels restent dans le dépôt; les prototypes, recettes détaillées et historiques de travail résident dans les révisions protégées.
 

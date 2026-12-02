@@ -11,7 +11,7 @@ import { ModulesContainer, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../../generated/prisma/client.js';
-import { loadLocalEnv } from '../../../local-env.mjs';
+import { loadLocalEnv } from '../../../scripts/local-env.mjs';
 import { createHttpApplication } from '../../../src/application.js';
 import { PostgresSessionRepository } from '../../../src/auth/sessions/postgres-session-repository.js';
 import { SessionModule } from '../../../src/auth/sessions/session.module.js';
@@ -622,7 +622,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     await new Promise<void>((resolve, reject) =>
       probe.close((error) => (error ? reject(error) : resolve())),
     );
-    const child = spawn(process.execPath, ['server.mjs'], {
+    const child = spawn(process.execPath, ['scripts/server.mjs'], {
       env: {
         ...process.env,
         DATABASE_URL: db.url,

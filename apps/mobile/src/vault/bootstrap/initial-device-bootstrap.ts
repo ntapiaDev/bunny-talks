@@ -16,7 +16,7 @@ export interface PreparedInitialBootstrap {
 }
 
 /** A verifier must produce this binding only after opening the recovery envelope locally. */
-export interface RecoveryKeyVerification {
+interface RecoveryKeyVerification {
   readonly method: 'account-vault-v1-recovery-open';
   readonly account: string;
   readonly vaultId: string;
@@ -197,7 +197,7 @@ async function confirmBackup(
   return prepared;
 }
 
-export type InitialBootstrapOutcome =
+type InitialBootstrapOutcome =
   | { readonly status: 'unknown' }
   | {
       readonly status: 'rejected';

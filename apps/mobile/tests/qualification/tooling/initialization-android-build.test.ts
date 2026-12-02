@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
   cpSync,
@@ -36,6 +37,32 @@ beforeAll(() => {
   const tools = join(sdk, 'build-tools/36.0.0');
   mkdirSync(tools, { recursive: true });
   mkdirSync(home);
+  mkdirSync(join(fixture, 'bin'));
+  writeFileSync(
+    join(fixture, 'bin/mv'),
+    `#!/usr/bin/env bash
+if [[ -f "$HOME/interrupt-publication" && "${'$'}{!#}" == *.apk.json ]]; then
+  kill -TERM "$PPID"
+  exit 1
+fi
+if [[ -f "$HOME/interrupt-legacy" && "${'$'}{!#}" == */standard.apk ]]; then
+  kill -TERM "$PPID"
+  exit 1
+fi
+exec /usr/bin/mv "$@"
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(tools, 'apksigner'),
+    `#!/usr/bin/env bash
+set -eu
+[[ "$1" == verify && "$2" == --print-certs && -s "$3" ]]
+[[ ! -e "$HOME/fail-signature" ]]
+echo 'Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}'
+`,
+    { mode: 0o700 },
+  );
   writeFileSync(
     join(android, 'stage-android.sh'),
     `set -eu
@@ -121,6 +148,9 @@ import sys, zipfile
 apk, package, variant, ca = sys.argv[1:]
 with zipfile.ZipFile(apk, 'w') as archive:
     archive.writestr('metadata', f"{package} {variant}")
+    generation = Path.home() / 'generation'
+    if generation.exists():
+        archive.writestr('fixture-generation', generation.read_bytes())
     if ca or variant == 'release':
         archive.writestr('assets/index.android.bundle', bytes.fromhex('c61fbc03c103191f') + b'https://10.0.2.2:30443')
     if ca:
@@ -223,7 +253,7 @@ afterAll(() => {
 function buildEnvironment(): NodeJS.ProcessEnv {
   return {
     HOME: home,
-    PATH: process.env.PATH,
+    PATH: join(fixture, 'bin') + ':' + process.env.PATH,
     NODE_ENV: 'development',
     ANDROID_HOME: sdk,
     BUNNY_CRYPTO_QUALIFICATION: 'inherited-profile',
@@ -239,6 +269,10 @@ function build(args: string[]) {
 
 function apk(profile: string) {
   return join(home, '.cache/bunny-talks/android', profile + '.apk');
+}
+
+function readReport(profile: string) {
+  return JSON.parse(readFileSync(apk(profile) + '.json', 'utf8'));
 }
 
 function expectOnlyOwnedStageCleaned() {
@@ -280,7 +314,7 @@ describe('Android profile packaging', () => {
   );
 
   it.each(['standard', 'standard-release', 'synthetic', 'initialization', 'initialization-https'])(
-    'inspects and retains only the APK for %s',
+    'publishes the inspected APK and matching report for %s',
     (profile) => {
       const defaultCa = join(home, '.config/bunny-talks/qualification/tls');
       mkdirSync(defaultCa, { recursive: true, mode: 0o700 });
@@ -291,6 +325,21 @@ describe('Android profile packaging', () => {
       expect(statSync(join(apk(profile), '..')).mode & 0o777).toBe(0o700);
       expect(result.stdout).toContain('SHA-256 APK:');
       expect(result.stdout).toContain(apk(profile));
+      const report = readReport(profile);
+      const candidate = join(apk(profile), '..', report.apk);
+      expect(statSync(candidate).ino).toBe(statSync(apk(profile)).ino);
+      expect(statSync(apk(profile) + '.json').mode & 0o777).toBe(0o600);
+      expect(report).toMatchObject({
+        version: 1,
+        profile,
+        sha256: createHash('sha256').update(readFileSync(candidate)).digest('hex'),
+        signerSha256: 'a'.repeat(64),
+      });
+      if (profile === 'initialization-https') expect(report.caSha256).toMatch(/^[a-f0-9]{64}$/u);
+      else expect(report.caSha256).toBeNull();
+      if (['standard-release', 'initialization-https'].includes(profile))
+        expect(report.hermesSha256).toMatch(/^[a-f0-9]{64}$/u);
+      else expect(report.hermesSha256).toBeNull();
       expectOnlyOwnedStageCleaned();
     },
   );
@@ -315,7 +364,12 @@ describe('Android profile packaging', () => {
     try {
       for await (const line of createInterface({ input: child.stderr })) {
         lines.push(line);
-        if (line === 'simulated Expo output') writeFileSync(expoGate, '');
+        if (line === 'simulated Expo output') {
+          const competing = build(['standard']);
+          expect(competing.status).toBe(1);
+          expect(competing.stderr).toContain('already running');
+          writeFileSync(expoGate, '');
+        }
         if (line === 'simulated Gradle output') writeFileSync(gradleGate, '');
       }
       expect(await closed, lines.join('\n')).toEqual([0, null]);
@@ -330,13 +384,67 @@ describe('Android profile packaging', () => {
     }
   });
 
+  it('keeps the previous reported candidate when interrupted before committing the next slot', () => {
+    const profile = 'standard';
+    const target = apk(profile);
+    const previous = readReport(profile);
+    const previousBytes = readFileSync(target);
+    const marker = join(home, 'interrupt-publication');
+    writeFileSync(join(home, 'generation'), 'next synthetic build');
+    writeFileSync(marker, '');
+    try {
+      const result = build([profile]);
+      expect(result.status, result.stderr).toBe(143);
+      expect(readReport(profile)).toEqual(previous);
+      expect(readFileSync(join(target, '..', previous.apk))).toEqual(previousBytes);
+      expect(readFileSync(target)).toEqual(previousBytes);
+      expectOnlyOwnedStageCleaned();
+    } finally {
+      rmSync(marker);
+    }
+    const result = build([profile]);
+    expect(result.status, result.stderr).toBe(0);
+    const current = readReport(profile);
+    expect(current.apk).not.toBe(previous.apk);
+    expect(current.sha256).not.toBe(previous.sha256);
+    expect(readFileSync(join(target, '..', previous.apk))).toEqual(previousBytes);
+  });
+
+  it('keeps the committed report usable if stopped before the legacy path is refreshed', () => {
+    const profile = 'standard';
+    const target = apk(profile);
+    const previous = readReport(profile);
+    const previousBytes = readFileSync(target);
+    const reusedSlot = previous.apk === 'standard.a.apk' ? 'standard.b.apk' : 'standard.a.apk';
+    const olderBytes = readFileSync(join(target, '..', reusedSlot));
+    const marker = join(home, 'interrupt-legacy');
+    writeFileSync(join(home, 'generation'), 'another synthetic build');
+    writeFileSync(marker, '');
+    try {
+      const result = build([profile]);
+      expect(result.status, result.stderr).toBe(143);
+      const current = readReport(profile);
+      const currentBytes = readFileSync(join(target, '..', current.apk));
+      expect(current.apk).toBe(reusedSlot);
+      expect(current.sha256).not.toBe(previous.sha256);
+      expect(current.sha256).not.toBe(createHash('sha256').update(olderBytes).digest('hex'));
+      expect(current.sha256).toBe(createHash('sha256').update(currentBytes).digest('hex'));
+      expect(readFileSync(target)).toEqual(previousBytes);
+      expectOnlyOwnedStageCleaned();
+    } finally {
+      rmSync(marker);
+    }
+  });
+
   it.each([
     ['fail-expo', 41, 'simulated Expo failure'],
     ['fail-compile', 42, 'simulated Gradle failure'],
     ['fail-inspection', 1, 'packaged CA does not match'],
+    ['fail-signature', 1, 'APK signature or signer digest'],
   ])('keeps the previous APK on %s and cleans its stage', (failure, exitCode, diagnostic) => {
     const target = apk('initialization-https');
     const previous = readFileSync(target);
+    const previousReport = readFileSync(target + '.json');
     const marker = join(home, failure);
     writeFileSync(marker, '');
     const result = build(['initialization-https', '--ca', join(fixture, 'ca.pem')]);
@@ -345,6 +453,7 @@ describe('Android profile packaging', () => {
     expect(result.stderr).toContain(diagnostic);
     expect(result.stderr).not.toContain('Publishing the inspected APK.');
     expect(readFileSync(target)).toEqual(previous);
+    expect(readFileSync(target + '.json')).toEqual(previousReport);
     expectOnlyOwnedStageCleaned();
   });
 });

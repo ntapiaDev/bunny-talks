@@ -26,7 +26,7 @@ export function vaultFailure(error: unknown): AccountVaultErrorCode {
 }
 export const vaultEncoder = new TextEncoder();
 export const VAULT_SUITE = 'hkdf-sha256-xchacha20poly1305-hmac-sha256-v1';
-export interface VaultHeader extends KeyEnvelopeContext {
+interface VaultHeader extends KeyEnvelopeContext {
   readonly format: 'bunny-account-vault';
   readonly version: 1;
   readonly suite: typeof VAULT_SUITE;
@@ -86,7 +86,7 @@ export function vaultBase64(value: unknown, min: number, max = min): Uint8Array 
     return rejectVault('INVALID_VAULT');
   return bytes;
 }
-export function vaultObject(value: unknown, names: readonly string[]): Record<string, unknown> {
+function vaultObject(value: unknown, names: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     return rejectVault('INVALID_VAULT');
   const keys = Object.keys(value);
@@ -94,7 +94,7 @@ export function vaultObject(value: unknown, names: readonly string[]): Record<st
     return rejectVault('INVALID_VAULT');
   return value as Record<string, unknown>;
 }
-export function vaultCounter(value: unknown): number {
+function vaultCounter(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
     return rejectVault('INVALID_VAULT');
   return value;

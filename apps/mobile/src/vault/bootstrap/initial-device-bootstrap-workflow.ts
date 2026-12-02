@@ -53,7 +53,7 @@ type Outcome =
   | { readonly status: 'conflict' }
   | { readonly status: 'divergent' };
 
-export class InitialBootstrapWorkflowError extends Error {
+class InitialBootstrapWorkflowError extends Error {
   public constructor(
     readonly code: 'INVALID_INPUT' | 'OPERATION_NOT_FOUND' | 'INVALID_STATE' | 'OPERATION_BUSY',
   ) {

@@ -12,6 +12,7 @@ export default defineConfig([
       '**/coverage/**',
       '**/.expo/**',
       '**/.next/**',
+      '**/.bunny-build-*/**',
     ],
   },
   {

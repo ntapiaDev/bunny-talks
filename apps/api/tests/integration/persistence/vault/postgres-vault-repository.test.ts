@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { InitialVaultPublication, OrdinaryPasswordChange } from '@bunny-talks/contracts';
 import { validateAccountVault } from '@bunny-talks/crypto-backup';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client.js';
-import { loadLocalEnv } from '../../../../local-env.mjs';
+import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import { PostgresVaultRepository } from '../../../../src/vault/postgres-vault-repository.js';
 import { publicationDigest } from '../../../../src/vault/publication-digest.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';
