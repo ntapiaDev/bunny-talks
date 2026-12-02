@@ -830,6 +830,67 @@ describe('local cryptographic initialization with SQLCipher', () => {
     expect(dependencies.openExistingStore).not.toHaveBeenCalled();
   });
 
+  it('recovers a durably prepared journal after SQLCipher closes without sending or writing', async () => {
+    const warmStore = await fixture.openFreshStore();
+    const warmClose = vi.spyOn(warmStore, 'close');
+    const ready = await initializeLocalCrypto(
+      bootstrapContext,
+      { mode: 'create', password, recoveryKey },
+      { ...fixture, openFreshStore: async () => warmStore },
+    );
+    close.push(ready.close);
+    const write = warmStore.compareAndSetMetadata.bind(warmStore);
+    const beforeEmission = vi.fn<(previous: string, next: string | null) => never>(() => {
+      throw new Error('Synthetic stop before persisting emission');
+    });
+    vi.spyOn(warmStore, 'compareAndSetMetadata').mockImplementation((name, previous, next) => {
+      if (name === initialBootstrapOperationMetadataKey && previous !== null) {
+        beforeEmission(previous, next);
+      }
+      return write(name, previous, next);
+    });
+    const requestWithStatus = vi.fn<BootstrapHttpClient['requestWithStatus']>();
+    const { workflow } = await bootstrapFixture(bootstrapContext, requestWithStatus);
+    await expect(
+      workflow.activate({
+        context: bootstrapContext,
+        local: ready.bootstrap,
+        recoveryKey,
+        password,
+      }),
+    ).resolves.toEqual({ status: 'not-sent' });
+    const prepared = await warmStore.getMetadata(initialBootstrapOperationMetadataKey);
+    expect(JSON.parse(prepared!)).toMatchObject({ status: 'prepared' });
+    expect(beforeEmission).toHaveBeenCalledExactlyOnceWith(prepared, expect.any(String));
+    expect(JSON.parse(beforeEmission.mock.calls[0]![1]!)).toMatchObject({
+      status: 'emission-uncertain',
+    });
+    await ready.close();
+    expect(warmClose).toHaveBeenCalledOnce();
+
+    const coldStore = await fixture.openExistingStore();
+    expect(coldStore).not.toBe(warmStore);
+    const coldRead = vi.spyOn(coldStore, 'getMetadata');
+    const coldClose = vi.spyOn(coldStore, 'close');
+    const coldSet = vi.spyOn(coldStore, 'setMetadata');
+    const coldCompareAndSet = vi.spyOn(coldStore, 'compareAndSetMetadata');
+    const openExistingStore = vi.fn(async () => coldStore);
+    const metadata = createExistingBootstrapMetadataCapability(bootstrapContext, {
+      openExistingStore,
+    });
+    const { workflow: coldWorkflow } = await bootstrapFixture(bootstrapContext, requestWithStatus);
+    await expect(
+      coldWorkflow.recoverReceipt({ context: bootstrapContext, local: metadata }),
+    ).resolves.toEqual({ status: 'not-sent' });
+    expect(openExistingStore).toHaveBeenCalledOnce();
+    expect(coldClose).toHaveBeenCalledOnce();
+    expect(await coldRead.mock.results[1]?.value).toBe(prepared);
+    expect(coldRead).toHaveBeenNthCalledWith(2, initialBootstrapOperationMetadataKey);
+    expect(requestWithStatus).not.toHaveBeenCalled();
+    expect(coldSet).not.toHaveBeenCalled();
+    expect(coldCompareAndSet).not.toHaveBeenCalled();
+  });
+
   it('counts real vault opens and SQLCipher journal I/O through activation, replay and cold receipt', async () => {
     const argon2 = { derive: vi.fn(fixture.argon2.derive) };
     const warm = { opens: 0, closes: 0, reads: 0, writes: 0 };

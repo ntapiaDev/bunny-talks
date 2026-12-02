@@ -42,6 +42,12 @@ vi.mock('react-native', () => ({
   Text: 'Text',
   View: 'View',
 }));
+vi.mock(
+  'react-native/src/private/specs_DEPRECATED/components/RCTSafeAreaViewNativeComponent',
+  () => ({
+    default: 'NativeSafeAreaView',
+  }),
+);
 vi.mock('expo', () => ({ requireNativeModule: vi.fn() }));
 vi.mock('../qualification/crypto/composition/InitialDeviceQualificationApp', () => ({
   default: 'InitialDeviceQualificationApp',
@@ -74,6 +80,7 @@ describe('diagnostic screen', () => {
       initializationActions: [{ label: 'Reprendre la qualification', run }],
       canStart: () => active,
     });
+    expect(screen.type).toBe('View');
     const [heading, actions] = screen.props.children.props.children;
     expect(heading.props.children).toBe('Qualification synthétique de l’initialisation locale');
     expect(actions).toHaveLength(1);
@@ -86,7 +93,9 @@ describe('diagnostic screen', () => {
   });
 
   it('blocks a panel change from a stale button while the HTTPS action is reserved', async () => {
-    const [switchPanel, bootstrap] = InitializationApp().props.children;
+    const initialization = InitializationApp();
+    expect(initialization.type).toBe('NativeSafeAreaView');
+    const [switchPanel, bootstrap] = initialization.props.children;
     const diagnostic = initialDeviceQualificationHost.runHttpsDiagnostic(async () => {});
     switchPanel.props.onPress();
     expect(bootstrap.props.isActivePanel()).toBe(true);

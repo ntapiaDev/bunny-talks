@@ -568,7 +568,7 @@ export default function InitialDeviceQualificationApp(props: {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12, paddingBottom: 48 },
+  container: { padding: 16, gap: 12 },
   title: { fontSize: 22, fontWeight: '700' },
   heading: { fontSize: 18, fontWeight: '600' },
   section: {

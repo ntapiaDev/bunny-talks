@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Button, SafeAreaView, ScrollView, Text } from 'react-native';
+import { Button, SafeAreaView, ScrollView, Text, View } from 'react-native';
 import type { DiagnosticEntry } from './diagnostic-entry';
 
 type Report = (entry: DiagnosticEntry) => void;
@@ -59,7 +59,7 @@ export function DiagnosticsScreen(
   );
   if ('initializationActions' in props) {
     return (
-      <SafeAreaView style={{ flex: 1, padding: 20 }}>
+      <View style={{ flex: 1, padding: 20 }}>
         <ScrollView>
           <Text>Qualification synthétique de l’initialisation locale</Text>
           {props.initializationActions.map(({ label, run }) => (
@@ -72,7 +72,7 @@ export function DiagnosticsScreen(
           ))}
           {feedback}
         </ScrollView>
-      </SafeAreaView>
+      </View>
     );
   }
   const { runApiDiagnostic, runDiagnostics, runVaultDiagnostics } = props;

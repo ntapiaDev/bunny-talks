@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   discoverLocalStoreReservation,
@@ -14,6 +14,7 @@ import {
 import { LocalStoreCloseError } from '../src/infrastructure/crypto/local-store-close-error';
 
 const fixture = vi.hoisted(() => ({
+  parent: '',
   directory: '',
   keys: new Map<string, string>(),
   opened: new Set<string>(),
@@ -22,7 +23,10 @@ const fixture = vi.hoisted(() => ({
   readKey: vi.fn(),
   writeKey: vi.fn(),
   deleteKey: vi.fn(),
-  listError: false,
+  silentListing: false,
+  listDirectory: vi.fn(),
+  sqlWrite: vi.fn(),
+  afterBegin: vi.fn(),
   coordinationEvents: [] as string[],
   afterCommit: vi.fn(),
   afterClose: vi.fn(),
@@ -53,8 +57,14 @@ vi.mock('expo-file-system', () => {
     get name() {
       return basename(this.path);
     }
+    get uri() {
+      return pathToFileURL(this.path).href;
+    }
+    get parentDirectory() {
+      return new Directory(pathToFileURL(dirname(this.path)).href);
+    }
     list() {
-      if (fixture.listError) throw new Error('Synthetic directory listing failure');
+      if (fixture.silentListing) return [];
       return readdirSync(this.path, { withFileTypes: true }).map((entry) =>
         entry.isFile()
           ? new File(this, entry.name)
@@ -65,6 +75,8 @@ vi.mock('expo-file-system', () => {
   return { File, Directory };
 });
 
+vi.mock('expo-file-system/legacy', () => ({ readDirectoryAsync: fixture.listDirectory }));
+
 vi.mock('expo-sqlite', () => ({
   get defaultDatabaseDirectory() {
     return fixture.directory;
@@ -72,17 +84,20 @@ vi.mock('expo-sqlite', () => ({
   async openDatabaseAsync(name: string, options: { useNewConnection?: boolean }) {
     expect(name).toBe(coordination);
     expect(options.useNewConnection).toBe(true);
+    mkdirSync(fixture.directory, { recursive: true });
     const sql = new DatabaseSync(join(fixture.directory, name));
     fixture.connections.add(sql);
     return {
       async execAsync(query: string) {
         sql.exec(query);
+        if (query === 'BEGIN IMMEDIATE') fixture.afterBegin();
         if (query === 'COMMIT') {
           fixture.coordinationEvents.push('commit');
           fixture.afterCommit();
         }
       },
       async runAsync(query: string, ...bindings: string[]) {
+        fixture.sqlWrite(query);
         return sql.prepare(query).run(...bindings);
       },
       async getFirstAsync(query: string, ...bindings: string[]) {
@@ -136,10 +151,17 @@ type FakeVault = {
 
 describe('Expo store opening against a real SQLite coordination file', () => {
   beforeEach(async () => {
-    fixture.directory = await mkdtemp(join(tmpdir(), 'bunny-expo-local-store-'));
+    fixture.parent = await mkdtemp(join(tmpdir(), 'bunny-expo-local-store-'));
+    fixture.directory = join(fixture.parent, 'SQLite');
+    mkdirSync(fixture.directory);
     fixture.keys.clear();
     fixture.opened.clear();
-    fixture.listError = false;
+    fixture.silentListing = false;
+    fixture.listDirectory.mockReset().mockImplementation(async (uri: string) => {
+      return readdirSync(fileURLToPath(uri));
+    });
+    fixture.sqlWrite.mockReset();
+    fixture.afterBegin.mockReset();
     fixture.coordinationEvents.length = 0;
     fixture.afterCommit.mockReset();
     fixture.afterClose.mockReset();
@@ -177,7 +199,7 @@ describe('Expo store opening against a real SQLite coordination file', () => {
     } finally {
       for (const connection of fixture.connections) connection.close();
       fixture.connections.clear();
-      await rm(fixture.directory, { recursive: true, force: true });
+      await rm(fixture.parent, { recursive: true, force: true });
     }
   });
 
@@ -226,7 +248,9 @@ describe('Expo store opening against a real SQLite coordination file', () => {
     expect(fixture.connections.size).toBe(0);
     expect(fixture.writeKey).toHaveBeenCalledTimes(1);
     await expect(openExistingStore(context)).rejects.toMatchObject({ code: 'SDK' });
+    fixture.readKey.mockClear();
     await expect(openFreshStore(context)).rejects.toMatchObject({ code: 'RESERVATION' });
+    expect(fixture.readKey).not.toHaveBeenCalled();
     const independent = await openFreshStore(alternate);
     expect(fixture.opened.size).toBe(2);
     await Promise.all([first.close(), independent.close()]);
@@ -269,17 +293,83 @@ describe('Expo store opening against a real SQLite coordination file', () => {
     expect(fixture.openSdk).not.toHaveBeenCalled();
   });
 
-  it('does not interpret a failed directory listing as an absent reservation', async () => {
-    fixture.listError = true;
+  it('refuses a coordination file with no reservation table', async () => {
+    const sql = new DatabaseSync(join(fixture.directory, coordination));
+    sql.exec('CREATE TABLE unrelated (id INTEGER PRIMARY KEY)');
+    sql.close();
     await expect(discoverLocalStoreReservation(context.account, context.device)).resolves.toEqual({
-      status: 'unavailable',
+      status: 'partial',
     });
+    await expect(openFreshStore(context)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+    expect(fixture.readKey).not.toHaveBeenCalled();
+    expect(fixture.sqlWrite).not.toHaveBeenCalled();
   });
+
+  it('refuses an inconsistent reservation claiming the store name before INSERT', async () => {
+    await (await openFreshStore(alternate)).close();
+    await expect(discoverLocalStoreReservation(context.account, context.device)).resolves.toEqual({
+      status: 'none',
+    });
+    const sql = new DatabaseSync(join(fixture.directory, coordination));
+    sql
+      .prepare('INSERT INTO reservation (scope, name, vault_id) VALUES (?, ?, ?)')
+      .run('synthetic-inconsistent-scope', paths.name, paths.vaultId);
+    sql.close();
+    fixture.sqlWrite.mockClear();
+    fixture.readKey.mockClear();
+    await expect(discoverLocalStoreReservation(context.account, context.device)).resolves.toEqual({
+      status: 'partial',
+    });
+    await expect(openFreshStore(context)).rejects.toMatchObject({ code: 'RESERVATION' });
+    expect(fixture.readKey).not.toHaveBeenCalled();
+    expect(fixture.sqlWrite).not.toHaveBeenCalled();
+    expect(reservation()).toBeUndefined();
+  });
+
+  it.each(['empty', 'absent'])('admits a genuinely %s directory', async (state) => {
+    if (state === 'absent') await rm(fixture.directory, { recursive: true });
+    await expect(discoverLocalStoreReservation(context.account, context.device)).resolves.toEqual({
+      status: 'none',
+    });
+    expect(fixture.listDirectory.mock.calls).toEqual([
+      [pathToFileURL(fixture.directory).href],
+      ...(state === 'absent' ? [[pathToFileURL(fixture.parent).href]] : []),
+    ]);
+    expect(fixture.connections.size).toBe(0);
+    expect(fixture.readKey).toHaveBeenCalledTimes(2);
+    expect(existsSync(join(fixture.directory, coordination))).toBe(false);
+    fixture.readKey.mockClear();
+    const store = await openFreshStore(context);
+    await store.close();
+    expect(fixture.readKey).toHaveBeenCalledTimes(2);
+    expect(fixture.sqlWrite).toHaveBeenCalledOnce();
+    expect(reservation()).toMatchObject({ name: paths.name, vault_id: context.vaultId });
+  });
+
+  it.each([true, false])(
+    'refuses a failed listing with no proof of absence (parent readable: %s)',
+    async (parentReadable) => {
+      fixture.listDirectory.mockImplementation(async (uri: string) => {
+        if (parentReadable && fileURLToPath(uri) === fixture.parent) return ['SQLite'];
+        throw new Error('Synthetic directory listing failure');
+      });
+      await expect(discoverLocalStoreReservation(context.account, context.device)).resolves.toEqual(
+        {
+          status: 'unavailable',
+        },
+      );
+      await expect(openFreshStore(context)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+      expect(existsSync(join(fixture.directory, coordination))).toBe(false);
+      expect(fixture.readKey).not.toHaveBeenCalled();
+      expect(fixture.sqlWrite).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     'empty database',
     'coordination file',
     'wal only',
+    'shm only',
     'conversion trace',
     'coordination wal only',
   ] as const)('classifies %s as partial local state instead of absence', async (artifact) => {
@@ -288,6 +378,7 @@ describe('Expo store opening against a real SQLite coordination file', () => {
     if (artifact === 'coordination file')
       writeFileSync(join(directory, coordination), Buffer.alloc(0));
     if (artifact === 'wal only') writeFileSync(join(directory, `${paths.name}-wal`), 'fixture');
+    if (artifact === 'shm only') writeFileSync(join(directory, `${paths.name}-shm`), 'fixture');
     if (artifact === 'conversion trace')
       writeFileSync(join(directory, `${paths.conversionName}-wal`), 'fixture');
     if (artifact === 'coordination wal only')
@@ -295,6 +386,7 @@ describe('Expo store opening against a real SQLite coordination file', () => {
     await expect(discoverLocalStoreReservation(context.account, context.device)).resolves.toEqual({
       status: 'partial',
     });
+    expect(fixture.readKey).not.toHaveBeenCalled();
     expect(fixture.openSdk).not.toHaveBeenCalled();
   });
 
@@ -360,31 +452,59 @@ describe('Expo store opening against a real SQLite coordination file', () => {
     expect(fixture.openSdk).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['file', 'wal', 'conversion', 'key', 'pending key', 'empty listing'] as const)(
-    'preserves fresh-creation provenance when given residual %s',
-    async (residual) => {
+  it('refuses a coordination sidecar appearing after discovery before opening SQLite', async () => {
+    await expect(discoverLocalStoreReservation(context.account, context.device)).resolves.toEqual({
+      status: 'none',
+    });
+    const sidecar = join(fixture.directory, `${coordination}-journal`);
+    writeFileSync(sidecar, 'fixture');
+    await expect(openFreshStore(context)).rejects.toMatchObject({ code: 'FILE' });
+    expect(existsSync(sidecar)).toBe(true);
+    expect(existsSync(join(fixture.directory, coordination))).toBe(false);
+    expect(fixture.sqlWrite).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'file',
+    'wal',
+    'shm',
+    'conversion',
+    'key',
+    'pending key',
+    'unreadable key',
+    'empty listing',
+  ] as const)('refuses %s under the opening lock before INSERT', async (residual) => {
+    await expect(discoverLocalStoreReservation(context.account, context.device)).resolves.toEqual({
+      status: 'none',
+    });
+    fixture.afterBegin.mockImplementationOnce(() => {
       if (residual === 'file') writeFileSync(join(fixture.directory, paths.name), Buffer.alloc(0));
-      if (residual === 'wal')
-        writeFileSync(join(fixture.directory, `${paths.name}-wal`), 'fixture');
+      if (residual === 'wal' || residual === 'shm')
+        writeFileSync(join(fixture.directory, `${paths.name}-${residual}`), 'fixture');
       if (residual === 'conversion')
         writeFileSync(join(fixture.directory, `${paths.conversionName}-wal`), 'fixture');
       if (residual === 'key') fixture.keys.set(paths.slot, validKey);
       if (residual === 'pending key') fixture.keys.set(paths.pendingSlot, validKey);
-      if (residual === 'empty listing') fixture.listError = true;
-      await expect(openFreshStore(context)).rejects.toMatchObject({
-        code:
-          residual === 'key' || residual === 'pending key'
-            ? 'KEY'
-            : residual === 'empty listing'
-              ? 'UNAVAILABLE'
-              : 'FILE',
-      });
-      expect(reservation()).toMatchObject({ name: paths.name });
-      expect(fixture.openSdk).not.toHaveBeenCalled();
-      expect(fixture.writeKey).not.toHaveBeenCalled();
-      expect(fixture.deleteKey).not.toHaveBeenCalled();
-    },
-  );
+      if (residual === 'unreadable key')
+        fixture.readKey.mockRejectedValueOnce(new Error('Synthetic SecureStore read failure'));
+      if (residual === 'empty listing') fixture.silentListing = true;
+    });
+    const observer = vi.fn();
+    await expect(openFreshStore(context, observer)).rejects.toMatchObject({
+      code:
+        residual === 'key' || residual === 'pending key'
+          ? 'KEY'
+          : residual === 'unreadable key'
+            ? 'UNAVAILABLE'
+            : 'FILE',
+    });
+    expect(fixture.sqlWrite).not.toHaveBeenCalled();
+    expect(observer).not.toHaveBeenCalled();
+    expect(reservation()).toBeUndefined();
+    expect(fixture.openSdk).not.toHaveBeenCalled();
+    expect(fixture.writeKey).not.toHaveBeenCalled();
+    expect(fixture.deleteKey).not.toHaveBeenCalled();
+  });
 
   it.each([
     'empty',

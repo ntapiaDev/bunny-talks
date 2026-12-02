@@ -1,8 +1,20 @@
-# 3C3 clôturé — qualification du parcours Android
+# 3C4 clôturé et accepté — résilience et maîtrise des ressources Android
 
 **État du pilotage : 3C2-C et la consolidation de l’outillage local sont acceptés après revue technique et validation opérationnelle.** Le développeur a confirmé les builds standard et Initialization HTTPS, les cycles du superviseur, Fast Refresh sur l’AVD dédié et les cinq scénarios HTTPS avec la CA durable. La limite de provenance de l’APK HTTPS historique retrouvé reste acceptée. Les observations et empreintes figurent dans la [clôture 3C2-C](mobile-qualification-prerequisites.md#clôture-technique-3c2-c).
 
-**3C3 est clôturé au 2 décembre 2026 dans le périmètre Android Debug sur émulateur accepté par la revue indépendante. 3C4 reste non engagé.** Le verrou iOS, la qualification sur appareils physiques et la sécurité de production restent ouverts. OpenE2EE et le coffre V1 restent expérimentaux. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production. Les procédures opérationnelles figurent dans le [guide de développement local](local-development.md).
+**3C3 et 3C4 sont définitivement clôturés et acceptés au 2 décembre 2026 dans leurs périmètres respectifs.** La clôture de 3C4 couvre la candidate Initialization HTTPS sur Android Debug, API 37 x86_64 sur émulateur, avec Hermes embarqué. OpenE2EE 14.5.0 et le coffre V1 restent expérimentaux. Le verrou iOS reste en vigueur et la qualification sur appareils physiques reste ouverte. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production. [Clôture 3C4](mobile-qualification-prerequisites.md#clôture-de-3c4)
+
+## 3C4 — qualification ciblée et clôture acceptée
+
+La candidate Initialization HTTPS consolidée de 3C3 a servi au premier essai 3C4 sur 004. Son SHA-256 `824118a82317bc6843a258b302becb1a8b07fd1f989c88a8fb3a3837f203f2e3` a été recalculé. L’inspection confirme le paquet Initialization `0.1.0` (`versionCode=1`), Debug x86_64, le bundle Hermes et la signature Debug attendue. [Provenance de la candidate](native-argon2-qualification.md#validation-métier-de-la-candidate-consolidée--003-et-004)
+
+Le premier essai sur 004 a été interrompu. La barre d’état recouvrait le bouton de changement de parcours. La navigation clavier a ouvert 3B et une tentative de retour a déclenché involontairement la création concurrente synthétique. Le développeur a ensuite confirmé sur 004 le chargement du bundle Initialization corrigé via Metro, les marges système, le bouton accessible, la navigation tactile et la modification puis restauration d’un libellé via Fast Refresh, avec l’APK déjà installé. [Incident et isolation](mobile-qualification-prerequisites.md#interruption-du-premier-essai-sur-004) · [Résultat Metro](mobile-qualification-prerequisites.md#essai-visuel-metro-avec-lapk-existant)
+
+La candidate consolidée Initialization HTTPS a passé les contrôles exécutés sur deux AVD API 37 x86_64, Android Debug avec Hermes embarqué. Sur 004, la mise à jour conserve le reçu, la navigation tactile est accessible et l’arrêt de la façade reste terminal dans le même processus. Sur l’AVD final vierge, le compte 006 est créé, activé et retrouvé à froid, avec un seul succès serveur. Les contrôles 3B de reprise après `reservation` et de refus `FILE` donnent **OK**. [Identité de la candidate et relevés](mobile-qualification-prerequisites.md#résultats-de-la-candidate-embarquée)
+
+Sur 006, le développeur confirme le **PASS applicatif** du passage en arrière-plan pendant la confirmation de sauvegarde. Les champs sensibles sont visuellement effacés au retour, le PID `4093` reste identique et l’annulation ramène à `ready-without-operation`. L’effacement des copies de secrets en mémoire et le chevauchement exact avec une opération native restent hors preuve. [Matrice](mobile-qualification-prerequisites.md#matrice-3c4)
+
+La garde Expo refuse une énumération ambiguë avant l’`INSERT` dans les tests Node. Le contrôle 5A sur Node/SQLCipher confirme `not-sent` après réouverture d’un journal `prepared`. L’essai Android 5A reste non concluant. L’annulation d’une reprise en cours et l’exclusion du double appui restent non démontrées sur la candidate. La revue indépendante finale accepte les résultats, les limites et les reports documentés. [Clôture et limites](mobile-qualification-prerequisites.md#clôture-de-3c4)
 
 ## 3C3 — parcours Android et diagnostic D2
 
@@ -136,19 +148,17 @@ La qualification 3C2-B couvre le serveur local. La qualification 3C2-C couvre le
 
 ## Suites planifiées
 
-La résilience et les ressources du parcours Android relèvent de 3C4, qui reste non engagé. Les contrôles prévus figurent dans les [prérequis mobiles](mobile-qualification-prerequisites.md).
-
-Après stabilisation des qualifications cryptographiques et avant le développement fonctionnel massif, prévoir une revue structurelle du mobile. Mesurer la durée et le coût des suites, puis examiner le découpage des tests volumineux par responsabilité et la séparation pragmatique des tests unitaires, d’intégration, d’architecture et de qualification native. Examiner où mutualiser les fixtures et réduire les mocks, les duplications et les tests fragiles. Revoir la séparation du code applicatif et expérimental et harmoniser Android et iOS autant que le permettent leurs contraintes natives.
+Le prochain jalon planifié est la **revue structurelle du mobile et de son outillage**, avant le développement fonctionnel massif. Il reste à engager. Mesurer la durée et le coût des suites, puis examiner le découpage des tests volumineux par responsabilité et la séparation pragmatique des tests unitaires, d’intégration, d’architecture et de qualification native. Examiner où mutualiser les fixtures et réduire les mocks, les duplications et les tests fragiles. Revoir la séparation du code applicatif et expérimental et harmoniser Android et iOS autant que le permettent leurs contraintes natives.
 
 Cette revue devra préserver intégralement les garanties de sécurité, de persistance et de non-régression. Elle reste au stade de la planification. Le découpage des dossiers et l’outillage de test seront examinés avec les résultats de la revue.
 
-Inclure un nettoyage approfondi de l’environnement local WSL, Android et Docker. Mesurer l’occupation et vérifier les références avant de retirer les stages, caches et artefacts reproductibles devenus inutiles. Préserver la candidate de référence, les preuves utiles, les AVD et leurs données, les volumes PostgreSQL, la CA durable, les signatures et les configurations privées. Soumettre les suppressions à revue avant intervention et mesurer le gain côté WSL et côté Windows.
+La revue sera suivie d’un nettoyage approfondi de l’environnement local WSL, Android et Docker. Mesurer l’occupation et vérifier les références avant de retirer les stages, caches et artefacts reproductibles devenus inutiles. Préserver la candidate de référence, les preuves utiles, les AVD et leurs données, les volumes PostgreSQL, la CA durable, les signatures et les configurations privées. Soumettre les suppressions à revue avant intervention et mesurer le gain côté WSL et côté Windows.
 
 ## Limites et hygiène
 
 - **Réalisé en 3C1 :** capacité hôte de présentation et de confirmation explicite de sauvegarde indépendante; elle ne met pas en place une sauvegarde/export produit.
 - **Obligatoire en cas de changement de CA.** Inspecter le nouvel APK et rejouer les contrôles TLS pertinents.
-- **Recommandé :** confronter le contrat de fermeture au cycle de vie Android en 3C4, y compris l’interruption du processus et la reprise du journal.
+- **Vérifié en 3C4 :** arrêt terminal de la façade et récupération froide du reçu après redémarrage. Les frontières d’interruption encore ouvertes figurent dans la [matrice 3C4](mobile-qualification-prerequisites.md#matrice-3c4).
 - **Hygiène :** le double suivi de la session et les suivis imbriqués de découverte sont retirés. Les tests remplacent les attentes non bornées par des barrières. Le contrôle de clôture a vérifié le retour du libellé de l’écran produit à « Bunny Talks ». Les résultats synthétiques et empreintes de 3C2-C sont consignés selon la politique de reproductibilité.
 
 Références : [sessions HTTP](http-sessions.md), [inscription HTTP](http-email-registration.md), [contrat d’amorçage HTTP](http-initial-device-bootstrap.md), [rapport Android 3B](android-crypto-initialization-3b.md), [historique des jalons](milestone-history.md).

@@ -111,7 +111,7 @@ Contrôle de propreté : 3C2-A — obligatoire, aucun; recommandé, conserver l'
 
 L'export Metro historique de 3C1 vérifie uniquement la résolution JavaScript, sans APK ni appareil. Aucun endpoint HTTPS ni environnement PostgreSQL de qualification 3C2 n'a été configuré ou démarré pendant l'inventaire. L'état Compose reste non observé depuis Codex; le succès antérieur de `pnpm db:up` est rapporté par l'utilisateur. Aucun nouvel identifiant d'application ou profil n'est requis.
 
-3C3 portera la qualification Android nominale : inscription synthétique, confirmation de sauvegarde, activation, reçu chaud/froid. 3C4 portera la résilience et les ressources : abandon pendant une phase native, opération déjà engagée en arrière-plan, arrêt forcé puis reprise avec le journal original. Pour la découverte, relever les résultats de `File.info` et `Directory.list` pour fichier absent/vide, auxiliaires seuls, permissions refusées et erreur d'énumération. Vérifier que SecureStore distingue clé absente, lecture refusée et valeur présente, puis que SQLite classe base absente/vide, WAL/SHM orphelins, réservation absente/divergente et erreurs d'ouverture/lecture/fermeture. L'impossibilité d'inspecter reste indisponible et ne peut autoriser une création. Relever ouvertures/fermetures SQLCipher et appels Argon2id avant d'interpréter latence, mémoire ou consommation. Les tests Node traversent les workflows réels; SecureStore, fichiers, coordination Expo, Argon2id natif et transport de façade restent à qualifier ensemble.
+Le parcours nominal 3C3 est [clôturé](native-argon2-qualification.md#clôture-du-contrôle-initialization-https-sur-004). La [matrice 3C4](#matrice-3c4) réunit les résultats acceptés de résilience et de maîtrise des ressources.
 
 ## Clôture acceptée 3C2-B
 
@@ -416,13 +416,758 @@ L’oracle n’a relevé aucune nouvelle connexion ni requête vers `B` ou `C`, 
 
 La clôture porte sur ces résultats Android en émulation et sur l’outillage local. La qualification métier, la résilience, iOS, les appareils physiques, la sécurité de production ainsi que les risques ouverts d’OpenE2EE relèvent des étapes ultérieures. Les preuves conservées ici se limitent à la synthèse, aux empreintes et à la procédure de reproduction.
 
+## 3C4 — résilience et ressources Android
+
+Plan engagé le 2 décembre 2026. La candidate de départ est l’Initialization HTTPS consolidée de 3C3, Android Debug x86_64 avec Hermes embarqué (`__DEV__ = false` au runtime observé sur 004). L’artefact local a été vérifié avant le premier essai, interrompu par un défaut d’affichage. [Empreintes et preuve 3C3](native-argon2-qualification.md#validation-métier-de-la-candidate-consolidée--003-et-004)
+
+### Couverture acquise
+
+| Domaine                            | Node et PostgreSQL                                                                                                                                                                                                                                                                                                                                                                   | Android natif observé                                                                                                                                                                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Abandon, concurrence et fermeture  | `initial-device-application.test.ts` couvre exclusion synchrone, abandon pendant session/réservation/ouverture, fermeture du store arrivé tard, drainage d’une activation émise et fermeture incertaine. `initial-device-qualification-runtime.test.ts` couvre propriétaire conservé, arrêt unique et confirmation annulable.                                                        | 003/004 ont abandonné une tentative **déjà ouverte**, puis retrouvé le coffre. 3B Release a observé un seul gagnant en création et la contention de deux connexions SQLite Expo.                                                                                           |
+| Arrière-plan                       | Le reducer efface les champs transitoires testés. Le raccordement `AppState` efface les champs React. Les arguments déjà transférés à la façade peuvent rester utilisés par l’opération engagée.                                                                                                                                                                                     | L’enchaînement réel `AppState`, transfert de l’opération et retour à l’écran reste à exercer.                                                                                                                                                                              |
+| Arrêt, réservation et état partiel | `local-crypto-initialization.test.ts` utilise le coffre et SQLCipher réels avec clé de fixture sur disque. Le sous-processus subit un SIGKILL après `reservation`, `identity` et `ready`. La reprise conserve la publication et l’identité déjà écrite. `expo-local-store.test.ts` exerce la coordination SQLite réelle avec FileSystem/SecureStore et ouverture SDK remplacés.      | 3B Release a validé ces trois frontières persistées et la reprise avec le même état, ainsi que six refus sacrificiels. 003/004 ont relu le reçu après fin d’activation et arrêt complet du processus.                                                                      |
+| SecureStore, fichier, WAL/SHM      | `session-persistence.test.ts` couvre les écritures partielles et les incohérences session/secret avec stockage simulé. `expo-local-store.test.ts` couvre clé absente, présente ou lecture rejetée, erreur d’énumération levée, base vide, WAL orphelin, mauvaise réservation et fermeture incertaine. L’adaptateur traite aussi SHM et journal SQLite comme auxiliaires à inspecter. | 3B a vérifié ouverture SQLCipher, persistance de la clé, refus de clé absente ou erronée et de fichiers absents, vides ou corrompus avec oracle d’intégrité. Le refus des auxiliaires **seuls** et les variantes natives d’erreurs de lecture/énumération restent ouverts. |
+| Argon2id                           | `argon2-coordinator.test.ts` suspend le fournisseur natif simulé et vérifie que le bail partagé dure jusqu’au règlement effectif, même si le consommateur est recréé. `native-argon2.test.ts` couvre aussi le diagnostic isolé.                                                                                                                                                      | Vecteurs et coffre exécutés avec Argon2id Kotlin/JNI. 3B a observé 2 dérivations à la création, 1 à la reprise par mot de passe, 0 par récupération. L’abandon pendant le calcul côté hôte reste ouvert.                                                                   |
+| Activation, journal, reçu et rejeu | `initial-device-bootstrap-workflow.test.ts` et `bootstrap-operation-persistence.test.ts` couvrent journal avant émission, perte de réponse, convergence, CAS et rejeu explicite avec requête originale. Les tests PostgreSQL injectent des fautes avant/après commit et vérifient l’unicité et le reçu exact.                                                                        | 003/004 ont activé avec un reçu serveur puis retrouvé `committed · local-journal` à chaud et à froid. Les relevés SQL attestent un seul succès cohérent. D5 couvre le transport de son banc dédié.                                                                         |
+| Coûts et accès persistants         | Les compteurs de l’étape 2 et de 3A couvrent KDF, ouvertures/fermetures du coffre, lectures/CAS du journal et appels HTTP attendus. Les doubles actions et la découverte chaude sans réouverture sont testées.                                                                                                                                                                       | Le banc 3B mesure des durées, compte les appels au fournisseur Argon2id et les écritures ciblées. Les compteurs complets du parcours Initialization HTTPS restent ouverts.                                                                                                 |
+
+[Preuves Android 3B](android-crypto-initialization-3b.md#résultats-de-la-campagne-finale) · [Argon2id et campagnes 003/004](native-argon2-qualification.md) · [Compteurs Node de référence](http-initial-device-bootstrap.md#mesures-client-acceptées-à-létape-2) · [Campagne D5](android-https-idle-qualification.md#qualification-finale-d5-acceptée)
+
+### Matrice 3C4
+
+Metro a servi à la mise au point avec le Development Build de référence. La colonne embarquée concerne la candidate consolidée, sans Metro, avec Hermes et `__DEV__ = false`. Les preuves Node et PostgreSQL restent propres aux scénarios qu’elles exercent.
+
+| Scénario                                                    | Couverture acquise hors campagne finale                                                                                      | Exploration sous Metro                                                                                                                            | Conclusion en embarqué et limites                                                                                                                                                                                                                              |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Retour au premier plan au repos et arrêt explicite**   | Garde et arrêt partagés sous Node. Reçu froid 3C3 sur 004.                                                                   | **PASS sur 004.** [Relevé](#résultat-exploratoire-sur-004--2-décembre-2026)                                                                       | **PASS sur 004.** Même PID au retour, façade définitivement arrêtée après remontage, reçu local sur nouveau PID.                                                                                                                                               |
+| **2. Arrêt forcé en initialisation locale**                 | SIGKILL Node et témoins natifs 3B Release.                                                                                   | **PASS** pour `reservation`, `identity` et `ready`. [Relevés](#résultat-exploratoire-du-scénario-2--2-décembre-2026)                              | **OK rapporté** pour `reservation` après force-stop et nouveau PID. Compteurs de préparation rapportés sans capture transmise. Les deux autres frontières restent couvertes sous Metro.                                                                        |
+| **3. Abandon et concurrence pendant une opération engagée** | Garde de façade, abandon et drainage exercés sous Node.                                                                      | Abandon d’une reprise engagée puis réouverture sur 005. [Relevé](#résultat-exploratoire-du-scénario-3)                                            | Abandon et reprise rapportés sur 006. Fenêtre trop courte pour observer l’annulation de la reprise. Double appui et chevauchement avec un appel natif non démontrés.                                                                                           |
+| **4. Arrière-plan et secrets transitoires**                 | Réducteur testé et raccordement à `AppState` revu.                                                                           | **PASS applicatif** au repos et à la confirmation. [Relevé](#résultat-exploratoire-du-scénario-4)                                                 | **PASS applicatif sur 006, confirmé par le développeur.** Champs sensibles visuellement effacés au retour pendant la confirmation, PID `4093` conservé, puis `ready-without-operation` après annulation. Copies en mémoire et chevauchement natif hors preuve. |
+| **5. Interruption autour de l’activation**                  | Fautes transactionnelles PostgreSQL. Relecture froide de `prepared` sous Node/SQLCipher avec `not-sent`.                     | **5A Android non concluant. 5B réussi** après réception du commit et avant le CAS local. [Relevés](#résultats-exploratoires-des-scénarios-5-et-6) | Les frontières d’activation n’ont pas été rejouées. Perte réelle de réponse réseau et interruption Android sur `prepared` hors preuve.                                                                                                                         |
+| **6. Journal original, reçu et rejeu**                      | Perte de réponse, `unknown`, rejeu et CAS exercés sous Node/PostgreSQL.                                                      | **PASS sur 005.** Récupération serveur puis journal, à chaud et à froid. [Relevés](#résultats-exploratoires-des-scénarios-5-et-6)                 | **PASS pour le reçu froid et la cohérence serveur.** Reçu local sur 004 et 006 après redémarrage, huit compteurs à 1 pour 006.                                                                                                                                 |
+| **7. Refus des états locaux invalides**                     | Comportement des API Expo vérifié dans les sources Android/iOS. Tests Node du refus avant `INSERT` et de la création vierge. | **Sept verdicts OK rapportés** pour les actions 3B. [Relevé](#résultat-exploratoire-du-scénario-7)                                                | **PASS pour la création vierge et le refus représentatif `FILE`.** Échec réel d’énumération avant création et invalidation native SecureStore hors preuve.                                                                                                     |
+| **8. Ressources et efficacité**                             | Compteurs Node et du banc 3B.                                                                                                | **OK nominal** et relevés ADB. [Relevé](#résultat-exploratoire-du-scénario-8)                                                                     | Une dérivation et seules les écritures manquantes à la reprise `reservation`. Relevés ponctuels de mémoire et de durée. CPU attribuable, pic mémoire, fluidité tactile sous charge et énergie hors preuve.                                                     |
+
+[Résultats de la candidate embarquée](#résultats-de-la-candidate-embarquée)
+
+Une interruption est concluante si la preuve établit la phase exacte au moment de la commande et permet de comparer l’état durable retrouvé. Un PID différent prouve un redémarrage. Un libellé générique d’action en cours peut aussi couvrir la validation réseau, la réservation ou le nettoyage. Une commande tombée hors phase ou un témoin manquant donne un résultat **non concluant**. L’arrêt forcé, l’abandon logique et le passage en arrière-plan ont chacun leur propre résultat.
+
+### Obstacles et critères de poursuite
+
+- **Observabilité des interruptions de phase.** L’hôte ne rend l’étape d’initialisation visible qu’après règlement en cas d’échec. Le code Kotlin exécute le calcul Argon2id sans commande d’annulation exposée. L’abandon applicatif peut attendre la fin du calcul. Les témoins 3B pilotent des frontières d’écritures locales terminées. Une observation pendant un commit ou une émission métier demande un autre témoin.
+- **Énumération ambiguë avant création.** Android peut convertir une erreur de `Directory.list()` en liste vide. L’adaptateur utilise désormais une API Expo qui remonte l’erreur en découverte et exige le témoin de coordination avant l’`INSERT`. Les preuves actuelles reposent sur les sources natives exactes et les tests Node. [Ordre des protections de stockage](#ordre-des-protections-de-stockage)
+- **SecureStore, limite de l’oracle d’intégrité.** Sur Android, une clé invalidée peut donner `null`. En cas de clé Keystore manquante ou de padding invalide, Expo peut retirer l’entrée chiffrée avant de retourner `null`. Un retour `null` seul ne distingue donc pas l’absence vraie. Réutiliser les tests de refus pour clé absente ou lecture rejetée et vérifier que la réservation ou le fichier existant continue d’interdire toute recréation. Le coffre et la session n’activent pas `requireAuthentication`. Un essai biométrique avec cette option serait un autre chemin. Toute reproduction réelle de perte d’alias doit viser un alias dédié à une fixture isolée. Avec les témoins disponibles, aucune modification de SecureStore n’est établie comme nécessaire.
+
+[Découverte et garde Expo](../../apps/mobile/src/infrastructure/crypto/expo-local-store.ts) · [Tests de l’adaptateur](../../apps/mobile/tests/expo-local-store.test.ts) · [Écran de qualification](../../apps/mobile/qualification/crypto/composition/InitialDeviceQualificationApp.tsx)
+
+### Mesures et environnement
+
+| Mesure                | Moyen à privilégier                                                                                                                                                                                                  | Portée                                                                                                                                                                                                                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Latence               | Chronométrage monotone entre l’action et son résultat, repères `performance.now()` du banc 3B. `am start -W` pour le lancement de l’activité.                                                                        | Relever à froid/à chaud, appareil, PID et charge. Le lancement d’activité ne situe pas la fin d’une opération métier.                                                                                                                                                                        |
+| Mémoire               | `adb shell dumpsys meminfo <paquet>` avant, pendant si observable, puis après stabilisation avec le même PID. Trace Perfetto ciblée seulement si un pic est nécessaire.                                              | PSS/RSS du processus comprenant Hermes et les bibliothèques natives. Un relevé ponctuel peut manquer le pic. Le paramètre de 64 Mio du KDF ne mesure pas la mémoire totale.                                                                                                                  |
+| Réactivité            | `adb shell dumpsys gfxinfo <paquet> framestats`, fenêtre centrée sur une interaction, trace de frames si nécessaire. Le minuteur et le bouton **Réactivité** du banc 3B donnent des indicateurs JS et d’interaction. | Distinguer retard JS, rendu et réponse à un geste. Les frames au repos ne qualifient pas une interaction sous charge.                                                                                                                                                                        |
+| Argon2id et SQLCipher | Compteurs du banc 3B, compteurs Node du workflow, profilage ciblé si les frontières natives sont reconnaissables.                                                                                                    | Le banc 3B compte les appels au fournisseur et mesure certaines ouvertures et écritures. Il ne totalise pas toutes les ouvertures/fermetures et tous les accès Expo de l’hôte. Mesurer séparément le store chiffré, le fichier de coordination et les appels SecureStore.                    |
+| Réseau                | Compteurs HTTP des tests Node et oracle de la fixture HTTPS pour ses seules routes. Vérifier si une trace de méthode permet de compter les appels métier sur le profil Android.                                      | Compter méthodes/routes et distinguer validations GET, émissions et réceptions serveur. Les octets, sockets TLS et lignes PostgreSQL ne donnent pas un nombre exact de requêtes. Un reçu terminal à froid déclenche normalement une validation de session et aucune demande de reçu serveur. |
+
+Sur émulateur, ces relevés servent à localiser les coûts et repérer une répétition. La candidate actuelle contient uniquement x86_64. Pour des mesures représentatives, il faudra un binaire compatible avec le téléphone physique cible, dont un modèle modeste, et relever OS, mode du build, charge et conditions thermiques. La consommation énergétique exige une mesure dédiée sur appareil avec référence au repos, conditions comparables et répétitions suffisantes. Par exemple, un téléphone compatible peut exposer ses rails via ODPM au niveau de l’appareil. Maintenir les mêmes scénarios et points de mesure pour la future comparaison iOS. [Android dumpsys](https://developer.android.com/tools/dumpsys) · [Perfetto](https://developer.android.com/tools/perfetto) · [Power Profiler](https://developer.android.com/studio/profile/power-profiler)
+
+Conserver `Pixel_8`, `Bunny_Talks_Qualification_API_37`, `Bunny_Talks_Qualification_003` et `Bunny_Talks_Qualification_004` et les comptes 002, 003 et 004. Réserver 004 aux lectures et commandes de cycle de vie au repos. Le reçu froid revalide la session et peut avancer `Session.lastSeenAt`. Ce contrôle préserve le coffre, le reçu et l’association d’origine. Les essais de mise en défaut restent différés jusqu’à disponibilité d’un environnement synthétique dédié.
+
+Pour un essai d’arrêt du seul client, les nouveaux comptes peuvent être isolés par compte et appareil sur l’API de qualification existante. Toute injection de faute côté serveur exige une instance et une base jetables distinctes. Le profil de qualification persistant existant protège son projet et son volume. La recette d’une éventuelle instance jetable devra préserver cette isolation et utiliser uniquement des secrets synthétiques. PostgreSQL permanent sur 15432 et le volume de qualification sur 15433 sont préservés. Utiliser la CA durable et la signature existantes. Utiliser ADB depuis le terminal Windows habituel, un seul AVD actif pour les mesures et le bundle embarqué sans Metro. Conserver les règles WSL du [guide local](local-development.md#construire-un-apk-android).
+
+Nettoyage obligatoire identifié pour cette préparation : aucun. Recommandé : réutiliser les contrôles 3B et les compteurs Node avant toute proposition d’extension. Facultatif : une trace courte si un relevé simple laisse subsister une question précise. La revue structurelle mobile relève de la suite planifiée.
+
+### Interruption du premier essai sur 004
+
+Sur `Bunny_Talks_Qualification_004` (API 37, x86_64), le développeur rapporte que le bouton de changement de parcours était entièrement sous la barre d’état. UIAutomator indique une résolution de 1080 × 2400 et un bouton activé et cliquable aux bornes `[0,0][1080,93]`. Le clavier a permis d’ouvrir 3B. Lors de la tentative de retour, **Création concurrente, reprise et échange** s’est déclenché. Il a affiché un échec avec une allocation incertaine, aucune écriture de réservation aboutie et zéro dérivation Argon2id. Le contrôle de cycle de vie reste non concluant. Le scénario de création concurrente est à réserver à l’environnement synthétique.
+
+Les deux tentatives du scénario utilisent le même couple compte/appareil synthétique fixe de `contextFor('nominal')`. L’identifiant d’appareil de la fixture porte le préfixe `qualification-3b-v2-`. L’appareil de la session métier est identifié par un UUID PostgreSQL. L’adaptateur déduit le fichier SQLCipher, sa réservation et les entrées SecureStore du couple compte/appareil. Le scénario nominal 3B opère sur son store synthétique et réalise l’échange localement. Le fichier SQLite de coordination est commun. La lecture cible le périmètre synthétique et l’insertion utilise `ON CONFLICT DO NOTHING`. Le verrou SQLite peut affecter temporairement la disponibilité du fichier partagé. Le compteur « allocation incertaine » ne permet pas de trancher si une ligne synthétique est devenue durable. L’état présent sur 004 reste à corroborer par la lecture normale de son reçu. Conserver les données de l’AVD, y compris les éventuels résidus synthétiques. [Scénario nominal](../../apps/mobile/qualification/crypto/diagnostics/initialization-diagnostics.ts) · [Dérivation des emplacements et coordination](../../apps/mobile/src/infrastructure/crypto/expo-local-store.ts) · [Schéma PostgreSQL](../../apps/api/prisma/schema.prisma)
+
+La racine Initialization utilise désormais la vue native intégrée à React Native 0.86.3. Elle applique les marges fournies par Android pour les barres système et la découpe autour du bouton et des deux panneaux. Le panneau 3B garde son espacement de contenu dans un `View`. L’hôte garde son espacement de contenu uniforme. La vue est importée via un chemin interne de cette version. Réexaminer ce point lors d’une mise à niveau de React Native.
+
+### Essai visuel Metro avec l’APK existant
+
+**Succès rapporté par le développeur sur 004.** L’APK existant a chargé le bundle Initialization via Metro. La correction des marges système était visible, le bouton accessible et la navigation tactile fonctionnelle. Le développeur a modifié puis restauré un libellé et observé les deux mises à jour via Fast Refresh. L’essai a utilisé l’APK déjà installé, sans recompilation ni réinstallation. Il couvre la présentation en mode développement.
+
+Dans Expo CLI 57, même avec le profil `initialization`, le manifeste de développement résout le `main` du package vers `/apps/mobile/index.ts.bundle`. Le lanceur Debug sait ouvrir directement le bundle de qualification. Côté WSL, ce bundle a répondu en HTTP 200 avec la racine corrigée et l’origine attendue. Le WebSocket `/hot` a terminé sa mise à jour initiale. [Development Client Expo](https://docs.expo.dev/develop/development-builds/development-workflows/)
+
+Depuis la racine du dépôt, garder ce Metro ponctuel au premier plan sur un port distinct du standard.
+
+```sh
+cd apps/mobile
+env -u CI EXPO_OFFLINE=1 EXPO_NO_DOTENV=1 EXPO_NO_GIT_STATUS=1 \
+  BUNNY_CRYPTO_QUALIFICATION=initialization \
+  EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization \
+  EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN=https://10.0.2.2:30443 \
+  node ./node_modules/expo/bin/cli start --dev-client --localhost --port 8083 --max-workers 1
+```
+
+Sur Windows, utiliser le serial et l’empreinte vérifiés de l’AVD ciblé. Reprendre les commandes d’identité du [contrôle 004](#premier-essai-android-sur-004) avec le nom attendu de cet AVD. Le lien cible explicitement le paquet Initialization car les deux APK partagent le même schéma.
+
+```powershell
+$Package = 'fr.bunnytalks.mobile.cryptoinitialization'
+$Bundle = 'http://127.0.0.1:8083/apps/mobile/qualification/crypto/entry.bundle?platform=android&dev=true&minify=false&app=fr.bunnytalks.mobile.cryptoinitialization'
+$Link = "exp+bunny-talks://expo-development-client/?url=$([uri]::EscapeDataString($Bundle))"
+& $Adb -s $Serial reverse --no-rebind tcp:8083 tcp:8083
+if ($LASTEXITCODE -ne 0) { throw 'Redirection Metro 8083 indisponible' }
+& $Adb -s $Serial shell am start -W -a android.intent.action.VIEW -d $Link $Package
+```
+
+Android 17 documente une configuration implicite qui permet le HTTP sur `127.0.0.1` lorsqu’aucune règle explicite ne cible cette adresse. Le transport des sources Metro utilise uniquement cette boucle locale via ADB. L’API métier conserve son origine distincte `https://10.0.2.2:30443`, le transport natif et la CA du binaire. Les contrôles visuels et les manipulations locales sur fixture peuvent se faire avec l’API à l’arrêt. [Configuration réseau Android](https://developer.android.com/privacy-and-security/security-config#localhost-configuration)
+
+Vérifier le rendu du parcours d’initialisation et le message **Transport HTTPS métier configuré**. Contrôler les bornes du bouton et le bas des deux panneaux. Basculer dans les deux sens en laissant les actions 3B au repos. Pour confirmer Fast Refresh, modifier puis restaurer un libellé de présentation dans un composant, constater son actualisation et vérifier le maintien du panneau et du PID. À la fin, arrêter ce Metro et retirer uniquement sa redirection avec `& $Adb -s $Serial reverse --remove tcp:8083`. Revenir au lanceur Expo et sélectionner le bundle embarqué pour retrouver l’exécution de référence.
+
+La session Metro sert au contrôle visuel des sources courantes en mode développement. La qualification finale du cycle de vie s’exécute sans Metro, avec le bundle Hermes embarqué (`__DEV__ = false`) et l’empreinte du binaire effectivement utilisé.
+
+### Ordre des protections de stockage
+
+Avec Expo `57.0.25` et `expo-file-system` `57.0.7`, l’implémentation Android de `Directory.list()` ramène un `File.listFiles()` nul à une liste vide. Sur iOS, `Directory.list()` propage l’erreur de `FileManager.contentsOfDirectory`. L’API existante `expo-file-system/legacy.readDirectoryAsync` propage l’échec sur les deux plateformes. Android vérifie le droit de lecture puis rejette quand `listFiles()` renvoie `null`. iOS vérifie le droit de lecture et propage l’erreur de `contentsOfDirectory(atPath:)`. Les parents de SQLite sont respectivement `filesDir` et `Documents`, tous deux dans le périmètre de lecture d’Expo. Vérification des sources installées, sans nouvelle exécution native.
+
+La façade valide la session puis appelle `discoverLocalStoreReservation()`. Un répertoire lu avec succès peut être vide. Après un échec d’énumération, seul un parent lu avec succès et dépourvu de l’entrée `SQLite` prouve l’absence du répertoire. Toute autre issue donne `unavailable`. La découverte reconnaît fichiers et annexes du coffre, traces de conversion et annexes orphelines de coordination. Elle relit la réservation avec `query_only` si la coordination existe et vérifie les deux entrées SecureStore lorsqu’il reste nécessaire de confirmer l’absence de traces. Seul `none` autorise l’initialisation.
+
+L’ouverture neuve contrôle les annexes de coordination avant d’ouvrir SQLite lorsque le fichier principal de coordination paraît absent. Sous `locking_mode = EXCLUSIVE` et `BEGIN IMMEDIATE`, elle refuse une ligne de réservation pour le périmètre ou le nom du coffre, puis exige le témoin positif d’`assertFiles()` et l’absence de clés résiduelles avant l’`INSERT`. Le verrou reste détenu au passage vers la seconde transaction, qui relit la réservation durable avant que le SDK puisse provisionner la clé. La réouverture relit la réservation, vérifie le témoin et lit les clés sans réserver ni provisionner. Les tests injectent des états apparus après la découverte, y compris une liste silencieusement vide une fois le verrou pris, et vérifient zéro tentative d’`INSERT`. Les cas vierges avec répertoire vide ou absence prouvée aboutissent. [Façade et garde de création](../../apps/mobile/src/composition/initial-device-application.ts) · [Découverte et garde Expo](../../apps/mobile/src/infrastructure/crypto/expo-local-store.ts) · [Tests Expo](../../apps/mobile/tests/expo-local-store.test.ts)
+
+### Mise à jour sans effacement de 004
+
+Cette procédure a servi à la campagne embarquée 3C4 et reste reproductible. Pour une future candidate, une fois le build explicitement autorisé, utiliser `pnpm android:build initialization-https` avec la CA durable et la signature Debug existantes, selon les [règles de stabilité WSL](local-development.md#construire-un-apk-android). Le développeur contrôle l’arrêt des services et de l’émulateur avant compilation. Privilégier un worker si les ressources WSL sont contraintes.
+
+1. Relever le nouveau SHA-256 et contrôler le paquet `fr.bunnytalks.mobile.cryptoinitialization`, l’ABI x86_64 et le certificat signataire. Confirmer avec `apksigner verify --print-certs` que le certificat correspond à celui du binaire actuellement installé.
+2. Depuis ADB Windows, vérifier que le serial en état `device` correspond à `Bunny_Talks_Qualification_004` (API 37, x86_64), puis exécuter `& $Adb -s $Serial install -r $NewApk`, avec `$NewApk` le chemin Windows du nouvel APK vérifié. Au moindre refus, conserver l’installation existante et relever l’erreur.
+3. Relire le chemin de l’APK installé et comparer son SHA-256 au nouveau binaire par la [procédure d’installation](#installation-et-lancement-pour-la-qualification-native). Charger le bundle embarqué.
+4. Relever les bornes UIAutomator du bouton dans chaque parcours. Vérifier son emplacement sous la barre d’état et la découpe, le bas des deux panneaux au-dessus de la barre de navigation, puis toucher les deux libellés de changement de parcours. Attendre la confirmation visuelle du panneau avant l’appui suivant. Laisser les actions 3B au repos. Une marge système unique doit protéger la zone tactile et le bas du défilement.
+5. Revenir dans l’hôte et reprendre le [contrôle 004](#premier-essai-android-sur-004) avec le nouveau SHA-256. La lecture `committed · local-journal` avec la session existante constitue le témoin métier. En cas d’échec, conserver l’état d’origine pour investigation.
+
+### Premier essai Android sur 004
+
+**But.** Observer le retour au premier plan au repos, l’arrêt explicite et le caractère terminal de la façade dans le même runtime, puis retrouver le reçu durable. Le parcours nécessite une session 004 encore exploitable. Le développeur ouvre 004 depuis Windows et vérifie le profil local existant avec `pnpm dev:status --qualification` depuis WSL. Utiliser l’API HTTPS de qualification lorsqu’elle est déjà prête. Si le service est indisponible, reporter l’essai jusqu’à son démarrage normal selon le [guide local](local-development.md#démarrer-et-arrêter-une-session).
+
+**Reprise sous Metro.** Après les vérifications d’identité et d’empreinte ci-dessous, utiliser le [lien Metro Initialization](#essai-visuel-metro-avec-lapk-existant) au lancement et à la relance. Garder les mêmes sources pendant l’essai. La commande `am start` avec `MAIN` sert au parcours avec bundle embarqué.
+
+Dans PowerShell, sélectionner le serial courant avec `devices -l`. Saisir l’empreinte de l’APK confirmé pour la campagne. En cas d’écart ou de refus de lecture, suspendre l’essai. La procédure d’extraction ci-dessus permet une comparaison indépendante si nécessaire.
+
+```powershell
+$Adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$Package = 'fr.bunnytalks.mobile.cryptoinitialization'
+$Activity = "$Package/.MainActivity"
+$ExpectedHash = Read-Host 'SHA-256 de la candidate vérifiée'
+if ($ExpectedHash -notmatch '^[a-fA-F0-9]{64}$') { throw 'Empreinte invalide' }
+
+& $Adb devices -l
+$Serial = Read-Host 'Serial vérifié de 004'
+if ((& $Adb -s $Serial get-state) -ne 'device') { throw 'ADB indisponible' }
+if ((& $Adb -s $Serial emu avd name | Select-Object -First 1) -ne 'Bunny_Talks_Qualification_004') {
+  throw 'AVD incorrect'
+}
+if ((& $Adb -s $Serial shell getprop ro.build.version.sdk) -ne '37') { throw 'API incorrecte' }
+if ((& $Adb -s $Serial shell getprop ro.product.cpu.abi) -ne 'x86_64') { throw 'ABI incorrecte' }
+$Installed = @(& $Adb -s $Serial shell pm path $Package)
+if ($Installed.Count -ne 1 -or $Installed[0] -notmatch '^package:(/[^\s]+/base\.apk)$') {
+  throw 'APK unique Initialization introuvable'
+}
+$InstalledPath = $Installed[0] -replace '^package:', ''
+$InstalledHash = (& $Adb -s $Serial shell toybox sha256sum $InstalledPath) -split '\s+'
+if ($LASTEXITCODE -ne 0 -or $InstalledHash[0] -ne $ExpectedHash) { throw 'Empreinte non confirmée' }
+
+& $Adb -s $Serial shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $Activity
+& $Adb -s $Serial shell pidof $Package
+& $Adb -s $Serial shell dumpsys meminfo $Package
+```
+
+1. Dans **Qualification d’initialisation du premier appareil**, toucher **Récupérer le reçu à chaud ou à froid** et attendre **Reçu : committed · local-journal**. En cas de session absente ou refusée, arrêter l’essai en conservant l’état d’origine.
+2. Une fois l’action terminée, exécuter `& $Adb -s $Serial shell input keyevent KEYCODE_HOME`. Confirmer le passage à l’accueil, puis revenir à l’application par les applications récentes. Vérifier avec `& $Adb -s $Serial shell pidof $Package` que le PID est identique. Le résultat doit rester affiché. Relever à nouveau `dumpsys meminfo` dans les mêmes conditions si utile.
+3. Toucher **Arrêter la façade et attendre les opérations engagées**. Attendre **Façade arrêtée; aucune recréation ne sera tentée.** Basculer vers le banc crypto 3B puis revenir au parcours hôte sans y lancer d’action. Vérifier le même PID, le message **Parcours définitivement indisponible pour ce runtime** et le bouton de reçu désactivé.
+4. Après l’arrêt confirmé, exécuter `& $Adb -s $Serial shell am force-stop $Package` et vérifier que `pidof` ne rend plus de PID. Relancer avec la même commande qu’au lancement initial, relever le nouveau PID et relire le reçu. Le même résultat `committed · local-journal` est attendu sans ressaisie.
+
+Consigner uniquement l’empreinte, la version Android, les PID, les états affichés et les mesures agrégées. Un arrêt incertain ou une façade redevenue utilisable dans le même PID constitue un échec du contrôle de fermeture. Un changement de PID pendant le retour ou le remontage rend ce contrôle non concluant. Le redémarrage final intervient après fermeture confirmée et sert de témoin de conservation du reçu.
+
+### Résultat exploratoire sur 004 — 2 décembre 2026
+
+**PASS exploratoire sous Metro**, rapporté par le développeur sur 004 avec l’APK de référence SHA-256 `824118a82317bc6843a258b302becb1a8b07fd1f989c88a8fb3a3837f203f2e3`. Reçu initial `committed · local-journal`. PID `10877` au lancement, au retour au premier plan et après arrêt explicite de la façade suivi de l’aller-retour vers 3B. Au remontage, le parcours est resté définitivement indisponible pour le runtime et les actions métier étaient désactivées. Le force-stop a laissé le paquet sans PID. Le lancement `COLD` a donné le PID `12306` et un `TotalTime` Android de 3 927 ms. Le reçu final était `committed · local-journal` sans ressaisie des secrets.
+
+| Mesure (Kio)    | Avant le retour | Après le retour |
+| --------------- | --------------: | --------------: |
+| PSS             |         462 679 |         438 431 |
+| RSS             |         600 272 |         576 388 |
+| Native Heap PSS |         282 237 |         282 041 |
+
+Ces relevés ponctuels concernent le même processus en mode développement. La qualification finale avec le bundle Hermes embarqué et `__DEV__ = false` reste à effectuer.
+
+### Arrêt forcé après `reservation` sur l’AVD synthétique
+
+Scénario 2 exploratoire sous Metro. Le développeur crée puis démarre `Bunny_Talks_Qualification_3C4` avec l’image Google Play API 37 x86_64 et le matériel Pixel 8. La configuration source observée comporte 2 cœurs, 2 048 Mio de RAM et une partition de 10 Gio. La commande crée un AVD vierge et reprend uniquement les réglages matériels dans le nouveau fichier de configuration.
+
+**PowerShell — créer et démarrer l’AVD dédié.**
+
+```powershell
+$Sdk = "$env:LOCALAPPDATA\Android\Sdk"
+$AvdManager = "$Sdk\cmdline-tools\latest\bin\avdmanager.bat"
+$Emulator = "$Sdk\emulator\emulator.exe"
+$AvdRoot = "$env:USERPROFILE\.android\avd"
+$Name = 'Bunny_Talks_Qualification_3C4'
+$AvdPath = "$AvdRoot\$Name.avd"
+$PixelConfig = "$AvdRoot\Pixel_8.avd\config.ini"
+$Image = 'system-images;android-37.0;google_apis_playstore;x86_64'
+$ImageMetadata = "$Sdk\system-images\android-37.0\google_apis_playstore\x86_64\package.xml"
+if (!(Test-Path -LiteralPath $PixelConfig -PathType Leaf) -or
+    !(Test-Path -LiteralPath $ImageMetadata -PathType Leaf)) { throw 'Profil Pixel 8 ou image absente' }
+$Existing = @(& $AvdManager list avd -c)
+if ($LASTEXITCODE -ne 0) { throw 'Inventaire AVD indisponible' }
+if ($Existing -contains $Name -or (Test-Path -LiteralPath $AvdPath) -or
+    (Test-Path -LiteralPath "$AvdRoot\$Name.ini")) { throw 'Le nom ou le dossier cible existe déjà' }
+'no' | & $AvdManager create avd -n $Name -k $Image -d pixel_8 -p $AvdPath
+if ($LASTEXITCODE -ne 0) { throw 'Création AVD échouée' }
+$NewConfig = "$AvdPath\config.ini"
+if (!(Test-Path -LiteralPath $NewConfig -PathType Leaf)) { throw 'Configuration cible absente' }
+$Hardware = '^(hw\.|skin\.|disk\.dataPartition\.size=|vm\.heapSize=|showDeviceFrame=)'
+$Generated = @(Get-Content -LiteralPath $NewConfig | Where-Object { $_ -notmatch $Hardware })
+$Pixel = @(Get-Content -LiteralPath $PixelConfig | Where-Object { $_ -match $Hardware })
+[IO.File]::WriteAllLines($NewConfig, [string[]]($Generated + $Pixel), [Text.UTF8Encoding]::new($false))
+Start-Process -FilePath $Emulator -ArgumentList @('-avd', $Name)
+```
+
+**WSL depuis la racine du dépôt.** Copier le chemin Windows affiché. Si le Metro Initialization validé est déjà actif sur 8083, le réutiliser. Garder les mêmes sources et le même serveur Metro pendant la préparation, l’arrêt et la reprise. Le banc 3B utilise ses fixtures locales et peut tourner avec l’API métier arrêtée.
+
+```sh
+wslpath -w "$HOME/.cache/bunny-talks/android/initialization-https.apk"
+
+# Exécuter ce bloc de démarrage seulement si Metro Initialization est arrêté.
+cd apps/mobile
+env -u CI EXPO_OFFLINE=1 EXPO_NO_DOTENV=1 EXPO_NO_GIT_STATUS=1 \
+  BUNNY_CRYPTO_QUALIFICATION=initialization \
+  EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization \
+  EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN=https://10.0.2.2:30443 \
+  node ./node_modules/expo/bin/cli start --dev-client --localhost --port 8083 --max-workers 1
+```
+
+**Même PowerShell — installer l’APK existant et ouvrir le bundle de qualification.**
+
+```powershell
+$Adb = "$Sdk\platform-tools\adb.exe"
+$Package = 'fr.bunnytalks.mobile.cryptoinitialization'
+$ExpectedHash = '824118a82317bc6843a258b302becb1a8b07fd1f989c88a8fb3a3837f203f2e3'
+& $Adb devices -l
+$Serial = Read-Host 'Serial du nouvel AVD 3C4'
+if ((& $Adb -s $Serial get-state) -ne 'device' -or
+    (& $Adb -s $Serial emu avd name | Select-Object -First 1) -ne $Name -or
+    (& $Adb -s $Serial shell getprop ro.build.version.sdk) -ne '37' -or
+    (& $Adb -s $Serial shell getprop ro.product.cpu.abi) -ne 'x86_64') { throw 'Cible ADB incorrecte' }
+$Apk = Read-Host 'Chemin Windows de l’APK Initialization HTTPS'
+if ((Get-FileHash -LiteralPath $Apk -Algorithm SHA256 -ErrorAction Stop).Hash -ne $ExpectedHash) {
+  throw 'Empreinte de l’APK source incorrecte'
+}
+& $Adb -s $Serial install $Apk
+if ($LASTEXITCODE -ne 0) { throw 'Installation échouée' }
+$Installed = @(& $Adb -s $Serial shell pm path $Package)
+if ($Installed.Count -ne 1 -or $Installed[0] -notmatch '^package:(/[^\s]+/base\.apk)$') {
+  throw 'APK unique Initialization introuvable'
+}
+$InstalledPath = $Installed[0] -replace '^package:', ''
+$InstalledHash = (& $Adb -s $Serial shell toybox sha256sum $InstalledPath) -split '\s+'
+if ($LASTEXITCODE -ne 0 -or $InstalledHash[0] -ne $ExpectedHash) { throw 'Empreinte installée incorrecte' }
+
+$Mappings = @(& $Adb -s $Serial reverse --list)
+if ($LASTEXITCODE -ne 0) { throw 'Redirections ADB indisponibles' }
+if (-not ($Mappings -match '\btcp:8083\s+tcp:8083\s*$')) {
+  & $Adb -s $Serial reverse --no-rebind tcp:8083 tcp:8083
+  if ($LASTEXITCODE -ne 0) { throw 'Redirection Metro indisponible' }
+}
+$Bundle = 'http://127.0.0.1:8083/apps/mobile/qualification/crypto/entry.bundle?platform=android&dev=true&minify=false&app=fr.bunnytalks.mobile.cryptoinitialization'
+$Link = "exp+bunny-talks://expo-development-client/?url=$([uri]::EscapeDataString($Bundle))"
+$OpenMetro = { & $Adb -s $Serial shell am start -W -a android.intent.action.VIEW -d $Link $Package }
+& $OpenMetro
+```
+
+Dans l’application, ouvrir **Ouvrir le banc crypto 3B**, puis toucher **Préparer un arrêt après reservation**. Attendre **Frontière reservation persistée. Arrêter uniquement ce paquet.** Le banc a relu l’état `pending`, constaté l’absence d’identité et enregistré le témoin dans SecureStore. L’action attend à cette frontière. Relever les compteurs affichés et exécuter le bloc suivant après l’apparition du témoin.
+
+```powershell
+if ((& $Adb -s $Serial emu avd name | Select-Object -First 1) -ne $Name) { throw 'Cible ADB incorrecte' }
+$BeforePid = & $Adb -s $Serial shell pidof $Package
+if (-not $BeforePid) { throw 'PID avant arrêt absent' }
+$BeforePid
+& $Adb -s $Serial shell am force-stop $Package
+if ($LASTEXITCODE -ne 0) { throw 'Arrêt forcé échoué' }
+$StoppedPid = & $Adb -s $Serial shell pidof $Package
+if ($LASTEXITCODE -ne 1 -or $StoppedPid -or (& $Adb -s $Serial get-state) -ne 'device') {
+  throw 'Absence du PID non confirmée'
+}
+& $OpenMetro
+$AfterPid = & $Adb -s $Serial shell pidof $Package
+if (-not $AfterPid -or $AfterPid -eq $BeforePid) { throw 'Nouveau PID non confirmé' }
+$AfterPid
+```
+
+Après rechargement du même bundle, ouvrir **Ouvrir le banc crypto 3B**, puis **Reprendre après reservation**. Attendre le résultat **OK** de cette action. Le banc vérifie une publication identique, la présence de l’identité après reprise et les compteurs suivants.
+
+| Compteur de reprise          | Attendu                                        |
+| ---------------------------- | ---------------------------------------------- |
+| Allocation, réservation, clé | 0 tentative et 0 écriture pour chacune         |
+| Identité et `ready`          | 1 tentative et 1 écriture aboutie pour chacune |
+| Issues incertaines           | 0                                              |
+| Argon2id                     | 1 dérivation pour la reprise par mot de passe  |
+
+Consigner l’empreinte, le témoin assaini, les deux PID, l’absence de PID après arrêt et le verdict avec ses compteurs. Sans témoin avant arrêt, sans nouveau PID ou après changement de bundle, le contrôle est non concluant. Un échec de reprise après frontière confirmée est à conserver sur l’AVD synthétique.
+
+### Résultat exploratoire du scénario 2 — 2 décembre 2026
+
+**PASS exploratoire sous Metro** pour les trois frontières persistées, rapporté sur `Bunny_Talks_Qualification_3C4` (API 37, x86_64), avec l’APK SHA-256 `824118a82317bc6843a258b302becb1a8b07fd1f989c88a8fb3a3837f203f2e3`. Après chaque force-stop, l’absence de PID a été confirmée. Les vecteurs ci-dessous suivent l’ordre allocation, clé, réservation, identité, ready.
+
+| Frontière     | Préparation et témoin                                                          | PID avant → après | Reprise PASS et mesures                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `reservation` | `1 / 1 / 1 / 0 / 0`, 2 KDF, 5 090 ms, témoin confirmé                          | `4862 → 5608`     | `0 / 0 / 0 / 1 / 1`, 1 KDF, ouverture 229 ms, durée 1 682 ms, retard JS maximal 340 ms                                    |
+| `identity`    | Compteurs conformes selon le développeur, capture de préparation non conservée | `5608 → 5942`     | `0 / 0 / 0 / 0 / 1`, 1 KDF, ouverture 199 ms, durée 1 683 ms, retard JS maximal 316 ms                                    |
+| `ready`       | `1 / 1 / 1 / 1 / 1`, 2 KDF, ouverture 524 ms, durée 1 225 ms, témoin confirmé  | `5942 → 6256`     | Aucune tentative ni écriture parmi les cinq opérations, 1 KDF, ouverture 209 ms, durée 1 588 ms, retard JS maximal 271 ms |
+
+Aucune issue incertaine dans les relevés transmis. Les assertions de `resumeStop` confirment la même publication et la même identité lorsqu’elle existait déjà. Le témoin se situe après une écriture terminée. Les mesures portent sur cet environnement Metro. La qualification avec le bundle embarqué reste à effectuer.
+
+### Abandon et concurrence sur l’AVD synthétique
+
+Réutiliser `Bunny_Talks_Qualification_3C4`, l’APK installé et le bundle Metro du scénario 2. Le contrôle utilise l’hôte 3C1 et une session de qualification créée pour un nouveau compte synthétique sur cet AVD. Les boutons 3B de reprise du scénario 2 appartiennent à un autre périmètre et conservent leurs témoins.
+
+**WSL depuis la racine du dépôt.** Vérifier que l’API HTTPS et la boîte SMTP du profil de qualification sont disponibles. Si le profil est arrêté, le scénario attend la disponibilité des services existants. Réutiliser Metro Initialization sur 8083 s’il est actif.
+
+```sh
+pnpm dev:status --qualification
+
+# Exécuter ce bloc seulement si Metro Initialization est arrêté.
+cd apps/mobile
+env -u CI EXPO_OFFLINE=1 EXPO_NO_DOTENV=1 EXPO_NO_GIT_STATUS=1 \
+  BUNNY_CRYPTO_QUALIFICATION=initialization \
+  EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization \
+  EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN=https://10.0.2.2:30443 \
+  node ./node_modules/expo/bin/cli start --dev-client --localhost --port 8083 --max-workers 1
+```
+
+**PowerShell.** Si l’AVD synthétique est arrêté, le lancer avec `Start-Process -FilePath "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -ArgumentList @('-avd', 'Bunny_Talks_Qualification_3C4')`. Attendre l’écran Android avant les commandes ADB.
+
+```powershell
+$Adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$Package = 'fr.bunnytalks.mobile.cryptoinitialization'
+$ExpectedHash = '824118a82317bc6843a258b302becb1a8b07fd1f989c88a8fb3a3837f203f2e3'
+& $Adb devices -l
+$Serial = Read-Host 'Serial de Bunny_Talks_Qualification_3C4'
+if ((& $Adb -s $Serial get-state) -ne 'device' -or
+    (& $Adb -s $Serial emu avd name | Select-Object -First 1) -ne 'Bunny_Talks_Qualification_3C4' -or
+    (& $Adb -s $Serial shell getprop ro.build.version.sdk) -ne '37' -or
+    (& $Adb -s $Serial shell getprop ro.product.cpu.abi) -ne 'x86_64') { throw 'Cible ADB incorrecte' }
+$Installed = @(& $Adb -s $Serial shell pm path $Package)
+if ($Installed.Count -ne 1 -or $Installed[0] -notmatch '^package:(/[^\s]+/base\.apk)$') {
+  throw 'APK unique Initialization introuvable'
+}
+$InstalledPath = $Installed[0] -replace '^package:', ''
+$Hash = (& $Adb -s $Serial shell toybox sha256sum $InstalledPath) -split '\s+'
+if ($LASTEXITCODE -ne 0 -or $Hash[0] -ne $ExpectedHash) { throw 'Empreinte incorrecte' }
+$Mappings = @(& $Adb -s $Serial reverse --list)
+if ($LASTEXITCODE -ne 0) { throw 'Redirections ADB indisponibles' }
+if (-not ($Mappings -match '\btcp:8083\s+tcp:8083\s*$')) {
+  & $Adb -s $Serial reverse --no-rebind tcp:8083 tcp:8083
+  if ($LASTEXITCODE -ne 0) { throw 'Redirection Metro indisponible' }
+}
+$Bundle = 'http://127.0.0.1:8083/apps/mobile/qualification/crypto/entry.bundle?platform=android&dev=true&minify=false&app=fr.bunnytalks.mobile.cryptoinitialization'
+$Link = "exp+bunny-talks://expo-development-client/?url=$([uri]::EscapeDataString($Bundle))"
+& $Adb -s $Serial shell am start -W -a android.intent.action.VIEW -d $Link $Package
+```
+
+1. Dans l’hôte, saisir une nouvelle adresse synthétique puis utiliser **Demander la vérification e-mail**. Lire la preuve dans la boîte SMTP locale `http://127.0.0.1:8025/messages`. Saisir le jeton et un mot de passe synthétique, puis **Finaliser l’inscription**. Ressaisir le mot de passe avant **Connexion**, puis utiliser **Valider la session originale**. Attendre `active`, puis **Découvrir l’état local** et **Aucun contexte local observé**.
+2. Générer l’identifiant du coffre et la clé synthétique, avec une copie protégée pour la durée de l’essai. Saisir le mot de passe du coffre, puis **Créer et initialiser le coffre**. Attendre `local-attempt-open`, abandonner la tentative ouverte et redécouvrir **Prêt sans opération**. Garder la session. Cette préparation établit un coffre déjà durable pour l’essai de reprise.
+3. Relever le PID avec la commande ci-dessous. Saisir le mot de passe et fermer le clavier. Dans la même section, toucher **Reprendre avec le mot de passe**, tenter immédiatement une seconde pression sur le même bouton et toucher **Abandonner la tentative locale (attend la résolution en cours)** pendant **Reprise mot de passe…**. Relever la désactivation du bouton et les résultats affichés séparément pour la reprise et l’abandon.
+4. Attendre **Abandon terminé.** Une reprise interrompue sans autre erreur doit afficher `INITIAL_DEVICE_ATTEMPT_ABANDONED`. Vérifier **Prêt sans opération**, puis demander une seule nouvelle reprise avec le même mot de passe et attendre `local-attempt-open`. Abandonner cette tentative au repos. Vérifier le même PID. Si l’abandon a commencé après `local-attempt-open`, consigner le chevauchement comme non concluant. Si la fermeture est incertaine, conserver l’état observé.
+
+```powershell
+& $Adb -s $Serial shell pidof $Package
+```
+
+L’exclusion observée par le bouton porte sur l’hôte. Le libellé **Initialisation cryptographique locale** donné après règlement englobe plusieurs appels. Il ne date ni le début ni la fin d’Argon2id ou de SQLCipher. Une trace Android ne départage ces phases que si elle identifie effectivement le calcul ou l’ouverture et permet de corréler la demande d’abandon. Si aucun signal natif existant ne le permet, conserver le résultat au niveau applicatif et laisser le chevauchement natif ouvert avant de décider d’un éventuel repère début/fin. Les tests existants isolent déjà le refus du doublon et la fermeture du store arrivé après abandon. [Tests de façade](../../apps/mobile/tests/initial-device-application.test.ts) · [Tests du coordinateur Argon2id](../../apps/mobile/tests/argon2-coordinator.test.ts)
+
+### Résultat exploratoire du scénario 3
+
+Sur `Bunny_Talks_Qualification_3C4` avec l’APK de référence inchangé et Metro, le développeur rapporte la création du coffre du compte synthétique 005 et l’état initial `ready-without-operation`. L’abandon d’une reprise engagée a affiché **Reprise mot de passe : Initialisation cryptographique locale · INITIAL_DEVICE_ATTEMPT_ABANDONED**. Une nouvelle ouverture avec le même mot de passe a donné `local-attempt-open`. Le PID `6256` a été conservé au cours des manipulations. **Résultat exploratoire acquis pour l’abandon applicatif et la réouverture.** L’exclusion du deuxième appui, le chevauchement exact avec Argon2id ou SQLCipher et les états intermédiaires sans relevé restent non vérifiés.
+
+### Arrière-plan et secrets transitoires sur 005
+
+Réutiliser le processus Metro actuel et la session 005. L’API de qualification doit être disponible pour une reprise de coffre éventuelle. Si le lien Metro doit être rouvert avant le début, reprendre uniquement les commandes WSL et PowerShell du [scénario 3](#abandon-et-concurrence-sur-lavd-synthétique). Garder les mêmes sources pendant les manipulations.
+
+```sh
+# WSL, à la racine du dépôt
+pnpm dev:status --qualification
+```
+
+```powershell
+$Adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$Package = 'fr.bunnytalks.mobile.cryptoinitialization'
+& $Adb devices -l
+$Serial = Read-Host 'Serial de Bunny_Talks_Qualification_3C4'
+if ((& $Adb -s $Serial get-state) -ne 'device' -or
+    (& $Adb -s $Serial emu avd name | Select-Object -First 1) -ne 'Bunny_Talks_Qualification_3C4') {
+  throw 'Cible ADB incorrecte'
+}
+
+$HomeAndReturn = {
+  $BeforePid = & $Adb -s $Serial shell pidof $Package
+  if (-not $BeforePid) { throw 'PID avant Home absent' }
+  $BeforePid
+  & $Adb -s $Serial shell input keyevent KEYCODE_HOME
+  if ($LASTEXITCODE -ne 0) { throw 'Commande Home échouée' }
+  [void](Read-Host 'Vérifier que l’accueil est affiché, revenir par les applications récentes, puis Entrée')
+  $AfterPid = & $Adb -s $Serial shell pidof $Package
+  if (-not $AfterPid -or $AfterPid -ne $BeforePid) { throw 'Le PID a changé ou est absent' }
+  $AfterPid
+}
+```
+
+1. **Contrôle des champs.** Au repos dans l’hôte, saisir des valeurs factices distinctes dans **Jeton de vérification** et **Mot de passe**, puis **Générer une clé de récupération synthétique**. Cette clé sert uniquement de témoin d’affichage. Vérifier la présence des trois valeurs, fermer le clavier et exécuter `& $HomeAndReturn`. Au retour, vérifier que les deux champs sont vides, que la clé générée n’est plus affichée et que le champ de récupération est vide. Relever uniquement présent ou effacé pour chaque champ.
+2. **Opération engagée.** Si la tentative du scénario 3 est encore ouverte, la réutiliser. Sinon, découvrir le coffre de 005 et le rouvrir par mot de passe jusqu’à `local-attempt-open`. Saisir un jeton factice dans le champ de vérification, le mot de passe dans **Mot de passe de la session / activation** et la clé d’origine de 005 dans le champ de récupération. Si cette clé est indisponible, arrêter cette partie après le contrôle des champs. Toucher **Activer le premier appareil** et attendre **Confirmation indépendante de sauvegarde**. Ce point est après les vérifications d’accès et avant l’écriture du journal et l’émission de l’activation. Le champ de récupération est effacé dès le lancement de l’action. Relever avant Home la présence du mot de passe masqué et du jeton factice.
+3. Sans confirmer, exécuter à nouveau `& $HomeAndReturn`. Vérifier le même PID, la confirmation toujours en attente et les champs **Mot de passe** et **Jeton de vérification** vides avant de toucher **Annuler l’activation**. Attendre le refus d’activation (`INVALID_INPUT`), puis **Découvrir l’état local** et vérifier **Prêt sans opération**. Aucune valeur saisie ne doit figurer dans les relevés.
+
+Le résultat est concluant pour l’attente applicative si la confirmation est visible avant Home et au retour, si le même processus est conservé et si les champs attendus sont effacés avant annulation. Avec un PID différent, une confirmation jamais atteinte ou un champ effacé seulement après annulation, le résultat correspondant reste non concluant. L’effacement observé porte sur les champs de l’écran. La durée de vie des copies en mémoire et le chevauchement avec un appel natif restent hors de cette observation. [Raccordement AppState et confirmation](../../apps/mobile/qualification/crypto/composition/InitialDeviceQualificationApp.tsx) · [Ordre des vérifications et du journal](../../apps/mobile/src/composition/initial-device-bootstrap-workflow.ts)
+
+### Résultat exploratoire du scénario 4
+
+**PASS exploratoire applicatif sous Metro**, rapporté par le développeur sur `Bunny_Talks_Qualification_3C4` avec l’APK Initialization HTTPS existant et le compte synthétique 005. Le PID `6256` est resté le même. Au repos, Home puis retour ont effacé le mot de passe, le jeton, l’affichage de la clé et le champ de récupération. L’identifiant du coffre est resté présent. À la confirmation indépendante de sauvegarde, atteinte avec les secrets d’origine, Home puis retour ont conservé la confirmation en attente et effacé les champs sensibles attendus. L’annulation a réussi et la découverte a retrouvé `ready-without-operation`. Les observations portent sur les champs de l’écran et l’attente applicative. L’effacement des copies en mémoire et le chevauchement avec un appel natif restent hors preuve.
+
+### Interruption de l’activation sur 005
+
+Le scénario transforme volontairement l’état de 005. La première coupure laisse un journal `prepared`. La seconde utilise cette même opération et autorise réellement le premier appareil côté serveur. Exécuter uniquement sur l’AVD synthétique avec la session d’origine encore valide, le coffre 005 rouvrable, **Prêt sans opération**, le mot de passe et la clé d’origine disponibles. Si une précondition manque ou si l’état serveur a déjà changé, conserver l’état observé. Garder les mêmes sources et le même Metro pendant les deux phases.
+
+#### Préparer la cible et le débogueur
+
+Depuis WSL, vérifier le profil de qualification et la cible du débogueur. Si Metro ou le lien de lancement doivent être rétablis, reprendre les [commandes complètes d’ouverture sur l’AVD synthétique](#abandon-et-concurrence-sur-lavd-synthétique), jusqu’au lancement de l’application. Garder le shell PowerShell contenant `$Adb`, `$Serial`, `$Package` et `$Link`. Réutiliser la session 005.
+
+```sh
+pnpm dev:status --qualification
+curl -fsS http://127.0.0.1:8083/json/list |
+  node -e 'const fs = require("node:fs"); const targets = JSON.parse(fs.readFileSync(0, "utf8")); console.log("Cibles DevTools :", targets.length); if (!targets.length) process.exitCode = 1'
+```
+
+Dans le terminal interactif de Metro, presser **J**, ou ouvrir **Open DevTools** depuis le menu de développement. Choisir le runtime Hermes de l’APK Initialization de l’AVD synthétique. Dans **Sources**, ouvrir `apps/mobile/src/composition/initial-device-bootstrap-workflow.ts`. Un point doit être lié à la bonne source et effectivement atteint avant l’arrêt. Limiter les observations du débogueur aux statuts et booléens indiqués. [Débogage Expo et points d’arrêt](https://docs.expo.dev/debugging/tools/)
+
+Préparer le bloc suivant dans le même terminal PowerShell. L’exécuter uniquement lorsque la pause demandée est visible et la frontière confirmée.
+
+```powershell
+$StopAtBreakpoint = {
+  if ((& $Adb -s $Serial get-state) -ne 'device' -or
+      (& $Adb -s $Serial emu avd name | Select-Object -First 1) -ne 'Bunny_Talks_Qualification_3C4' -or
+      $Package -ne 'fr.bunnytalks.mobile.cryptoinitialization') { throw 'Cible ADB incorrecte' }
+  $BeforePid = & $Adb -s $Serial shell pidof $Package
+  if (-not $BeforePid) { throw 'PID avant arrêt absent' }
+  $BeforePid
+  & $Adb -s $Serial shell am force-stop $Package
+  if ($LASTEXITCODE -ne 0) { throw 'Arrêt forcé échoué' }
+  $StoppedPid = & $Adb -s $Serial shell pidof $Package
+  if ($LASTEXITCODE -ne 1 -or $StoppedPid -or (& $Adb -s $Serial get-state) -ne 'device') {
+    throw 'Absence du PID non confirmée'
+  }
+  & $Adb -s $Serial shell am start -W -a android.intent.action.VIEW -d $Link $Package
+  if ($LASTEXITCODE -ne 0) { throw 'Relance Metro échouée' }
+  $AfterPid = & $Adb -s $Serial shell pidof $Package
+  if (-not $AfterPid -or $AfterPid -eq $BeforePid) { throw 'Nouveau PID non confirmé' }
+  $AfterPid
+}
+```
+
+#### A. Journal persisté avant émission
+
+1. Relever l’état serveur avec le SQL en lecture seule ci-dessous. Les compteurs de coffre, publication, opération, reçu, rattachement et appareil autorisé doivent tous être à zéro pour l’unique compte ciblé.
+2. Ouvrir le coffre d’origine jusqu’à `local-attempt-open`. Saisir les secrets d’origine, lancer **Activer le premier appareil**, puis attendre **Confirmation indépendante de sauvegarde**. Dans **Sources**, poser un point sur `const emitting = await journal.transition(saved.raw, prepared, {` dans `activate`, juste après le retour `saved` de `journal.create`. Le point doit précéder la transition. Confirmer la sauvegarde indépendante uniquement si la clé d’origine est effectivement conservée.
+3. À la pause, vérifier `saved.status === 'saved' && saved.record.status === 'prepared'`. Ce contrôle porte sur le retour du CAS de création. Pour établir la frontière avant émission, il faut aussi attester que le CAS suivant n’a pas commencé au moment de `& $StopAtBreakpoint`. Se reporter au [résultat non concluant de 5A](#résultats-exploratoires-des-scénarios-5-et-6).
+4. Relire le relevé SQL, qui doit rester à zéro. Dans l’hôte relancé, utiliser **Récupérer le reçu à chaud ou à froid** une fois. Le résultat attendu est `not-sent`, obtenu depuis le journal `prepared`.
+
+#### B. Commit serveur avant rapprochement du journal local
+
+1. Rattacher DevTools au nouveau PID et désactiver le point A. Dans `emit`, poser un point conditionnel sur `const status = result.status`, avec `!receipt && result.status === 'committed'`. Ce point est après réception et validation de la réponse HTTP et avant l’appel à `operation.journal.transition`.
+2. Valider la session originale si nécessaire, découvrir le coffre et le rouvrir jusqu’à `local-attempt-open`. Saisir le mot de passe, puis **Rejouer explicitement l’activation**. Cette commande émet l’opération `prepared` du point A, avec son identité et sa publication d’origine. Garder la session du même appareil.
+3. À la pause, vérifier que les expressions `response.status === 200 && result.status === 'committed'` et `JSON.parse(raw).status === 'emission-uncertain'` valent vrai. Avant toute reprise du débogueur, exécuter le SQL en lecture seule. Attendre un coffre, une publication, une opération, un reçu `COMMITTED`, un rattachement, un appareil autorisé et `recus_corrélés = 1`.
+4. Exécuter `& $StopAtBreakpoint` sans reprendre le débogueur. Après relance, valider la session originale puis découvrir l’état local. Attendre **Opération préparée ou incertaine**. Ce libellé est commun aux deux états. Le point d’arrêt et la vérification de `raw` situent la phase avant le CAS terminal. Conserver alors le journal et l’état serveur de 005 pour la suite, sans autre action de reçu ou de rejeu.
+
+#### Relevé PostgreSQL de 005 en lecture seule
+
+Depuis WSL, utiliser le mot de passe du rôle de qualification à l’invite. La requête cible l’adresse synthétique de 005 et retourne uniquement des compteurs.
+
+```sh
+psql -W -h 127.0.0.1 -p 15433 -U bunny_dev -d bunny_talks -X -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+WITH target AS (
+  SELECT "accountId" FROM "EmailIdentity"
+  WHERE canonical = 'qualification-3c4-005@example.com'
+)
+SELECT
+  (SELECT count(*) FROM target) AS comptes,
+  (SELECT count(*) FROM "VaultState" JOIN target USING ("accountId")) AS coffres,
+  (SELECT count(*) FROM "VaultPublication" JOIN target USING ("accountId")) AS publications,
+  (SELECT count(*) FROM "VaultOperation" JOIN target USING ("accountId")) AS operations,
+  (SELECT count(*) FROM "VaultOperation" JOIN target USING ("accountId")
+     WHERE kind = 'initial-publication' AND status = 'COMMITTED') AS recus,
+  (SELECT count(*) FROM "InitialBootstrapOperation" JOIN target USING ("accountId")) AS rattachements,
+  (SELECT count(*) FROM "Device" JOIN target USING ("accountId")
+     WHERE "authorizedAt" IS NOT NULL AND "revokedAt" IS NULL) AS appareils_autorises,
+  (SELECT count(*) FROM "VaultOperation" o JOIN target USING ("accountId")
+     JOIN "VaultState" v ON v."accountId" = o."accountId"
+     JOIN "VaultPublication" p ON p."accountId" = v."accountId" AND p.id = v."activePublicationId"
+     WHERE o.kind = 'initial-publication' AND o.status = 'COMMITTED'
+       AND o."publicationDigest" = p.digest) AS recus_corrélés;
+ROLLBACK;
+SQL
+```
+
+Si `psql` est absent de WSL, ouvrir le client déjà fourni par le conteneur de qualification, puis coller le SQL de `BEGIN` à `ROLLBACK` ci-dessus et quitter avec `\q`.
+
+```sh
+(
+  qualify_pg="$(docker ps --filter label=com.docker.compose.project=bunny-talks-3c2-qualification \
+    --filter label=com.docker.compose.service=postgres --format '{{.ID}}')" || exit 1
+  case "$qualify_pg" in
+    ''|*[!0-9a-f]*) printf '%s\n' 'Conteneur PostgreSQL de qualification introuvable ou non unique' >&2
+                   exit 1 ;;
+  esac
+  docker exec -it "$qualify_pg" psql -W -h 127.0.0.1 -p 5432 -U bunny_dev -d bunny_talks -X -v ON_ERROR_STOP=1
+)
+```
+
+**Perte de réponse.** Le point B intervient après réception. Une perte de réponse exige un commit attesté côté serveur et une réponse qui n’a pas été livrée au client. Les fixtures existantes couvrent cette distinction. Une coupure manuelle sans témoin de livraison ou un échec réseau seul laisse l’issue indéterminée. Cet essai ne provoque aucune faute sur le serveur de qualification partagé. [Test mobile de réponse perdue](../../apps/mobile/tests/initial-device-bootstrap-workflow.test.ts) · [Tests transactionnels avant et après commit](../../apps/api/tests/persistence/auth/postgres-initial-device-bootstrap.test.ts)
+
+### Résultats exploratoires des scénarios 5 et 6
+
+Observations rapportées par le développeur sous Metro sur `Bunny_Talks_Qualification_3C4`, compte synthétique 005 et APK de référence inchangé.
+
+| Étape  | Verdict et observations                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **5A** | **Non concluant.** PostgreSQL indiquait un compte et tous les autres compteurs à zéro, avant et après le force-stop. À la ligne 314, `saved.status === 'saved' && saved.record.status === 'prepared'` valait vrai. Passage du PID `6256` à `11053`. La première récupération a donné `receipt-unknown` au lieu de `not-sent`. La lecture ultérieure à la ligne 372 de `replayActivation` a retrouvé `unknown`.                           |
+| **5B** | **Réussi dans son périmètre exploratoire.** Rejeu de l’opération existante depuis `unknown`. À la ligne 218, avant le CAS terminal, les vérifications ont confirmé une réponse `200` corrélée avec statut `committed` et le journal source `emission-uncertain`. Les huit compteurs PostgreSQL valaient tous 1. Force-stop confirmé, PID `11053 → 11663`, puis découverte `operation-prepared-or-uncertain`. La réponse avait été reçue. |
+| **6**  | **PASS exploratoire.** Sans ressaisie, premier reçu `committed · server`, deuxième `committed · local-journal` dans le PID `11663`. Force-stop confirmé, puis démarrage `COLD` sur le PID `11977` en 2 266 ms (`TotalTime`). Reçu froid `committed · local-journal`. Les huit compteurs PostgreSQL finaux sont restés à 1.                                                                                                               |
+
+Pour 5A, `saved` décrit le CAS de création. Le code confirme sa relecture, lance ensuite le CAS de `emission-uncertain` et attend sa confirmation avant d’appeler le transport d’activation. `recoverReceipt` retourne `not-sent` immédiatement si la ligne relue est `prepared`. Sur le chemin de lecture serveur, une réponse `202` avec statut `unknown` peut persister `unknown` avant de rendre `receipt-unknown`. L’observation à la ligne 372 intervient après cette récupération. Elle laisse donc ouvert le statut exact au premier redémarrage avant l’appel de reçu. Zéro résultat durable côté serveur reste compatible avec un CAS client déjà engagé, avec ou sans requête d’activation envoyée.
+
+Les tests Node vérifient le CAS et la relecture du journal, la persistance de `emission-uncertain` avant l’émission simulée, la récupération d’une issue inconnue et la confirmation du CAS terminal. Ils ne fixent pas la position effective d’un point source Hermes sur Android. Le rattachement du point à une instruction déjà engagée reste une hypothèse. Il faudrait observer la frontière réelle et relire le journal froid avant toute récupération pour distinguer cette hypothèse d’une anomalie applicative. Aucun changement de code sur la base de cet essai. [Workflow](../../apps/mobile/src/composition/initial-device-bootstrap-workflow.ts) · [Tests du journal](../../apps/mobile/tests/bootstrap-operation-persistence.test.ts) · [Tests du workflow](../../apps/mobile/tests/initial-device-bootstrap-workflow.test.ts)
+
+**Complément 5A sous Node/SQLCipher.** Le contrôle déterministe bloque le CAS d’émission avant son écriture et relit le journal `prepared` du vrai workflow. Après fermeture effective, un autre raccordement SQLCipher relit le même journal brut. La récupération donne `not-sent`, ferme le stockage et compte zéro appel d’activation ou de reçu et zéro écriture du journal. Le verdict 5A Android reste **non concluant**. [Test SQLCipher](../../apps/mobile/tests/local-crypto-initialization.test.ts)
+
+### Refus des états locaux invalides sur l’AVD synthétique
+
+Réutiliser `Bunny_Talks_Qualification_3C4` (API 37, x86_64), l’APK installé et Metro 8083. Le panneau 3B utilise des couples compte/appareil synthétiques fixes distincts de 005 et des témoins `stop-reservation`, `stop-identity` et `stop-ready`. Le fichier de coordination SQLite est partagé entre ces périmètres. Les boutons utilisés ici créent et altèrent leurs seules fixtures, puis contrôlent la réouverture. Ils fonctionnent sans appeler l’API métier. Conserver les états de toutes les fixtures après l’essai.
+
+**WSL depuis la racine du dépôt.** Réutiliser le Metro Initialization déjà actif. S’il est arrêté, lancer le bloc suivant.
+
+```sh
+cd apps/mobile
+env -u CI EXPO_OFFLINE=1 EXPO_NO_DOTENV=1 EXPO_NO_GIT_STATUS=1 \
+  BUNNY_CRYPTO_QUALIFICATION=initialization \
+  EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization \
+  EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN=https://10.0.2.2:30443 \
+  node ./node_modules/expo/bin/cli start --dev-client --localhost --port 8083 --max-workers 1
+```
+
+**PowerShell.** Si l’AVD est arrêté, le développeur le lance avec `Start-Process -FilePath "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -ArgumentList @('-avd', 'Bunny_Talks_Qualification_3C4')`. Utiliser une session DevTools sans point d’arrêt actif. Si le parcours Initialization chargé par Metro est déjà ouvert, garder ce runtime après les contrôles d’identité ci-dessous.
+
+```powershell
+$Adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$Package = 'fr.bunnytalks.mobile.cryptoinitialization'
+$ExpectedHash = '824118a82317bc6843a258b302becb1a8b07fd1f989c88a8fb3a3837f203f2e3'
+& $Adb devices -l
+$Serial = Read-Host 'Serial de Bunny_Talks_Qualification_3C4'
+if ((& $Adb -s $Serial get-state) -ne 'device' -or
+    (& $Adb -s $Serial emu avd name | Select-Object -First 1) -ne 'Bunny_Talks_Qualification_3C4' -or
+    (& $Adb -s $Serial shell getprop ro.build.version.sdk) -ne '37' -or
+    (& $Adb -s $Serial shell getprop ro.product.cpu.abi) -ne 'x86_64') { throw 'Cible ADB incorrecte' }
+$Installed = @(& $Adb -s $Serial shell pm path $Package)
+if ($Installed.Count -ne 1 -or $Installed[0] -notmatch '^package:(/[^\s]+/base\.apk)$') {
+  throw 'APK unique Initialization introuvable'
+}
+$InstalledPath = $Installed[0] -replace '^package:', ''
+$Hash = (& $Adb -s $Serial shell toybox sha256sum $InstalledPath) -split '\s+'
+if ($LASTEXITCODE -ne 0 -or $Hash[0] -ne $ExpectedHash) { throw 'Empreinte incorrecte' }
+```
+
+Si l’entrée Initialization doit être rouverte sous Metro, exécuter le bloc suivant dans le même terminal.
+
+```powershell
+$Mappings = @(& $Adb -s $Serial reverse --list)
+if ($LASTEXITCODE -ne 0) { throw 'Redirections ADB indisponibles' }
+if (-not ($Mappings -match '\btcp:8083\s+tcp:8083\s*$')) {
+  & $Adb -s $Serial reverse --no-rebind tcp:8083 tcp:8083
+  if ($LASTEXITCODE -ne 0) { throw 'Redirection Metro indisponible' }
+}
+$Bundle = 'http://127.0.0.1:8083/apps/mobile/qualification/crypto/entry.bundle?platform=android&dev=true&minify=false&app=fr.bunnytalks.mobile.cryptoinitialization'
+$Link = "exp+bunny-talks://expo-development-client/?url=$([uri]::EscapeDataString($Bundle))"
+& $Adb -s $Serial shell am start -W -a android.intent.action.VIEW -d $Link $Package
+```
+
+Dans l’hôte au repos, toucher **Ouvrir le banc crypto 3B**. Lancer chaque contrôle ci-dessous une seule fois dans son espace de fixture. Attendre le résultat **OK** et relever la catégorie et les compteurs avant le bouton suivant, qui remplace le relevé précédent. Si la préparation ou le contrôle échoue, conserver le résultat et l’état de la fixture.
+
+| Bouton 3B                                             | Résultat attendu                                                                                                       |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Refuser un fichier absent**                         | `FILE`                                                                                                                 |
+| **Refuser un fichier vide**                           | `FILE`                                                                                                                 |
+| **Refuser un fichier tronqué**                        | `FILE`                                                                                                                 |
+| **Refuser une clé absente**                           | `KEY`                                                                                                                  |
+| **Observer le refus d’une corruption SQLite alignée** | `SDK`                                                                                                                  |
+| **Observer un refus avec une clé erronée**            | `SDK`                                                                                                                  |
+| **Transfert de garde et contention SQLite native**    | Refus `UNAVAILABLE` sous le verrou puis réouverture après libération. Attendre le verdict **OK** de l’action complète. |
+
+Pour les six refus d’ouverture, le verdict **OK** inclut la comparaison des fichiers et des entrées SecureStore de la fixture avant et après le refus, et l’absence de KDF supplémentaire. Les écritures et dérivations affichées incluent la création initiale de la fixture. La contention utilise d’autres fixtures. Le refus de création avant réservation est couvert séparément sous Node, avec des erreurs d’énumération simulées. La distinction native entre absence d’entrée SecureStore et invalidation reste à qualifier. [Boutons et oracles 3B](../../apps/mobile/qualification/crypto/diagnostics/initialization-diagnostics.ts) · [Tests Expo](../../apps/mobile/tests/expo-local-store.test.ts) · [Tests de façade](../../apps/mobile/tests/initial-device-application.test.ts)
+
+### Résultat exploratoire du scénario 7
+
+**PASS exploratoire sous Metro**, rapporté par le développeur sur l’AVD synthétique avec l’APK de référence inchangé et le même PID `11977` du début à la fin. Les sept actions 3B ont affiché **OK** : fichier absent, fichier vide, fichier tronqué, clé absente, corruption SQLite alignée, clé erronée, transfert de garde et contention SQLite native. Le verdict s’appuie sur les assertions existantes du banc. Les captures individuelles et les compteurs détaillés n’ont pas été transmis. L’énumération Expo ambiguë avant création, l’invalidation native SecureStore et la qualification avec bundle embarqué étaient hors périmètre de cet essai.
+
+### Ressources et efficacité des opérations
+
+#### Mesures 3C4 réutilisées
+
+| Mesure                                               | Observation sous Metro                                                                                                                                                                               |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mémoire au retour sur 004                            | PSS 462 679 → 438 431 Kio, RSS 600 272 → 576 388 Kio, PSS Native Heap 282 237 → 282 041 Kio, PID stable                                                                                              |
+| Durée d’ouverture lors des trois reprises locales 3B | 229 / 199 / 209 ms pour `reservation`, `identity` et `ready`                                                                                                                                         |
+| Durée des mêmes reprises                             | 1 682 / 1 683 / 1 588 ms                                                                                                                                                                             |
+| Argon2id                                             | Deux dérivations lors des préparations `reservation` et `ready` documentées, puis une lors de chacune des trois reprises par mot de passe                                                            |
+| Écritures des reprises                               | Aucune allocation, clé ou réservation recréée. Une identité et un `ready` après `reservation`, seulement `ready` après `identity`, aucune tentative parmi les cinq opérations suivies après `ready`. |
+| Retard maximal du minuteur JS, période 40 ms         | 340 / 316 / 271 ms lors des mêmes reprises. Il mesure le délai du minuteur JS pendant l’action.                                                                                                      |
+| Démarrages `COLD`                                    | `TotalTime` 3 927 ms sur 004 et 2 266 ms sur l’AVD synthétique lors du scénario 6. Les deux valeurs sont des mesures de lancement Android dans des contextes différents.                             |
+
+[Relevé de 004](#résultat-exploratoire-sur-004--2-décembre-2026) · [Reprises locales et écritures](#résultat-exploratoire-du-scénario-2--2-décembre-2026) · [Reçu du scénario 6](#résultats-exploratoires-des-scénarios-5-et-6)
+
+Le test Node/SQLCipher instrumenté, rejoué pour ce scénario, confirme un reçu terminal froid à **0 KDF, 1 ouverture et 1 fermeture, 1 lecture, 0 écriture du journal et 0 requête de reçu**. Le rapprochement d’un reçu encore incertain requiert **0 KDF, 2 ouvertures et 2 fermetures, 2 lectures, 1 écriture du journal et 1 requête de reçu**. À chaud, la découverte utilise le store déjà ouvert et le test de concurrence refuse de dupliquer la validation, les ouvertures et la préparation du KDF. Les compteurs de coffre excluent la coordination Expo et SecureStore. La façade valide la session persistée à froid, ce qui ajoute un GET distinct des requêtes d’amorçage. [Compteurs du workflow](http-initial-device-bootstrap.md#mesures-client-acceptées-à-létape-2) · [Test SQLCipher](../../apps/mobile/tests/local-crypto-initialization.test.ts) · [Tests de façade](../../apps/mobile/tests/initial-device-application.test.ts)
+
+#### Premier relevé ADB sur l’AVD synthétique
+
+Le 2 décembre 2026, le relevé en lecture seule a confirmé l’AVD API 37 x86_64, le SHA-256 de référence et le PID `11977`. PSS 456 120 Kio, RSS 600 376 Kio et PSS Native Heap 285 153 Kio. Les compteurs d’images cumulés du processus indiquaient 1 202 images, 111 classées irrégulières (9,23 %), une médiane à 18 ms et un 95e percentile à 36 ms. Dans une fenêtre hôte de 5 198 ms sans action déclenchée par le relevé, le compteur CPU du même PID a avancé de 2 ticks utilisateur et 18 ticks système (`CLK_TCK = 100`, soit 200 ms CPU au total). La visibilité de l’activité n’a pas été attestée pendant cette fenêtre. Ces instantanés ne mesurent ni un pic mémoire ni le coût d’une action identifiée. [Mesures Android](https://developer.android.com/tools/dumpsys)
+
+#### Protocole utilisé pour le relevé sous charge
+
+Le développeur a exécuté **Création concurrente, reprise et échange** sur sa fixture 3B dans l’AVD synthétique. Le protocole est conservé pour interpréter le relevé. La fixture nominale est désormais consommée sur cet AVD et son état doit être conservé. Le profil et l’APK sont ceux du [lancement validé pour le scénario 7](#refus-des-états-locaux-invalides-sur-lavd-synthétique).
+
+Dans PowerShell, sélectionner l’AVD, vérifier le PID et préparer le relevé par paquet. Le premier intervalle sert de référence au repos, sur le panneau 3B au premier plan.
+
+```powershell
+$Adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$Package = 'fr.bunnytalks.mobile.cryptoinitialization'
+& $Adb devices -l
+$Serial = Read-Host 'Serial de Bunny_Talks_Qualification_3C4'
+if ((& $Adb -s $Serial get-state) -ne 'device' -or
+    (& $Adb -s $Serial emu avd name | Select-Object -First 1) -ne 'Bunny_Talks_Qualification_3C4') {
+  throw 'Cible ADB incorrecte'
+}
+$AppPid = & $Adb -s $Serial shell pidof $Package
+if ($LASTEXITCODE -ne 0 -or $AppPid -notmatch '^\d+$') { throw 'PID Initialization non confirmé' }
+$TickRate = & $Adb -s $Serial shell getconf CLK_TCK
+if ($LASTEXITCODE -ne 0 -or $TickRate -notmatch '^[1-9]\d*$') { throw 'CLK_TCK indisponible' }
+
+function Read-AppCpu {
+  $row = & $Adb -s $Serial shell run-as $Package cat "/proc/$AppPid/stat"
+  if ($LASTEXITCODE -ne 0 -or $row -notmatch "^$AppPid \(") { throw 'Compteurs CPU indisponibles' }
+  $fields = ($row -replace '^\d+ \(.*\) ', '') -split '\s+'
+  if ($fields.Count -lt 13 -or $fields[11] -notmatch '^\d+$' -or
+      $fields[12] -notmatch '^\d+$') { throw 'Compteurs CPU incomplets' }
+  [pscustomobject]@{ User = [long]$fields[11]; System = [long]$fields[12] }
+}
+
+# Laisser 3B au premier plan pendant cet intervalle.
+$IdleWindow = [Diagnostics.Stopwatch]::StartNew()
+$IdleBefore = Read-AppCpu
+Start-Sleep -Seconds 5
+$IdleAfter = Read-AppCpu
+$IdleWindow.Stop()
+[pscustomobject]@{
+  PID = $AppPid
+  IdleWindowMs = $IdleWindow.ElapsedMilliseconds
+  IdleUserTicks = $IdleAfter.User - $IdleBefore.User
+  IdleSystemTicks = $IdleAfter.System - $IdleBefore.System
+  TicksPerSecond = $TickRate
+}
+& $Adb -s $Serial shell dumpsys meminfo $AppPid |
+  Select-String 'MEMINFO in pid|TOTAL PSS:|^\s*Native Heap\s+\d'
+```
+
+Le bloc suivant remet à zéro uniquement les compteurs graphiques du paquet. Déclencher l’action quand le terminal le demande. Pendant l’action, toucher **Réactivité** une fois si le bouton est accessible sans défilement. Relever si le compteur répond avant le résultat final. Rendre la main au terminal dès que le verdict s’affiche.
+
+```powershell
+& $Adb -s $Serial shell dumpsys gfxinfo $Package reset | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Compteurs graphiques non réinitialisés' }
+$Window = [Diagnostics.Stopwatch]::StartNew()
+$Before = Read-AppCpu
+[void](Read-Host 'Lancer « Création concurrente, reprise et échange » et presser Entrée au verdict')
+$After = Read-AppCpu
+$Window.Stop()
+if ((& $Adb -s $Serial shell pidof $Package) -ne $AppPid) { throw 'Le PID a changé' }
+[pscustomobject]@{
+  PID = $AppPid
+  WindowMs = $Window.ElapsedMilliseconds
+  ActionUserTicks = $After.User - $Before.User
+  ActionSystemTicks = $After.System - $Before.System
+  TicksPerSecond = $TickRate
+}
+& $Adb -s $Serial shell dumpsys gfxinfo $Package |
+  Select-String 'Graphics info for pid|Total frames rendered|Janky frames:|^50th percentile:|^95th percentile:'
+& $Adb -s $Serial shell dumpsys meminfo $AppPid |
+  Select-String 'MEMINFO in pid|TOTAL PSS:|^\s*Native Heap\s+\d'
+```
+
+Conserver le verdict, les durées, le retard JS, les compteurs 3B et les agrégats ADB. Le banc attend un seul gagnant, deux KDF à la création, un à la reprise par mot de passe et zéro à la reprise par récupération. Il exige une écriture aboutie par opération instrumentée et aucune issue incertaine. La fenêtre externe inclut le délai des appuis et les relevés. Le compteur d’images porte sur les images effectivement produites, dont celles des interactions. Avec peu d’images, relever le résultat tactile et le nombre d’images plutôt qu’interpréter un percentile. Les deux instantanés mémoire situent l’empreinte au repos et après action. Garder la preuve existante si l’accès à `/proc` ou aux compteurs graphiques échoue.
+
+Sous Metro, cette mesure peut orienter une investigation ciblée si elle révèle un coût grossier ou un travail répété. Le bundle embarqué `__DEV__ = false` permet de répéter le contrôle sur un contexte équivalent et de vérifier l’effet du mode d’exécution. Le coût CPU, la fluidité sur téléphone modeste et la consommation de batterie représentatives exigent ensuite un appareil physique compatible et une référence au repos. Les rails ODPM, lorsqu’ils sont disponibles, couvrent l’appareil entier. Les données actuelles ne justifient aucune optimisation ni conclusion sur l’énergie. [Power Profiler Android](https://developer.android.com/studio/profile/power-profiler)
+
+#### Résultat exploratoire du scénario 8
+
+**OK rapporté par le développeur** sous Metro sur `Bunny_Talks_Qualification_3C4`, APK de référence inchangé et PID `11977` conservé. L’action nominale a compté une tentative et une écriture aboutie pour chacune des opérations allocation, clé, réservation, identité et `ready`, zéro issue incertaine et trois dérivations Argon2id. Les deux ouvertures en création ont duré 96 et 673 ms, le provisionnement SQLCipher 22 ms et les deux ouvertures en reprise 97 ms chacune. Durée de l’action 3 754 ms, retard maximal du minuteur JS 389 ms.
+
+| Relevé ADB                 | Valeur                                                                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| CPU sur la fenêtre externe | 37 806 ms de fenêtre, 268 ticks utilisateur, 384 ticks système, `CLK_TCK = 100`, soit 6 520 ms CPU cumulés du processus |
+| Images sur la fenêtre      | 193 images, 9 irrégulières (4,66 %), médiane 18 ms, P95 26 ms                                                           |
+| Mémoire                    | PSS du Heap natif 283 861 → 289 161 Kio. PSS final 458 731 Kio et RSS final 603 384 Kio.                                |
+
+La fenêtre ADB dépasse celle de l’action. Le CPU cumulé inclut le reste de la fenêtre et le relevé au repos transmis est incomplet. Les totaux mémoire initiaux sont incomplets et les valeurs disponibles sont ponctuelles. Le développeur n’a pas pu toucher **Réactivité** pendant l’action. Ces observations laissent ouverts l’attribution du CPU, le pic mémoire, la réponse à un geste sous charge et la consommation de batterie. Le retard JS mérite d’être consigné à la comparaison embarquée. Il ne justifie aucune optimisation à ce stade.
+
+### Résultats de la candidate embarquée
+
+Le développeur rapporte un build réussi en 4 min 55 s, avec 381 tâches exécutées. Cible `fr.bunnytalks.mobile.cryptoinitialization`, Android Debug sur API 37 x86_64, Hermes embarqué. Les trois empreintes ont été recalculées sur l’artefact local. La comparaison avec l’APK installé a été confirmée par le développeur.
+
+| Élément       | Empreinte SHA-256                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------- |
+| APK           | `c179318e9f87d2a93fe5b1da563cabb55ca3cc9c00438a81da28512ef54338d0`                                |
+| Bundle Hermes | `9994d19e7b1784a55c0699ad71f6c46c40e477fc55925ae9c919d3a22dfa2eed`                                |
+| CA embarquée  | `63:E5:59:F2:2D:90:48:A8:51:05:00:AC:38:6A:5F:F8:62:1B:1A:E5:1A:40:C7:4E:03:99:D3:2B:04:B5:23:0B` |
+
+Les signatures des deux APK locaux sont valides et leur certificat signataire est identique. L’inspection confirme la même CA et la politique réseau compilée attendue. La référence 3C3 est conservée sous `initialization-https-3c3-reference.apk`. L’inventaire des DEX et des bibliothèques natives est identique. Les DEX sont identiques octet pour octet et trois bibliothèques recompilées diffèrent (`libappmodules.so`, `libexpo-modules-core.so`, `libexpo-sqlite.so`). Les observations Android et le relevé PostgreSQL ci-dessous proviennent du développeur.
+
+- **004, mise à jour sans effacement.** Installation avec `adb install -r` et empreinte installée conforme. Metro arrêté, `__DEV__ = false` confirmé. La Safe Area et la navigation tactile dans les deux sens sont conformes. Le reçu `committed · local-journal` reste accessible sans ressaisie. Le retour au premier plan conserve le PID `13704`. Après arrêt explicite de la façade puis aller-retour entre panneaux, les actions restent désactivées. Après redémarrage sur le PID `14505`, le même reçu est retrouvé à froid. [Procédure](#mise-à-jour-sans-effacement-de-004)
+- **AVD vierge `Bunny_Talks_Qualification_3C4_Final`, compte synthétique 006.** Même APK. `files` est absent avant le premier lancement, puis contient uniquement `profileInstalled` avant la création. `SQLite` apparaît lors de la création réussie, avec `local-attempt-open`. Abandon et reprise rapportés sur le PID `4093`. La reprise se termine trop vite pour observer son annulation. **PASS applicatif** pour le passage en arrière-plan pendant la confirmation de sauvegarde. Le développeur confirme que les champs sensibles sont visuellement effacés au retour et que le PID `4093` est conservé. L’annulation ramène à `ready-without-operation`. Les copies de secrets en mémoire et le chevauchement exact avec une opération native restent hors preuve. L’activation suivante réussit. Après redémarrage sur le PID `7230`, le reçu froid est `committed · local-journal`. Les huit compteurs PostgreSQL ciblés de 006 valent 1 : compte, coffre, publication, opération, reçu, rattachement, appareil autorisé et reçu corrélé. [Requête de contrôle](#relevé-postgresql-de-005-en-lecture-seule)
+- **Reprise 3B après `reservation`.** Préparation rapportée à `1/1/1/0/0` dans l’ordre allocation, clé, réservation, identité, `ready`. La capture de préparation n’a pas été transmise. Force-stop confirmé, PID `7230 → 8296`, verdict **OK**. Les assertions du banc incluent la conservation de la publication. La reprise compte `0/0/0/1/1`, une dérivation Argon2id et zéro issue incertaine. Ouverture 160 ms, durée 1 381 ms, retard maximal du minuteur JS 234 ms. Le point visé suit une écriture achevée. [Oracle et compteurs](#arrêt-forcé-après-reservation-sur-lavd-synthétique)
+- **Refus 3B représentatif.** **Refuser un fichier absent** donne **OK**, avec catégorie `FILE`. Une tentative et une écriture aboutie pour chacune des cinq opérations instrumentées, deux dérivations Argon2id et zéro issue incertaine. Le verdict couvre la conservation des témoins et l’absence de KDF supplémentaire lors du refus. Provisionnement SQLCipher 9 ms, ouverture en création 444 ms, ouverture refusée 19 ms, durée 1 491 ms, retard maximal JS 141 ms. PID `8296` conservé, puis reçu `committed · local-journal` de 006 relu dans l’hôte. [Oracle de refus](#refus-des-états-locaux-invalides-sur-lavd-synthétique)
+
+| Point de mesure             | PSS (Kio) | RSS (Kio) | Native Heap PSS (Kio) |
+| --------------------------- | --------: | --------: | --------------------: |
+| 004, initial                |   170 568 |   300 956 |                33 877 |
+| 004, retour au premier plan |   184 199 |   317 288 |                38 725 |
+| 004, après redémarrage      |   176 269 |   308 300 |                34 561 |
+| 006, après création         |   191 723 |   336 820 |                39 848 |
+| AVD final, reprise 3B       |   177 605 |   315 988 |                32 658 |
+
+Les mesures embarquées et Metro ont été recueillies sur des séquences et dans des conditions différentes. Elles décrivent des points de mesure et les opérations effectivement comptées. Le pic mémoire, la consommation d’énergie et la fluidité tactile sous charge restent hors preuve. Aucun travail redondant parmi les écritures instrumentées n’a été observé à la reprise et aucune anomalie de performance reproductible ne justifie une optimisation.
+
+### Clôture de 3C4
+
+**3C4 est définitivement clôturé et accepté après revue indépendante finale le 2 décembre 2026.** La clôture couvre la candidate Initialization HTTPS identifiée ci-dessus, Android Debug API 37 x86_64 sur émulateur, avec Hermes embarqué. Elle inclut le PASS applicatif confirmé sur 006 ainsi que les limites et reports ci-dessous.
+
+- **Sécurité et conservation.** Seul `none` autorise la création. La garde repère une liste ambiguë, une réservation divergente et les traces locales avant l’`INSERT`. Le verrou reste détenu de la vérification à la remise au SDK, après confirmation de la réservation durable. Le test 5A apporte la preuve de lecture à froid d’un journal `prepared` sans émission ni réécriture sous Node/SQLCipher. La création vierge, le refus `FILE` et la lecture après mise à jour complètent ces preuves dans le runtime Android. [Garde Expo](#ordre-des-protections-de-stockage) · [Preuve 5A](#résultats-exploratoires-des-scénarios-5-et-6)
+- **Simplicité et coûts.** Le contrôle avant insertion et la relecture positive après commit se font sur la même connexion et protègent deux frontières distinctes. Les lectures des clés sont nécessaires au moment de la décision sous verrou. La liste du parent n’est lue qu’après l’échec de la liste du répertoire cible. L’adaptateur partage ses conventions sur Android et iOS. Le rendu iOS et les comportements natifs iOS restent à qualifier. Le banc Initialization utilise une seule Safe Area autour des deux panneaux. L’import interne React Native 0.86.3 est validé sur ce bundle Android et reste à revoir lors d’une mise à niveau.
+- **Hygiène.** Le jalon conserve la correction Safe Area, la garde Expo, leurs assertions et le contrôle 5A dans le banc SQLCipher existant. La sonde d’énumération a été retirée et l’action 3B nominale restaurée. L’examen ciblé du code n’a trouvé aucune sonde, point d’arrêt ajouté aux sources ou dépendance supplémentaire. Le signalement ESLint préexistant dans le diagnostic 3B reste hors du diff. Aucun nettoyage obligatoire identifié. Les AVD, données, artefacts, CA et signatures sont préservés.
+- **Vérifications automatisées de clôture.** 118 tests réussis dans cinq suites ciblées (adaptateur Expo, composition SQLCipher, écran, runtime et réducteur de qualification), typecheck mobile, ESLint ciblé et Prettier. La campagne de 181 tests réalisée avant la candidate reste la référence pour les suites complémentaires de façade, de journal et d’activation.
+
+#### Limites et reports acceptés
+
+- L’annulation d’une reprise en cours et l’exclusion observable d’un deuxième appui restent à établir sur la candidate. Le PASS applicatif à la confirmation couvre l’effacement visuel des champs. L’effacement des copies de secrets en mémoire et le chevauchement exact avec une opération native Argon2id ou SQLite restent hors preuve.
+- Échec réel d’énumération avant création sur Android, invalidation ou perte d’alias Keystore, réinstallation ou restauration système. La preuve du refus avant `INSERT` repose sur les sources Expo et les tests Node. La campagne embarquée couvre la vraie absence du dossier SQLite et un refus d’ouverture `FILE`.
+- Exclusion interprocessus générale, interruption Android sur `prepared`, perte réelle de réponse réseau Android et coupure au milieu d’un calcul Argon2id ou d’un commit SQLite. Le scénario 5A Android reste non concluant et 5B sous Metro s’arrête après réception.
+- Appareil physique, CPU par opération, pic mémoire, fluidité tactile sous charge, énergie, iOS et Release. Le verrou iOS reste en vigueur. OpenE2EE 14.5.0 et le coffre V1 restent expérimentaux. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production. [ADR-003](../architecture/decisions/003-open-e2ee-evaluation.md)
+
 ## État des preuves
 
-| Domaine             | Observation établie                                                                                                                                                                                                                                                                                                                               | Travail ouvert                                                                                                                                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SDK OpenE2EE 14.5.0 | Régressions Node et migration locale 14.4.0 → 14.5.0. Diagnostic OpenE2EE sur Android/Hermes.                                                                                                                                                                                                                                                     | Nouvelle réouverture après arrêt forcé sur la composition actuelle, provenance et qualification des autres environnements.                                                                                                        |
-| SQLCipher et coffre | Essais Android/Hermes avec état factice, refus de certaines clés et réouverture observée dans les versions historiques. Argon2id natif : quatre vecteurs courts et un calcul complet réussis avec sorties comparées aux références sur Android 17/Hermes.                                                                                         | Rejouer l’isolement et la réouverture après arrêt forcé, avec le même état et le même identifiant. Qualification complète encore ouverte : appareil physique, pic mémoire, interruptions, iOS, provenance complète et production. |
-| HTTPS               | OkHttp sur AVD Android 17 x86_64 : 33/33 scénarios sur la candidate debug corrigée, chevauchement, fermeture bornée, rejet natif, absence de troisième émission et APK construit/installé identique. Cinq scénarios 3C2-C avec la CA durable sur Initialization HTTPS. Candidate URLSession, démarrage Release et laboratoire iOS sur simulateur. | Parcours métier iOS, appareils physiques, mémoire, énergie, transport déployé et qualification de production. Les résultats Android sont limités aux candidates et aux scénarios décrits.                                         |
+| Domaine             | Observation établie                                                                                                                                                                                                                                                                                                                               | Travail ouvert                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SDK OpenE2EE 14.5.0 | Régressions Node, migration locale 14.4.0 → 14.5.0 et diagnostics Android/Hermes. Reprise 3B après arrêt forcé à la frontière `reservation` sur la composition 3C4.                                                                                                                                                                               | Qualification des autres environnements et de production.                                                                                                                                 |
+| SQLCipher et coffre | En 3C4, création vierge et refus `FILE` sur Android/Hermes. Argon2id natif : quatre vecteurs courts et un calcul complet comparés aux références sur Android 17/Hermes.                                                                                                                                                                           | Appareil physique, pic mémoire, interruptions en cours d’opération, iOS et production.                                                                                                    |
+| HTTPS               | OkHttp sur AVD Android 17 x86_64 : 33/33 scénarios sur la candidate debug corrigée, chevauchement, fermeture bornée, rejet natif, absence de troisième émission et APK construit/installé identique. Cinq scénarios 3C2-C avec la CA durable sur Initialization HTTPS. Candidate URLSession, démarrage Release et laboratoire iOS sur simulateur. | Parcours métier iOS, appareils physiques, mémoire, énergie, transport déployé et qualification de production. Les résultats Android sont limités aux candidates et aux scénarios décrits. |
 
 Pour préparer une réouverture, relever le paquet, la version, le mode de build et le PID initial. Vérifier la présence du témoin assaini avant arrêt forcé, puis sa comparaison au même état sur un nouveau PID. En cas de clé absente ou invalide, exiger le refus sans recréation des données. Utiliser un environnement isolé pour les scénarios d’état neuf. Les noms et le plan de séparation des entrées figurent dans l’[architecture mobile](mobile-architecture.md#isolation-des-diagnostics-cryptographiques).
 

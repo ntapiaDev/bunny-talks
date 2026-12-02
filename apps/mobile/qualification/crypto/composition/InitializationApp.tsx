@@ -1,12 +1,18 @@
 import { requireNativeModule } from 'expo';
 import { useRef, useState, useSyncExternalStore } from 'react';
-import { Button, Platform, View } from 'react-native';
+import type { HostComponent, ViewProps } from 'react-native';
+import { Button, Platform } from 'react-native';
+// @ts-expect-error React Native's Android inset view ships without declarations.
+import NativeSafeAreaView from 'react-native/src/private/specs_DEPRECATED/components/RCTSafeAreaViewNativeComponent';
 import { createNativeHttpsTransport } from '../../../src/infrastructure/http/native-https-transport';
 import { DiagnosticsScreen } from '../diagnostics/DiagnosticsScreen';
 import { initializationActions } from '../diagnostics/initialization-diagnostics';
 import { createInitializationHttpsDiagnostic } from '../diagnostics/initialization-https-diagnostics';
 import { initialDeviceQualificationHost } from './initial-device-qualification-host';
 import InitialDeviceQualificationApp from './InitialDeviceQualificationApp';
+
+// The public SafeAreaView renders a plain View on Android in React Native 0.86.
+const InitializationSafeAreaView: HostComponent<ViewProps> = NativeSafeAreaView;
 
 const runInitializationHttpsDiagnostic = createInitializationHttpsDiagnostic({
   qualificationEnabled: process.env.EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION === 'initialization',
@@ -36,7 +42,7 @@ export default function InitializationApp() {
     setShowBootstrap(bootstrapPanelRef.current);
   };
   return (
-    <View style={{ flex: 1 }}>
+    <InitializationSafeAreaView style={{ flex: 1 }}>
       <Button
         disabled={hostBusy || legacyBusy}
         title={showBootstrap ? 'Ouvrir le banc crypto 3B' : 'Ouvrir le parcours hôte 3C1'}
@@ -56,6 +62,6 @@ export default function InitializationApp() {
           onActivityChange={onLegacyActivityChange}
         />
       )}
-    </View>
+    </InitializationSafeAreaView>
   );
 }

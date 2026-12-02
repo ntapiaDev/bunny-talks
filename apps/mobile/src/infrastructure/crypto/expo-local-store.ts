@@ -6,6 +6,7 @@ import { expoStore } from '@open-e2ee/signal-protocol-sdk/local/store/expo';
 import type { SignalProtocolLocalSecretVault } from '@open-e2ee/signal-protocol-sdk/local/vault';
 import { asBase64 } from '@open-e2ee/signal-protocol-sdk/types/utils';
 import { Directory, File } from 'expo-file-system';
+import { readDirectoryAsync } from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { defaultDatabaseDirectory, openDatabaseAsync } from 'expo-sqlite';
@@ -13,6 +14,11 @@ import type { LocalInitializationContext } from './local-crypto-initialization';
 import { LocalStoreCloseError } from './local-store-close-error';
 
 const coordinationName = 'bunny-local-crypto-reservations.db';
+const coordinationSidecars = [
+  `${coordinationName}-wal`,
+  `${coordinationName}-shm`,
+  `${coordinationName}-journal`,
+];
 const secureOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 const encoder = new TextEncoder();
 
@@ -74,67 +80,45 @@ export async function discoverLocalStoreReservation(
   let db: SQLiteDatabase | undefined;
   try {
     const root = directory();
-    const entries = root.list();
-    const localArtifacts = [
-      paths.name,
-      `${paths.name}-wal`,
-      `${paths.name}-shm`,
-      `${paths.name}-journal`,
-      paths.conversionName,
-      `${paths.conversionName}-pending`,
-    ];
-    const coordinationArtifacts = [
-      `${coordinationName}-wal`,
-      `${coordinationName}-shm`,
-      `${coordinationName}-journal`,
-    ];
-    const hasCoordinationSidecar = entries.some((entry) =>
-      coordinationArtifacts.includes(entry.name),
-    );
-    const hasLocalArtifact = entries.some((entry) =>
-      localArtifacts.some(
-        (name) =>
-          entry.name === name ||
-          (name === paths.conversionName && entry.name.startsWith(`${name}-`)),
-      ),
-    );
-    const coordinationInfo = new File(root, coordinationName).info();
-    const coordinationFile = coordinationInfo.exists;
-    const localFile = new File(root, paths.name).info().exists;
-    const hasSecureKey = async () => {
+    const entries = await listDirectoryOrAbsent(root);
+    const coordinationFile = entries.includes(coordinationName);
+    const localFile = entries.includes(paths.name);
+    const sidecars = storeSidecars(paths);
+    const hasLocalArtifact =
+      localFile ||
+      entries.some((name) => sidecars.includes(name) || isConversionTrace(name, paths));
+    const withoutReservation = async () => {
+      if (hasLocalArtifact) return { status: 'partial' } as const;
       const [key, pendingKey] = await Promise.all([
         SecureStore.getItemAsync(paths.slot, secureOptions),
         SecureStore.getItemAsync(paths.pendingSlot, secureOptions),
       ]);
-      return key !== null || pendingKey !== null;
+      return { status: key !== null || pendingKey !== null ? 'partial' : 'none' } as const;
     };
     if (hasLocalArtifact && !localFile) return { status: 'partial' };
-    if (hasCoordinationSidecar && !coordinationFile) return { status: 'partial' };
-    if (coordinationFile && (coordinationInfo.size ?? 0) === 0) {
-      return { status: 'partial' };
-    }
     if (!coordinationFile) {
-      const hasKey = await hasSecureKey();
-      return localFile || hasKey ? { status: 'partial' } : { status: 'none' };
+      if (entries.some((name) => coordinationSidecars.includes(name))) {
+        return { status: 'partial' };
+      }
+      return await withoutReservation();
     }
+    const coordinationInfo = new File(root, coordinationName).info();
+    if (!coordinationInfo.exists) return { status: 'unavailable' };
+    if (!coordinationInfo.size) return { status: 'partial' };
     db = await openDatabaseAsync(coordinationName, { useNewConnection: true });
     await db.execAsync('PRAGMA query_only = ON; PRAGMA busy_timeout = 0;');
     const table = await db.getFirstAsync<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reservation'",
     );
-    if (!table) {
-      const hasKey = await hasSecureKey();
-      return localFile || hasKey ? { status: 'partial' } : { status: 'none' };
-    }
-    const row = await db.getFirstAsync<{ name: string; vaultId: string }>(
-      'SELECT name, vault_id AS vaultId FROM reservation WHERE scope = ?',
+    if (!table) return { status: 'partial' };
+    const row = await db.getFirstAsync<{ scope: string; name: string; vaultId: string }>(
+      'SELECT scope, name, vault_id AS vaultId FROM reservation WHERE scope = ? OR name = ?',
       paths.scope,
+      paths.name,
     );
-    if (!row) {
-      const hasKey = await hasSecureKey();
-      return localFile || hasKey ? { status: 'partial' } : { status: 'none' };
-    }
+    if (!row) return await withoutReservation();
     if (
+      row.scope !== paths.scope ||
       row.name !== paths.name ||
       typeof row.vaultId !== 'string' ||
       !/^[A-Za-z0-9_-]{21}[AQgw]$/u.test(row.vaultId)
@@ -166,6 +150,25 @@ function directory() {
   return new Directory(`file://${path}`);
 }
 
+async function listDirectoryOrAbsent(root: Directory): Promise<string[]> {
+  try {
+    return await readDirectoryAsync(root.uri);
+  } catch (error) {
+    // A failed listing alone cannot distinguish a missing path from an unreadable one.
+    const siblings = await readDirectoryAsync(root.parentDirectory.uri);
+    if (siblings.includes(root.name)) throw error;
+    return [];
+  }
+}
+
+function storeSidecars(paths: StorePaths) {
+  return [`${paths.name}-wal`, `${paths.name}-shm`, `${paths.name}-journal`];
+}
+
+function isConversionTrace(name: string, paths: StorePaths) {
+  return name === paths.conversionName || name.startsWith(`${paths.conversionName}-`);
+}
+
 function assertFiles(root: Directory, paths: StorePaths, fresh: boolean) {
   const entries = root.list();
   // Android may return an empty listing on I/O failure. The already opened
@@ -173,12 +176,11 @@ function assertFiles(root: Directory, paths: StorePaths, fresh: boolean) {
   if (!entries.some((entry) => entry instanceof File && entry.name === coordinationName)) {
     throw new ExpoLocalStoreError('FILE');
   }
-  const sidecars = [`${paths.name}-wal`, `${paths.name}-shm`, `${paths.name}-journal`];
+  const sidecars = storeSidecars(paths);
   if (
     entries.some(
       (entry) =>
-        entry.name === paths.conversionName ||
-        entry.name.startsWith(`${paths.conversionName}-`) ||
+        isConversionTrace(entry.name, paths) ||
         (sidecars.includes(entry.name) && (fresh || !(entry instanceof File))),
     )
   ) {
@@ -220,9 +222,20 @@ async function openGuardedStore(
   let coordinationCloseStarted = false;
   try {
     const root = directory();
+    const coordination = new File(root, coordinationName).info();
     if (!fresh) {
-      const coordination = new File(root, coordinationName).info();
       if (!coordination.exists || !coordination.size) throw new ExpoLocalStoreError('RESERVATION');
+    } else if (!coordination.exists) {
+      // Check for orphan coordination sidecars before SQLite can open or recover them.
+      const entries = await listDirectoryOrAbsent(root);
+      if (
+        entries.includes(coordinationName) ||
+        entries.some((name) => coordinationSidecars.includes(name))
+      ) {
+        throw new ExpoLocalStoreError('FILE');
+      }
+    } else if (!coordination.size) {
+      throw new ExpoLocalStoreError('FILE');
     }
     db = await openDatabaseAsync(coordinationName, { useNewConnection: true });
     // Keep the coordination file's writer lock across the fresh reservation commit.
@@ -233,11 +246,26 @@ async function openGuardedStore(
     );
     if (lock?.locking_mode !== 'exclusive') throw new ExpoLocalStoreError('UNAVAILABLE');
     if (fresh) {
-      await db.execAsync(
-        'CREATE TABLE IF NOT EXISTS reservation (scope TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL UNIQUE, vault_id TEXT NOT NULL)',
-      );
+      if (!coordination.exists) {
+        await db.execAsync(
+          'CREATE TABLE IF NOT EXISTS reservation (scope TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL UNIQUE, vault_id TEXT NOT NULL)',
+        );
+      }
       await db.execAsync('BEGIN IMMEDIATE');
       transaction = true;
+      const existing = await db.getFirstAsync(
+        'SELECT 1 FROM reservation WHERE scope = ? OR name = ?',
+        paths.scope,
+        paths.name,
+      );
+      if (existing) throw new ExpoLocalStoreError('RESERVATION');
+      assertFiles(root, paths, true);
+      if (
+        (await SecureStore.getItemAsync(paths.slot, secureOptions)) !== null ||
+        (await SecureStore.getItemAsync(paths.pendingSlot, secureOptions)) !== null
+      ) {
+        throw new ExpoLocalStoreError('KEY');
+      }
       observe?.('allocation', 'attempt');
       try {
         const { changes } = await db.runAsync(
@@ -260,15 +288,15 @@ async function openGuardedStore(
     await db.execAsync('BEGIN IMMEDIATE');
     transaction = true;
     await assertReservation(db, paths);
-    assertFiles(root, paths, fresh);
-
-    const current = await SecureStore.getItemAsync(paths.slot, secureOptions);
-    const pending = await SecureStore.getItemAsync(paths.pendingSlot, secureOptions);
-    if (pending !== null || (fresh ? current !== null : current === null)) {
-      throw new ExpoLocalStoreError('KEY');
-    }
-    if (current !== null) {
-      if (!/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/u.test(current)) {
+    if (!fresh) {
+      assertFiles(root, paths, false);
+      const current = await SecureStore.getItemAsync(paths.slot, secureOptions);
+      const pending = await SecureStore.getItemAsync(paths.pendingSlot, secureOptions);
+      if (
+        pending !== null ||
+        current === null ||
+        !/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/u.test(current)
+      ) {
         throw new ExpoLocalStoreError('KEY');
       }
       key = base64ToBytes(asBase64(current));
