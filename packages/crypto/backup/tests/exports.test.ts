@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import * as base64url from '../src/base64url-encoding.js';
 import * as root from '../src/index.js';
 
 describe('backup package entry points', () => {
-  it('keeps historical APIs out of the root and behind the experimental entry point', () => {
+  it('keeps the root API and limits the dedicated encoding entry to the encoder', () => {
     const manifest = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
     ) as { exports: Record<string, { types: string; import: string }> };
@@ -38,7 +39,12 @@ describe('backup package entry points', () => {
     );
     expect(manifest.exports).toEqual({
       '.': { types: './dist/index.d.ts', import: './dist/index.js' },
+      './base64url': {
+        types: './dist/base64url-encoding.d.ts',
+        import: './dist/base64url-encoding.js',
+      },
       './experimental': { types: './dist/experimental.d.ts', import: './dist/experimental.js' },
     });
+    expect(Object.keys(base64url)).toEqual(['encodeBase64Url']);
   });
 });

@@ -1,4 +1,8 @@
+import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { vaultBootstrapReceiptSchema, vaultBootstrapSchema } from '@bunny-talks/validation';
 import { parseBootstrapOperationRecord } from '../../../src/vault/bootstrap/bootstrap-operation-record';
 import {
   InitialBootstrapProtocolError,
@@ -8,6 +12,15 @@ import {
 } from '../../../src/vault/bootstrap/initial-device-bootstrap';
 
 const publication = new TextEncoder().encode('{"fixture":"exact local publication"}');
+const vaultVector = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../../../packages/crypto/backup/tests/fixtures/account-vault-v1.json',
+      import.meta.url,
+    ),
+    'utf8',
+  ),
+) as { context: { account: string; vaultId: string }; publication: string };
 const recoveryVerifier = {
   async verifyRecoveryKey(input: { account: string; vaultId: string }): Promise<{
     method: 'account-vault-v1-recovery-open';
@@ -76,6 +89,72 @@ describe('first-device bootstrap protocol composition', () => {
     expect(result.candidateDigest).toBe('V8thZSVE1sag7nQf4uL-YmjJUmMrlIVShrgmNZdAfq4');
     expect(Object.isFrozen(result)).toBe(true);
     expect(Object.isFrozen(result.request)).toBe(true);
+  });
+
+  it.each([
+    ['one byte', Buffer.from([0xff])],
+    ['two bytes', Buffer.from([0xfb, 0xff])],
+    ['three bytes', Buffer.from([0xfb, 0xff, 0xff])],
+    ['independent vault publication', Buffer.from(vaultVector.publication, 'utf8')],
+    ['maximum size', Buffer.from(Uint8Array.from({ length: 131_072 }, (_, i) => i % 256))],
+  ])('matches the server representation and restores the DTO for %s', async (_label, bytes) => {
+    const candidateDigest = createHash('sha256').update(bytes).digest('base64url');
+    const candidate = await prepareInitialBootstrap({
+      ...vaultVector.context,
+      operationId: 'cbbbf3b9-b6e3-41a2-8c6c-bbe37186625f',
+      expectedCredentialRevision: '17',
+      publicationBytes: bytes,
+      recoveryKey: new Uint8Array(32).fill(7),
+      recoveryVerifier: {
+        async verifyRecoveryKey(input) {
+          return {
+            method: 'account-vault-v1-recovery-open',
+            account: input.account,
+            vaultId: input.vaultId,
+            publicationDigest: candidateDigest,
+            recoveryRevision: 1,
+          };
+        },
+      },
+      recoveryBackupConfirmation: backupConfirmation,
+    });
+    expect(candidate).toEqual({
+      request: {
+        ...vaultVector.context,
+        transportVersion: 1,
+        operationId: 'cbbbf3b9-b6e3-41a2-8c6c-bbe37186625f',
+        expectedCredentialRevision: '17',
+        expectedStorageRevision: null,
+        publicationBase64Url: bytes.toString('base64url'),
+      },
+      candidateDigest,
+    });
+    const { request } = candidate;
+    expect(
+      vaultBootstrapSchema.parse({ ...candidate, password: 'fixture-password' }).request,
+    ).toEqual(request);
+    expect(vaultBootstrapReceiptSchema.parse(candidate)).toEqual(candidate);
+    expect(Buffer.from(request.publicationBase64Url, 'base64url')).toEqual(bytes);
+
+    const context = {
+      ...vaultVector.context,
+      device: 'device-fixture',
+      sessionId: 'd8c49125-e0fb-4a9e-bdc2-09c57ad4382a',
+    };
+    const raw = JSON.stringify({
+      version: 1,
+      account: context.account,
+      device: context.device,
+      sessionId: context.sessionId,
+      vaultId: context.vaultId,
+      operationId: request.operationId,
+      expectedCredentialRevision: request.expectedCredentialRevision,
+      candidateDigest,
+      status: 'unknown',
+    });
+    const saved = parseBootstrapOperationRecord(raw, context);
+    expect(saved).toBeDefined();
+    expect(restorePreparedInitialBootstrap(saved!, bytes)).toEqual(candidate);
   });
 
   it.each([

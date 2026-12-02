@@ -13,7 +13,7 @@ import { asBase64 } from '@open-e2ee/signal-protocol-sdk/types/utils';
 import { CryptoDigestAlgorithm, digestStringAsync, getRandomValues } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { openDatabaseAsync } from 'expo-sqlite';
-import { importIdentity, validateExportedIdentity } from '@bunny-talks/crypto-engine';
+import { importIdentity, validateExportedIdentity } from '@bunny-talks/crypto-engine/open-e2ee';
 import type { DiagnosticEntry } from './diagnostic-entry';
 import { assertFreshDiagnosticStores } from './initial-state';
 import { checkWitness } from './witness';

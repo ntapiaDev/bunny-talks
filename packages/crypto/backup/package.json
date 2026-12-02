@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./base64url": {
+      "types": "./dist/base64url-encoding.d.ts",
+      "import": "./dist/base64url-encoding.js"
+    },
     "./experimental": {
       "types": "./dist/experimental.d.ts",
       "import": "./dist/experimental.js"

@@ -24,6 +24,12 @@ const apiSource = join(apiRoot, 'src');
 const otherApp = join(repoRoot, 'apps/mobile');
 const applications = join(repoRoot, 'apps');
 const packages = join(repoRoot, 'packages');
+const cryptoEngine = join(packages, 'crypto/engine');
+const independentEngineSources = new Set(
+  ['index.ts', 'identity-key-pairs.ts'].map((file) => join(cryptoEngine, 'src', file)),
+);
+const clientSdk = /^(?:@open-e2ee\/signal-protocol-sdk|@bunny-talks\/open-e2ee-14-4)(?:[/@]|$)/u;
+const enginePackage = /^@bunny-talks\/crypto-engine(?:[/@]|$)/u;
 const packageRoots = [
   'contracts',
   'validation',
@@ -166,6 +172,21 @@ describe('architectural dependency boundaries', () => {
     }
   });
 
+  it('keeps the backend and independent packages outside the client crypto stack', () => {
+    for (const [file, dependencies] of graph) {
+      const inEngine = isInside(file, cryptoEngine);
+      if (inEngine && !independentEngineSources.has(file)) continue;
+      for (const dependency of dependencies) {
+        const context = `${relative(repoRoot, file)} → ${dependency}`;
+        expect(dependency, context).not.toMatch(clientSdk);
+        const target = localTarget(file, dependency);
+        if (target && isInside(target, cryptoEngine)) {
+          expect(inEngine && independentEngineSources.has(target), context).toBe(true);
+        }
+      }
+    }
+  });
+
   it('keeps pure backend rules independent of Nest, Prisma and PostgreSQL repositories', () => {
     const pureFiles = [
       'auth/password-verifier.ts',
@@ -219,10 +240,11 @@ describe('architectural dependency boundaries', () => {
     }
   });
 
-  it('keeps applications out of shared package dependencies and forbids app-to-app coupling', () => {
+  it('keeps application and client crypto dependencies in their owning manifests', () => {
     const appNames = [readManifest(apiRoot).name, readManifest(otherApp).name];
     for (const root of [apiRoot, otherApp, ...packageRoots]) {
       const manifest = readManifest(root);
+      const allowsClientCrypto = root === otherApp || root === cryptoEngine;
       for (const dependencies of [
         manifest.dependencies,
         manifest.devDependencies,
@@ -230,15 +252,23 @@ describe('architectural dependency boundaries', () => {
         manifest.optionalDependencies,
       ]) {
         for (const [name, version] of Object.entries(dependencies ?? {})) {
-          expect(appNames, `${manifest.name} → ${name}`).not.toContain(name);
+          const context = `${manifest.name} → ${name}`;
+          expect(appNames, context).not.toContain(name);
           const locator = /^(npm|file|link|workspace):(.*)$/u.exec(version)?.[2];
           expect(
             appNames.some((app) => locator?.startsWith(`${app}@`)),
             name,
           ).toBe(false);
+          if (!allowsClientCrypto) {
+            for (const dependency of [name, locator ?? '']) {
+              expect(dependency, context).not.toMatch(clientSdk);
+              expect(dependency, context).not.toMatch(enginePackage);
+            }
+          }
           if (locator?.startsWith('.') || (locator && isAbsolute(locator))) {
             const target = resolve(root, locator);
-            expect(isInside(target, applications), `${manifest.name} → ${name}`).toBe(false);
+            expect(isInside(target, applications), context).toBe(false);
+            if (!allowsClientCrypto) expect(isInside(target, cryptoEngine), context).toBe(false);
           }
         }
       }

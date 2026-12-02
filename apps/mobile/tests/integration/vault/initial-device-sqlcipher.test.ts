@@ -9,6 +9,10 @@ import {
   createSessionWorkflow,
 } from '../../../src/auth/sessions/session-workflow';
 import { ApplicationHttpError } from '../../../src/shared/http/application-http';
+import {
+  initialBootstrapOperationMetadataKey,
+  initializationMetadataKey as key,
+} from '../../../src/vault/bootstrap/bootstrap-metadata-keys';
 import type { InitialBootstrapContext } from '../../../src/vault/bootstrap/bootstrap-operation-record';
 import type { CancellableRecoveryConfirmation } from '../../../src/vault/bootstrap/initial-device-application';
 import type { BootstrapHttpClient } from '../../../src/vault/bootstrap/initial-device-bootstrap-workflow';
@@ -16,12 +20,9 @@ import { createInitialDeviceBootstrapWorkflow } from '../../../src/vault/bootstr
 import {
   createExistingBootstrapMetadataCapability,
   initializeLocalCrypto,
+  isOwnedBootstrapCapability,
   readExistingBootstrapAttempt,
 } from '../../../src/vault/bootstrap/local-crypto-initialization';
-import {
-  initialBootstrapOperationMetadataKey,
-  initializationMetadataKey as key,
-} from '../../../src/vault/bootstrap/restricted-signal-store';
 import {
   createNodeInitializationScenario,
   readInitializationFields as fields,
@@ -104,6 +105,7 @@ async function bootstrapFixture(
   );
   await owner.validateCurrent();
   const workflow = createInitialDeviceBootstrapWorkflow({
+    recognizesLocalCapability: isOwnedBootstrapCapability,
     randomUuid: () => '77c612cf-753d-455a-9862-69059bab610a',
     session: owner.bootstrapSession,
     recoveryBackupConfirmation: {
@@ -697,7 +699,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
     const recoveryProof = await ready.bootstrap.verifyRecoveryKey({
       account: context.account,
       vaultId: context.vaultId,
-      publicationBytes: ready.publication,
+      publicationBytes: ready.bootstrap.publication,
       recoveryKey,
     });
     expect(recoveryProof.method).toBe('account-vault-v1-recovery-open');
@@ -706,11 +708,11 @@ describe('initial device façade and receipts with SQLCipher', () => {
       ready.bootstrap.verifyActivationPassword({
         account: 'another-account',
         vaultId: context.vaultId,
-        publicationBytes: ready.publication,
+        publicationBytes: ready.bootstrap.publication,
         password,
       }),
     ).rejects.toMatchObject({ code: 'ACCESS' });
-    const divergentPublication = Uint8Array.from(ready.publication);
+    const divergentPublication = Uint8Array.from(ready.bootstrap.publication);
     divergentPublication[0] = (divergentPublication[0] ?? 0) ^ 1;
     await expect(
       ready.bootstrap.verifyActivationPassword({
@@ -727,7 +729,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
       ready.bootstrap.verifyActivationPassword({
         account: context.account,
         vaultId: context.vaultId,
-        publicationBytes: ready.publication,
+        publicationBytes: ready.bootstrap.publication,
         password: 'synthetic incompatible password',
       }),
     ).rejects.toMatchObject({ code: 'ACCESS' });

@@ -13,23 +13,22 @@ import type {
   OperationJournalDiscovery,
 } from './bootstrap-operation-record.js';
 import { classifyOperationJournal } from './bootstrap-operation-record.js';
+import type { BootstrapStoreContext } from './bootstrap-store-context.js';
 import type {
   RecoveryBackupConfirmation,
   RecoveryBackupConfirmationCapability,
 } from './initial-device-bootstrap.js';
 import type { createInitialDeviceBootstrapWorkflow } from './initial-device-bootstrap-workflow.js';
 import type {
-  initializeLocalCrypto,
-  LocalInitializationContext,
-} from './local-crypto-initialization.js';
+  LocalBootstrapAttempt,
+  LocalBootstrapHandle,
+  LocalBootstrapRequest,
+  OpenLocalBootstrap,
+} from './local-bootstrap-capabilities.js';
 import { InitialDeviceStoreCloseError, LocalStoreCloseError } from './local-store-close-error.js';
 
 type ApplicationHttp = ReturnType<typeof createMobileApplicationHttpClient>;
-type LocalAttempt = Awaited<ReturnType<typeof initializeLocalCrypto>>;
-type LocalDependencies = Parameters<typeof initializeLocalCrypto>[2] & {
-  readonly initialize: typeof initializeLocalCrypto;
-  readonly bootstrap: ReturnType<typeof createInitialDeviceBootstrapWorkflow>;
-};
+type BootstrapWorkflow = ReturnType<typeof createInitialDeviceBootstrapWorkflow>;
 
 export type CancellableRecoveryConfirmation = {
   confirmRecoveryBackup(input: {
@@ -43,7 +42,7 @@ export type CancellableRecoveryConfirmation = {
 export type LocalBootstrapDiscovery =
   | OperationJournalDiscovery
   | { readonly status: 'none' }
-  | { readonly status: 'reserved-pending'; readonly context: LocalInitializationContext }
+  | { readonly status: 'reserved-pending'; readonly context: BootstrapStoreContext }
   | { readonly status: 'unavailable' };
 
 export type InitialDeviceProgress =
@@ -68,7 +67,7 @@ function reportProgress(observe: InitialDeviceProgressObserver, progress: Initia
 
 type AttemptOwner = {
   readonly controller: AbortController;
-  local: LocalAttempt | undefined;
+  local: LocalBootstrapHandle | undefined;
   sessionId: string | undefined;
   cleanup: Promise<void> | undefined;
 };
@@ -92,9 +91,8 @@ export function createInitialDeviceApplication(config: {
     persistence,
   );
   let owner: AttemptOwner | undefined;
-  let localDependencies: Promise<LocalDependencies> | undefined;
-  let bootstrapWorkflow:
-    Promise<ReturnType<typeof createInitialDeviceBootstrapWorkflow>> | undefined;
+  let localInitializer: Promise<OpenLocalBootstrap> | undefined;
+  let bootstrapWorkflow: Promise<BootstrapWorkflow> | undefined;
   let activeOperation: Promise<unknown> | undefined;
   let closePromise: Promise<void> | undefined;
   let closeFailure: Error | undefined;
@@ -143,17 +141,24 @@ export function createInitialDeviceApplication(config: {
     return import('./expo-local-store.js');
   };
 
+  const loadBootstrapRuntime = async () => {
+    await import('../../shared/crypto/random-provider.js');
+    return import('./expo-bootstrap-runtime.js');
+  };
+
   const loadBootstrapWorkflow = async () => {
-    bootstrapWorkflow ??= import('../../shared/crypto/random-provider.js')
-      .then(() => import('./initial-device-bootstrap-workflow.js'))
-      .then(({ createInitialDeviceBootstrapWorkflow }) =>
-        createInitialDeviceBootstrapWorkflow({
-          http: { requestWithStatus: (input) => http.requestWithStatus(input) },
-          randomUuid: () => Crypto.randomUUID(),
-          session: sessions.bootstrapSession,
-          recoveryBackupConfirmation,
-        }),
-      );
+    bootstrapWorkflow ??= Promise.all([
+      loadBootstrapRuntime(),
+      import('./initial-device-bootstrap-workflow.js'),
+    ]).then(([runtime, { createInitialDeviceBootstrapWorkflow }]) =>
+      createInitialDeviceBootstrapWorkflow({
+        http: { requestWithStatus: (input) => http.requestWithStatus(input) },
+        randomUuid: () => Crypto.randomUUID(),
+        session: sessions.bootstrapSession,
+        recoveryBackupConfirmation,
+        recognizesLocalCapability: runtime.isOwnedBootstrapCapability,
+      }),
+    );
     try {
       return await bootstrapWorkflow;
     } catch (error) {
@@ -162,33 +167,14 @@ export function createInitialDeviceApplication(config: {
     }
   };
 
-  const loadLocalDependencies = () => {
-    localDependencies ??= import('../../shared/crypto/random-provider.js')
-      .then(async (randomProvider) => {
-        const [initialization, store, coordinatorModule, providerModule, bootstrap] =
-          await Promise.all([
-            import('./local-crypto-initialization.js'),
-            import('./expo-local-store.js'),
-            import('../../shared/crypto/argon2-coordinator.js'),
-            import('../vault-native-provider.js'),
-            loadBootstrapWorkflow(),
-          ]);
-        return {
-          openFreshStore: store.openFreshStore,
-          openExistingStore: store.openExistingStore,
-          random: randomProvider.expoCryptographicRandomSource,
-          argon2: providerModule.createVaultNativeProvider(
-            coordinatorModule.createArgon2Coordinator(),
-          ),
-          initialize: initialization.initializeLocalCrypto,
-          bootstrap,
-        } satisfies LocalDependencies;
-      })
+  const loadLocalInitializer = () => {
+    localInitializer ??= Promise.all([loadBootstrapRuntime(), loadBootstrapWorkflow()])
+      .then(([runtime]) => runtime.createLocalBootstrapInitializer())
       .catch((error: unknown) => {
-        localDependencies = undefined;
+        localInitializer = undefined;
         throw error;
       });
-    return localDependencies;
+    return localInitializer;
   };
 
   const readReservationForSession = async (
@@ -216,20 +202,11 @@ export function createInitialDeviceApplication(config: {
     const reservation = await readReservationForSession(session, requireOpen);
     if (reservation.status !== 'reserved') return reservation;
     requireOpen();
-    const inspectionModules = await Promise.all([
-      import('./local-crypto-initialization.js'),
-      import('./expo-local-store.js'),
-    ]).catch(() => undefined);
+    const runtime = await loadBootstrapRuntime().catch(() => undefined);
     requireOpen();
-    if (!inspectionModules) return { status: 'unavailable' };
-    const [initialization, store] = inspectionModules;
+    if (!runtime) return { status: 'unavailable' };
     try {
-      const inspection = await initialization.inspectExistingLocalInitialization(
-        reservation.context,
-        {
-          openExistingStore: store.openExistingStore,
-        },
-      );
+      const inspection = await runtime.inspectExistingBootstrap(reservation.context);
       if (inspection.status === 'pending') {
         return { status: 'reserved-pending', context: reservation.context };
       }
@@ -248,10 +225,10 @@ export function createInitialDeviceApplication(config: {
 
   const withAttempt = <T>(
     work: (
-      bootstrap: LocalDependencies['bootstrap'],
+      bootstrap: BootstrapWorkflow,
       owned: {
         readonly context: InitialBootstrapContext;
-        readonly local: LocalAttempt['bootstrap'];
+        readonly local: LocalBootstrapAttempt;
       },
     ) => Promise<T>,
   ): Promise<T> => {
@@ -446,7 +423,7 @@ export function createInitialDeviceApplication(config: {
     /** Takes ownership of recoveryKey at invocation. The caller must stop using its bytes and aliases. */
     async initializeLocal(
       input: {
-        readonly context: LocalInitializationContext;
+        readonly context: BootstrapStoreContext;
         readonly mode: 'create' | 'resume-password' | 'resume-recovery';
         readonly password: string;
         readonly recoveryKey?: Uint8Array;
@@ -471,7 +448,7 @@ export function createInitialDeviceApplication(config: {
           throw codedError('INVALID_LOCAL_INITIALIZATION_INPUT');
         }
         const context = { account: source.account, device: source.device, vaultId: source.vaultId };
-        const access: Parameters<typeof initializeLocalCrypto>[1] =
+        const access: LocalBootstrapRequest =
           mode === 'resume-password'
             ? { mode: 'resume', access: { type: 'password', password } }
             : mode === 'resume-recovery'
@@ -517,10 +494,10 @@ export function createInitialDeviceApplication(config: {
             }
 
             if (observe) step = 'dependencies';
-            const dependencies = await loadLocalDependencies();
+            const initialize = await loadLocalInitializer();
             requireCurrent();
             if (observe) step = 'local-crypto';
-            const opening = dependencies.initialize(context, access, dependencies);
+            const opening = initialize(context, access);
             // The initializer takes its working copy synchronously before its first await.
             if (key instanceof Uint8Array) key.fill(0);
             key = undefined;
@@ -589,16 +566,12 @@ export function createInitialDeviceApplication(config: {
                 : 'LOCAL_CONTEXT_REQUIRED',
           );
         }
-        const [initialization, store, bootstrap] = await Promise.all([
-          import('./local-crypto-initialization.js'),
-          import('./expo-local-store.js'),
+        const [runtime, bootstrap] = await Promise.all([
+          loadBootstrapRuntime(),
           loadBootstrapWorkflow(),
         ]);
         requireOpen();
-        const local = initialization.createExistingBootstrapMetadataCapability(
-          reservation.context,
-          { openExistingStore: store.openExistingStore },
-        );
+        const local = runtime.openExistingBootstrapMetadata(reservation.context);
         return bootstrap.recoverReceipt({
           context: { ...reservation.context, sessionId: validated.session.sessionId },
           local,

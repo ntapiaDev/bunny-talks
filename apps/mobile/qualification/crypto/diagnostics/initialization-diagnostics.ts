@@ -12,6 +12,7 @@ import { inMemoryStore } from '@open-e2ee/signal-protocol-sdk/local/store/memory
 import { Directory, File } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { defaultDatabaseDirectory, openDatabaseAsync } from 'expo-sqlite';
+import { initializationMetadataKey } from '../../../src/vault/bootstrap/bootstrap-metadata-keys';
 import {
   ExpoLocalStoreError,
   localExpoStorePaths,
@@ -19,10 +20,9 @@ import {
   openFreshStore,
 } from '../../../src/vault/bootstrap/expo-local-store';
 import {
-  initializeLocalCrypto,
+  initializeLocalCryptoForQualification,
   LocalCryptoInitializationError,
 } from '../../../src/vault/bootstrap/local-crypto-initialization';
-import { initializationMetadataKey } from '../../../src/vault/bootstrap/restricted-signal-store';
 import { applicationVaultArgon2Provider } from '../composition/crypto-composition';
 import type { DiagnosticEntry } from './diagnostic-entry';
 
@@ -30,7 +30,7 @@ type Report = (entry: DiagnosticEntry) => void;
 type Boundary = 'reservation' | 'identity' | 'ready';
 type Operation = Boundary | 'allocation' | 'key';
 type Event = 'attempt' | 'completed' | 'uncertain';
-type Ready = Awaited<ReturnType<typeof initializeLocalCrypto>>;
+type Ready = Awaited<ReturnType<typeof initializeLocalCryptoForQualification>>;
 type Corruption =
   'missing-file' | 'missing-key' | 'empty' | 'truncated' | 'aligned-corruption' | 'wrong-key';
 const coordinationName = 'bunny-local-crypto-reservations.db';
@@ -234,7 +234,7 @@ async function useComposition(
 ) {
   const recoveryKey = freshRecoveryFixture();
   try {
-    return await initializeLocalCrypto(
+    return await initializeLocalCryptoForQualification(
       contextFor(scenario),
       mode === 'create'
         ? { mode, password, recoveryKey }
@@ -449,7 +449,7 @@ async function nativeCoordination(report: Report, measure: Metrics) {
     await lock.closeAsync();
     lock = undefined;
 
-    contender = await initializeLocalCrypto(
+    contender = await initializeLocalCryptoForQualification(
       contextFor('transfer-contender'),
       { mode: 'resume', access: { type: 'password', password } },
       dependencies(report, measure),

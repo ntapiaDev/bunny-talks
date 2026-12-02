@@ -1,5 +1,5 @@
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToBase64 } from '@open-e2ee/signal-protocol-sdk/encoding';
+import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createSessionPersistence } from '../../../src/auth/sessions/session-persistence';
 import {
@@ -9,11 +9,7 @@ import {
 import { ApplicationHttpError } from '../../../src/shared/http/application-http';
 import type { BootstrapHttpClient } from '../../../src/vault/bootstrap/initial-device-bootstrap-workflow';
 import { createInitialDeviceBootstrapWorkflow } from '../../../src/vault/bootstrap/initial-device-bootstrap-workflow';
-
-// The SQLCipher suite exercises actual capability issuance and rejection of substitutions.
-vi.mock('../../../src/vault/bootstrap/local-crypto-initialization', () => ({
-  isOwnedBootstrapCapability: () => true,
-}));
+import { createBootstrapCapabilityAuthority } from '../../../src/vault/bootstrap/local-bootstrap-capabilities';
 
 const context = {
   account: 'account-fixture',
@@ -31,9 +27,7 @@ const session = {
   credentialRevision: '17',
 };
 const publication = new TextEncoder().encode('{"encrypted":"workflow candidate"}');
-const base64url = (bytes: Uint8Array) =>
-  bytesToBase64(bytes).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-const digest = base64url(sha256(publication));
+const digest = createHash('sha256').update(publication).digest('base64url');
 
 async function fixture(
   handler: (input: { body: unknown; path: string; bearerToken: string }) => Promise<{
@@ -99,7 +93,9 @@ async function fixture(
   const owner = createSessionWorkflow(service, persistence);
   await owner.login({ email: 'user@example.com', password: 'fixture-password' });
   await owner.validateCurrent();
+  const authority = createBootstrapCapabilityAuthority();
   const dependencies = {
+    recognizesLocalCapability: authority.recognizes,
     randomUuid: () => {
       uuidCalls++;
       return '77c612cf-753d-455a-9862-69059bab610a';
@@ -123,7 +119,7 @@ async function fixture(
     },
   };
   const workflow = createInitialDeviceBootstrapWorkflow(dependencies);
-  const local = {
+  const local = authority.issue({
     context,
     publicationDigest: digest,
     get publication() {
@@ -154,7 +150,7 @@ async function fixture(
         recoveryRevision: 1 as const,
       };
     },
-  };
+  });
   return {
     workflow,
     owner,
@@ -162,6 +158,7 @@ async function fixture(
     persistence,
     request,
     dependencies,
+    issue: authority.issue,
     denySession() {
       denySession = true;
     },
@@ -512,7 +509,7 @@ describe('first-device bootstrap workflow', () => {
         ...input,
         local: { ...input.local, bootstrapOperationMetadata: differentMetadata },
       }),
-    ).rejects.toMatchObject(busy);
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     await expect(secondWorkflow.recoverReceipt(input)).rejects.toMatchObject(busy);
     await expect(run.workflow.replayActivation(input)).rejects.toMatchObject(busy);
     release();
@@ -591,7 +588,7 @@ describe('first-device bootstrap workflow', () => {
     const mutablePublication = Uint8Array.from(publication);
     const input = {
       context: { ...context },
-      local: {
+      local: run.issue({
         ...run.local,
         get publication() {
           return Uint8Array.from(mutablePublication);
@@ -608,7 +605,7 @@ describe('first-device bootstrap workflow', () => {
           verifierKey = input.recoveryKey;
           return run.local.verifyRecoveryKey(input);
         },
-      },
+      }),
       password: 'fixture-password',
       recoveryKey: key,
     };
@@ -628,7 +625,10 @@ describe('first-device bootstrap workflow', () => {
       body: {
         password: 'fixture-password',
         candidateDigest: digest,
-        request: { account: context.account, publicationBase64Url: base64url(publication) },
+        request: {
+          account: context.account,
+          publicationBase64Url: Buffer.from(publication).toString('base64url'),
+        },
       },
     });
   });

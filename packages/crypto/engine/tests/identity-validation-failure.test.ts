@@ -19,7 +19,7 @@ vi.mock('@noble/curves/ed25519.js', async (importOriginal) => {
   };
 });
 
-import { validateExportedIdentity } from '../src/index.js';
+import { validateExportedIdentity } from '../src/open-e2ee.js';
 
 it('sanitizes unexpected derivation failures for a valid identity', async () => {
   const identity = await generateIdentityKeyPair();

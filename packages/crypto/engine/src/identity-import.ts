@@ -4,7 +4,9 @@ import type { ExpoSignalProtocolStore } from '@open-e2ee/signal-protocol-sdk/loc
 import type { NodeSignalProtocolStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
 import type { ReactNativeSignalProtocolStore } from '@open-e2ee/signal-protocol-sdk/local/store/react-native';
 import type { IdentityKeyStore } from '@open-e2ee/signal-protocol-sdk/types';
+import { fromByteArray } from 'base64-js';
 import { CryptoError } from '@bunny-talks/crypto-core';
+import type { IdentityKeyPairsV1 } from './identity-key-pairs.js';
 import { validateExportedIdentity } from './identity-validation.js';
 
 const pendingImports = new WeakMap<IdentityKeyStore, Promise<void>>();
@@ -106,4 +108,24 @@ export function prepareImportedIdentity(
   validateExportedIdentity(snapshot);
   // Validation checks the SDK's branded Base64 representation and both pairs.
   return { ...(snapshot as Omit<IdentityKeyPair, 'registrationId'>), registrationId };
+}
+
+/** Converts V1 recovery keys to the SDK representation and verifies those exact encoded values. */
+export function prepareImportedIdentityFromKeyPairs(
+  keys: IdentityKeyPairsV1,
+  registrationId: number,
+): IdentityKeyPair {
+  return prepareImportedIdentity(
+    {
+      dhKey: {
+        publicKey: fromByteArray(keys.dhPublicKey),
+        privateKey: fromByteArray(keys.dhPrivateKey),
+      },
+      signingKey: {
+        publicKey: fromByteArray(keys.signingPublicKey),
+        privateKey: fromByteArray(keys.signingPrivateKey),
+      },
+    },
+    registrationId,
+  );
 }

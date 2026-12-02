@@ -24,7 +24,7 @@ import {
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
 import { asBase64 } from '@open-e2ee/signal-protocol-sdk/types/utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { importIdentity, validateExportedIdentity } from '../src/index.js';
+import { importIdentity, validateExportedIdentity } from '../src/open-e2ee.js';
 import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 
 // These tests characterize primitives; they do not authenticate an association.

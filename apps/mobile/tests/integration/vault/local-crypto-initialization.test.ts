@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { createSignalProtocolClient } from '@open-e2ee/signal-protocol-sdk/client';
+import { base64ToBytes } from '@open-e2ee/signal-protocol-sdk/encoding';
 import {
   generateEcOneTimePreKeys,
   generateEcSignedPreKey,
@@ -11,22 +13,27 @@ import {
 import { inMemoryStore } from '@open-e2ee/signal-protocol-sdk/local/store/memory';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  createAccountVault,
   generateRecoveryKey,
   openAccountVaultWithPassword,
   openAccountVaultWithRecoveryKey,
 } from '@bunny-talks/crypto-backup';
-import { decodeRecoveryPayloadV1 } from '@bunny-talks/crypto-backup/experimental';
-import { matchesLocalIdentity, readLocalIdentity } from '@bunny-talks/crypto-engine';
 import {
-  createExistingBootstrapMetadataCapability,
-  initializeLocalCrypto,
-  inspectExistingLocalInitialization,
-  readExistingBootstrapAttempt,
-} from '../../../src/vault/bootstrap/local-crypto-initialization';
+  decodeRecoveryPayloadV1,
+  serializeRecoveryPayloadV1,
+} from '@bunny-talks/crypto-backup/experimental';
+import { matchesLocalIdentity, readLocalIdentity } from '@bunny-talks/crypto-engine/open-e2ee';
 import {
   initialBootstrapOperationMetadataKey,
   initializationMetadataKey as key,
-} from '../../../src/vault/bootstrap/restricted-signal-store';
+} from '../../../src/vault/bootstrap/bootstrap-metadata-keys';
+import {
+  createExistingBootstrapMetadataCapability,
+  initializeLocalCrypto,
+  initializeLocalCryptoForQualification,
+  inspectExistingLocalInitialization,
+  readExistingBootstrapAttempt,
+} from '../../../src/vault/bootstrap/local-crypto-initialization';
 import {
   createNodeInitializationScenario,
   readInitializationFields as fields,
@@ -86,13 +93,69 @@ describe('local cryptographic initialization with SQLCipher', () => {
   afterEach(() => scenario?.dispose());
 
   const create = (dependencies = fixture, secret = recoveryKey) =>
-    initializeLocalCrypto(context, { mode: 'create', password, recoveryKey: secret }, dependencies);
+    initializeLocalCryptoForQualification(
+      context,
+      { mode: 'create', password, recoveryKey: secret },
+      dependencies,
+    );
   const resume = (dependencies = fixture) =>
-    initializeLocalCrypto(
+    initializeLocalCryptoForQualification(
       context,
       { mode: 'resume', access: { type: 'password', password } },
       dependencies,
     );
+
+  it('resumes the exact legacy publication and registration from SQLCipher', async () => {
+    const identity = { ...(await generateIdentityKeyPair()), registrationId: 41 };
+    // The writer uses the former SDK decoding path and the existing V1 formats directly.
+    const keys = {
+      dhPublicKey: base64ToBytes(identity.dhKey.publicKey),
+      dhPrivateKey: base64ToBytes(identity.dhKey.privateKey),
+      signingPublicKey: base64ToBytes(identity.signingKey.publicKey),
+      signingPrivateKey: base64ToBytes(identity.signingKey.privateKey),
+    };
+    const encoded = serializeRecoveryPayloadV1({ identity: keys, archiveKeys: [] });
+    if (!encoded.ok) throw new Error(encoded.code);
+    const publication = await createAccountVault(
+      context,
+      password,
+      recoveryKey,
+      encoded.bytes,
+      fixture.random,
+      fixture.argon2,
+    ).finally(() => {
+      encoded.bytes.fill(0);
+      for (const rawKey of Object.values(keys)) rawKey.fill(0);
+    });
+    const raw = JSON.stringify({
+      version: 1,
+      ...context,
+      status: 'ready',
+      registrationId: identity.registrationId,
+      publication: new TextDecoder().decode(publication),
+    });
+    const store = await fixture.openFreshStore();
+    try {
+      await store.setMetadata(key, raw);
+      await store.storeIdentityKey(identity, 'aci');
+    } finally {
+      await store.close();
+    }
+    const resumed = await initializeLocalCrypto(
+      context,
+      { mode: 'resume', access: { type: 'recovery', recoveryKey } },
+      fixture,
+    );
+    try {
+      expect(Object.keys(resumed).sort()).toEqual(['bootstrap', 'close']);
+      expect(resumed.bootstrap.publication).toEqual(publication);
+    } finally {
+      await resumed.close();
+    }
+    const persisted = await inspect();
+    expect(persisted.raw === raw).toBe(true);
+    expect(matchesLocalIdentity(persisted.local, identity)).toBe(true);
+  });
 
   it('inspects an interrupted reservation as pending without repairing or replacing it', async () => {
     expect(await startFixtureProcess(directory, 'reservation')).toEqual([null, 'SIGKILL']);
@@ -236,7 +299,11 @@ describe('local cryptographic initialization with SQLCipher', () => {
       openExistingStore: vi.fn(fixture.openExistingStore),
     };
     await expect(
-      initializeLocalCrypto(invalid, { mode: 'create', password, recoveryKey }, dependencies),
+      initializeLocalCryptoForQualification(
+        invalid,
+        { mode: 'create', password, recoveryKey },
+        dependencies,
+      ),
     ).rejects.toMatchObject({ code: 'CONTEXT' });
     await expect(readExistingBootstrapAttempt(invalid, dependencies)).rejects.toMatchObject({
       code: 'CONTEXT',
@@ -393,7 +460,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       method: 'account-vault-v1-recovery-open',
       account: context.account,
       vaultId: context.vaultId,
-      publicationDigest: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      publicationDigest: createHash('sha256').update(ready.publication).digest('base64url'),
       recoveryRevision: 1,
     });
     expect(derive).toHaveBeenCalledTimes(countAfterCreation);
@@ -450,7 +517,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
     const dependencies = { ...fixture, argon2: { derive } };
     for (const password of ['', 'é'.repeat(513)]) {
       await expect(
-        initializeLocalCrypto(
+        initializeLocalCryptoForQualification(
           context,
           { mode: 'resume', access: { type: 'password', password } },
           dependencies,
@@ -460,7 +527,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
     expect(derive).not.toHaveBeenCalled();
     derive.mockRejectedValueOnce(new Error('Synthetic native exception'));
     await expect(
-      initializeLocalCrypto(
+      initializeLocalCryptoForQualification(
         context,
         { mode: 'resume', access: { type: 'password', password } },
         dependencies,
@@ -475,7 +542,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       { type: 'recovery', recoveryKey: new Uint8Array(32) },
     ] as const) {
       await expect(
-        initializeLocalCrypto(context, { mode: 'resume', access }, dependencies),
+        initializeLocalCryptoForQualification(context, { mode: 'resume', access }, dependencies),
       ).rejects.toMatchObject({ code: 'ACCESS' });
     }
     expect(derive).toHaveBeenCalledTimes(2);
@@ -485,7 +552,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       { ...context, vaultId: context.account },
     ]) {
       await expect(
-        initializeLocalCrypto(
+        initializeLocalCryptoForQualification(
           wrong,
           { mode: 'resume', access: { type: 'password', password } },
           fixture,
@@ -504,7 +571,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       await store.setMetadata(key, raw);
       await store.close();
       await expect(
-        initializeLocalCrypto(
+        initializeLocalCryptoForQualification(
           context,
           { mode: 'resume', access: { type: 'password', password } },
           dependencies,
@@ -519,7 +586,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
     await store.setMetadata(key, attempt);
     await store.close();
     expect(derive).toHaveBeenCalledTimes(2);
-    const resumed = await initializeLocalCrypto(
+    const resumed = await initializeLocalCryptoForQualification(
       context,
       { mode: 'resume', access: { type: 'recovery', recoveryKey } },
       fixture,
@@ -550,7 +617,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       await store.close();
       const before = await inspect();
       await expect(
-        initializeLocalCrypto(
+        initializeLocalCryptoForQualification(
           context,
           { mode: 'resume', access: { type: 'password', password } },
           {

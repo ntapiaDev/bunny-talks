@@ -1,6 +1,6 @@
 import { generateIdentityKeyPair } from '@open-e2ee/signal-protocol-sdk/keys';
 import { describe, expect, it } from 'vitest';
-import { prepareImportedIdentity } from '../src/index.js';
+import { prepareImportedIdentity } from '../src/open-e2ee.js';
 
 describe('prepareImportedIdentity', () => {
   it('prepares the exported account keys with a device registration ID', async () => {

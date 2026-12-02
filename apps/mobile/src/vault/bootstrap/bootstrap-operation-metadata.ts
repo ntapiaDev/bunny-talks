@@ -1,7 +1,11 @@
-import type { SqliteIdentityStore } from '@bunny-talks/crypto-engine';
+import { initialBootstrapOperationMetadataKey } from './bootstrap-metadata-keys.ts';
 import { MAX_BOOTSTRAP_JOURNAL_LENGTH } from './bootstrap-operation-record.ts';
 import type { BootstrapStoreContext } from './bootstrap-store-context.ts';
-import { initialBootstrapOperationMetadataKey } from './restricted-signal-store.ts';
+
+interface BootstrapMetadataStorage {
+  getMetadata(key: string): Promise<string | null>;
+  compareAndSetMetadata(key: string, expected: string | null, next: string): Promise<boolean>;
+}
 
 export interface BootstrapOperationMetadataStore {
   assertAvailable(): void;
@@ -25,7 +29,7 @@ export interface ExistingBootstrapMetadataStore extends BootstrapOperationMetada
 
 export function createBootstrapOperationMetadataStore(
   withStore: <T>(
-    work: (store: SqliteIdentityStore) => Promise<T>,
+    work: (store: BootstrapMetadataStorage) => Promise<T>,
     expectedPublicationDigest?: string,
   ) => Promise<T>,
   assertAvailable: () => void,

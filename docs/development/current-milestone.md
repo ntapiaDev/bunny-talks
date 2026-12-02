@@ -1,6 +1,6 @@
-# Pilotage courant — lot 4B soumis à revue
+# Pilotage courant — lot 5 définitivement accepté
 
-Le développeur a accepté la consolidation documentaire et le lot 4A. Le lot 4B est soumis à revue. [Bilan du lot 4B](mobile-structural-audit.md#suivi-du-lot-4b--journal-et-contexte-de-stockage)
+Le développeur a définitivement accepté le lot 5 après revue approfondie du commit `3d0a1d1`. Le lot 6 fera l’objet d’une mission distincte de revue d’hygiène, d’inventaire des éléments expérimentaux et de validation finale du dépôt. [Clôture du lot 5](mobile-structural-audit.md#consolidation-finale-du-lot-5)
 
 **3C2-C et la consolidation de l’outillage local sont acceptés après revue technique et validation opérationnelle.** Le développeur a confirmé les builds standard et Initialization HTTPS, les cycles du superviseur, Fast Refresh sur l’AVD dédié et les cinq scénarios HTTPS avec la CA durable. La limite de provenance de l’APK HTTPS historique retrouvé reste acceptée. Les observations et empreintes figurent dans la [clôture 3C2-C](mobile-qualification-prerequisites.md#clôture-technique-3c2-c).
 
@@ -178,11 +178,15 @@ Le bilan consolidé des lots 3 et 4A vérifie les sélections courantes, les con
 
 Le développeur a définitivement accepté le lot 4A après revue indépendante du commit `4380e56`. La revue couvre les contrôles architecturaux, l’ADR-005, le rapport de qualification et les modifications applicatives. Les validations ciblées et les 144 cas HTTP sur une nouvelle instance PostgreSQL jetable sont documentés avec les résultats intermédiaires et les limites. [Revue finale du lot 4A](mobile-structural-audit.md#revue-finale-du-lot-4a)
 
-### Lot 4B — journal d’amorçage et contexte de stockage
+### Lot 4B — journal d’amorçage et contexte de stockage accepté
 
 La découverte décode une fois les journaux V1/V2 acceptés. Au-delà de 4 096 unités UTF-16, elle renvoie `partial` sans décodage. La garde d’écriture s’aligne sur la borne de lecture déjà appliquée par le chemin d’écriture canonique. Les contraintes du contexte local sont partagées entre l’adaptateur Expo, l’initialisation et le journal. Les séquences d’activation, de reprise, d’exclusion et de confirmation durable du reçu ont été rejouées sous Node et SQLCipher. [Décisions, compteurs et validations](mobile-structural-audit.md#suivi-du-lot-4b--journal-et-contexte-de-stockage)
 
-Le lot 5 et le nettoyage de l’environnement WSL, Android et Docker restent en attente. Les périmètres 3C3/3C4, le verrou iOS et les blocages SEC-CRYPTO-002/003 restent applicables.
+Le développeur a clôturé le lot après revue du commit `66aff8d`, du diff, des nouveaux tests et du rapport d’audit. Le nettoyage de l’environnement WSL, Android et Docker reste en attente. Les périmètres 3C3/3C4, le verrou iOS et les blocages SEC-CRYPTO-002/003 restent applicables.
+
+### Lot 5 — réduction ciblée du couplage OpenE2EE définitivement acceptée
+
+La racine de `crypto-engine` expose la validation des paires brutes. Les opérations du fournisseur passent par `/open-e2ee`. Les contrôles suivent les destinations résolues et réservent l’accès d’initialisation expérimentale à la qualification et aux tests. Les conditions acceptées de l’ADR-003 portent sur la restauration d’une archive indépendante avant la messagerie, l’indépendance opérationnelle du futur relais et la décision sur l’exclusion Argon2id avant tout nouveau consommateur concurrent. Les preuves conservent leurs périmètres, dont ceux de 3C3/3C4. Le verrou iOS et les blocages SEC-CRYPTO-002/003 restent en vigueur. [Preuves et limites](mobile-structural-audit.md#consolidation-finale-du-lot-5) · [Conditions de l’ADR-003](../architecture/decisions/003-open-e2ee-evaluation.md#conditions-pour-la-messagerie-et-les-consommateurs-concurrents)
 
 ## Limites et hygiène
 

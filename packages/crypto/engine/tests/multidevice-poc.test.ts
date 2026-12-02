@@ -12,7 +12,7 @@ import {
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
 import { SessionRecord } from '@open-e2ee/signal-protocol-sdk/types';
 import { expect, it } from 'vitest';
-import { importIdentity, prepareImportedIdentity } from '../src/index.js';
+import { importIdentity, prepareImportedIdentity } from '../src/open-e2ee.js';
 import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 
 it('exchanges and resumes direct device sessions using independent SQLCipher stores', async () => {

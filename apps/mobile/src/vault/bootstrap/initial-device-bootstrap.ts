@@ -1,5 +1,5 @@
 import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToBase64 } from '@open-e2ee/signal-protocol-sdk/encoding';
+import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
 import { initialVaultPublicationSchema, vaultOperationResultSchema } from '@bunny-talks/validation';
 import type {
   BootstrapOperationRecord,
@@ -65,10 +65,6 @@ export class InitialBootstrapProtocolError extends Error {
   }
 }
 
-function toBase64Url(bytes: Uint8Array): string {
-  return bytesToBase64(bytes).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-}
-
 function assemblePreparedInitialBootstrap(input: {
   readonly account: string;
   readonly vaultId: string;
@@ -83,13 +79,13 @@ function assemblePreparedInitialBootstrap(input: {
     vaultId: input.vaultId,
     expectedCredentialRevision: input.expectedCredentialRevision,
     expectedStorageRevision: null,
-    publicationBase64Url: toBase64Url(input.publicationBytes),
+    publicationBase64Url: encodeBase64Url(input.publicationBytes),
   } satisfies InitialVaultPublication;
   const parsed = initialVaultPublicationSchema.safeParse(request);
   if (!parsed.success) throw new InitialBootstrapProtocolError('INVALID_INPUT');
   return Object.freeze({
     request: Object.freeze(parsed.data),
-    candidateDigest: toBase64Url(sha256(input.publicationBytes)),
+    candidateDigest: encodeBase64Url(sha256(input.publicationBytes)),
   });
 }
 

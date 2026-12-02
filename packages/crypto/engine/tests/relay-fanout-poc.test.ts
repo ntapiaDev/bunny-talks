@@ -10,7 +10,7 @@ import {
 import { generateIdentityKeyPair } from '@open-e2ee/signal-protocol-sdk/keys';
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
 import { expect, it } from 'vitest';
-import { importIdentity } from '../src/index.js';
+import { importIdentity } from '../src/open-e2ee.js';
 import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 import { TestRelay } from './fixtures/test-relay.js';
 

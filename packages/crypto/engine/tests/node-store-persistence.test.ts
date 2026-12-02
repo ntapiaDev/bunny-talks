@@ -9,7 +9,7 @@ import {
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
 import type { SignalProtocolLocalSecretVault } from '@open-e2ee/signal-protocol-sdk/local/vault';
 import { expect, it } from 'vitest';
-import { importIdentity } from '../src/index.js';
+import { importIdentity } from '../src/open-e2ee.js';
 import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 
 it('persists an identity in an independent encrypted Node store after reopening', async () => {

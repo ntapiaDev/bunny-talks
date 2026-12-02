@@ -10,8 +10,8 @@ import { readDirectoryAsync } from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { defaultDatabaseDirectory, openDatabaseAsync } from 'expo-sqlite';
+import type { BootstrapStoreContext } from './bootstrap-store-context';
 import { validBootstrapStoreContext, validBootstrapVaultId } from './bootstrap-store-context';
-import type { LocalInitializationContext } from './local-crypto-initialization';
 import { LocalStoreCloseError } from './local-store-close-error';
 
 const coordinationName = 'bunny-local-crypto-reservations.db';
@@ -32,7 +32,7 @@ export class ExpoLocalStoreError extends Error {
   }
 }
 
-export function localExpoStorePaths(context: LocalInitializationContext) {
+export function localExpoStorePaths(context: BootstrapStoreContext) {
   const { account, device, vaultId } = context;
   if (!validBootstrapStoreContext({ account, device, vaultId })) {
     throw new ExpoLocalStoreError('CONTEXT');
@@ -54,7 +54,7 @@ export function localExpoStorePaths(context: LocalInitializationContext) {
 
 export type LocalStoreReservation =
   | { readonly status: 'none' }
-  | { readonly status: 'reserved'; readonly context: LocalInitializationContext }
+  | { readonly status: 'reserved'; readonly context: BootstrapStoreContext }
   | { readonly status: 'partial' }
   | { readonly status: 'unavailable' };
 
@@ -359,13 +359,10 @@ async function openGuardedStore(
   }
 }
 
-export async function openFreshStore(
-  context: LocalInitializationContext,
-  observe?: ObserveOpening,
-) {
+export async function openFreshStore(context: BootstrapStoreContext, observe?: ObserveOpening) {
   return openGuardedStore(localExpoStorePaths(context), true, observe);
 }
 
-export async function openExistingStore(context: LocalInitializationContext) {
+export async function openExistingStore(context: BootstrapStoreContext) {
   return openGuardedStore(localExpoStorePaths(context), false);
 }

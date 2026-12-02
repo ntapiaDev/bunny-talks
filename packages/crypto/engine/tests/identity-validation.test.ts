@@ -2,7 +2,11 @@ import { base64ToBytes, bytesToBase64 } from '@open-e2ee/signal-protocol-sdk/enc
 import { generateIdentityKeyPair } from '@open-e2ee/signal-protocol-sdk/keys';
 import { describe, expect, it } from 'vitest';
 import { CryptoError } from '@bunny-talks/crypto-core';
-import { validateExportedIdentity } from '../src/index.js';
+import {
+  decodeExportedIdentityKeyPairs,
+  prepareImportedIdentityFromKeyPairs,
+  validateExportedIdentity,
+} from '../src/open-e2ee.js';
 
 describe('validateExportedIdentity', () => {
   it('accepts a JSON round trip without mutating its input', async () => {
@@ -14,14 +18,26 @@ describe('validateExportedIdentity', () => {
 
   it('uses independent decoded buffers', async () => {
     const identity = await generateIdentityKeyPair();
-    const first = base64ToBytes(identity.dhKey.privateKey);
-    const second = base64ToBytes(identity.dhKey.privateKey);
-    expect(first.buffer).not.toBe(second.buffer);
-    const copy = second.slice();
-    first.fill(0);
-    expect(second).toEqual(copy);
-    second.fill(0);
-    copy.fill(0);
+    const first = decodeExportedIdentityKeyPairs(identity);
+    const second = decodeExportedIdentityKeyPairs(identity);
+    const expected = [
+      identity.dhKey.publicKey,
+      identity.dhKey.privateKey,
+      identity.signingKey.publicKey,
+      identity.signingKey.privateKey,
+    ].map(base64ToBytes);
+    try {
+      expect(Object.values(first)).toEqual(expected);
+      for (const key of Object.values(first)) key.fill(0);
+      expect(Object.values(second)).toEqual(expected);
+      expect(prepareImportedIdentityFromKeyPairs(second, 2)).toEqual({
+        ...identity,
+        registrationId: 2,
+      });
+    } finally {
+      for (const key of [...Object.values(first), ...Object.values(second), ...expected])
+        key.fill(0);
+    }
   });
 
   it('accepts X25519 private keys differing only in clamped bits', async () => {
@@ -61,13 +77,17 @@ describe('validateExportedIdentity', () => {
     ).toThrow('Invalid exported identity');
     for (const whitespace of [' ', '\n', '\r\n', '\t']) {
       const privateKey = identity.signingKey.privateKey;
-      const malformed = privateKey.slice(0, 10) + whitespace + privateKey.slice(10);
-      expect(() =>
-        validateExportedIdentity({
-          ...identity,
-          signingKey: { ...identity.signingKey, privateKey: malformed },
-        }),
-      ).toThrow('Invalid exported identity');
+      for (const malformed of [
+        privateKey.slice(0, 10) + whitespace + privateKey.slice(10),
+        privateKey + whitespace,
+      ]) {
+        expect(() =>
+          validateExportedIdentity({
+            ...identity,
+            signingKey: { ...identity.signingKey, privateKey: malformed },
+          }),
+        ).toThrow('Invalid exported identity');
+      }
     }
   });
   it('accepts a generated composite identity', async () => {

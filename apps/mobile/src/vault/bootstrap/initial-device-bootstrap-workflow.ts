@@ -20,8 +20,7 @@ import {
   prepareInitialBootstrap,
   validateInitialBootstrapResult,
 } from './initial-device-bootstrap';
-import type { LocalBootstrapAttempt } from './local-crypto-initialization';
-import { isOwnedBootstrapCapability } from './local-crypto-initialization';
+import type { LocalBootstrapAttempt } from './local-bootstrap-capabilities';
 import { LocalStoreCloseError } from './local-store-close-error';
 
 export interface BootstrapHttpClient {
@@ -116,8 +115,11 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
   readonly randomUuid: () => string;
   readonly session: BootstrapSessionAccess;
   readonly recoveryBackupConfirmation: RecoveryBackupConfirmationCapability;
+  /** Bound by composition to the local owner that issued the capabilities. */
+  readonly recognizesLocalCapability: (capability: object) => boolean;
 }) {
-  const { http, randomUuid, session, recoveryBackupConfirmation } = dependencies;
+  const { http, randomUuid, session, recoveryBackupConfirmation, recognizesLocalCapability } =
+    dependencies;
   let busy = false;
   async function run<Local extends ReceiptMetadata, Source>(
     input: BootstrapInput<Local>,
@@ -131,7 +133,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
   ): Promise<Outcome> {
     if (busy) throw new InitialBootstrapWorkflowError('OPERATION_BUSY');
     const { local } = input;
-    if (!isOwnedBootstrapCapability(local)) {
+    if (!recognizesLocalCapability(local)) {
       throw new InitialBootstrapWorkflowError('INVALID_INPUT');
     }
     const metadata: BootstrapOperationMetadataStore =

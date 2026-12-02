@@ -1,8 +1,9 @@
 import type { SignalProtocolLocalStore } from '@open-e2ee/signal-protocol-sdk/types';
-import type { SqliteIdentityStore } from '@bunny-talks/crypto-engine';
-
-export const initializationMetadataKey = 'bunny-talks.crypto.initialization';
-export const initialBootstrapOperationMetadataKey = 'bunny-talks.bootstrap.initial-operation';
+import type { SqliteIdentityStore } from '@bunny-talks/crypto-engine/open-e2ee';
+import {
+  initialBootstrapOperationMetadataKey,
+  initializationMetadataKey,
+} from './bootstrap-metadata-keys.ts';
 
 // Review this list when the SDK changes. Methods outside it have no automatic delegation.
 const delegated = [

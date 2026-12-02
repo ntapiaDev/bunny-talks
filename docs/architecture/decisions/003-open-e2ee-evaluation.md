@@ -16,6 +16,14 @@ Le projet examine les capacités du SDK pour le modèle multi-appareils et la r�
 
 Isoler OpenE2EE dans `crypto-engine` et vérifier ses API publiques, son comportement et sa compatibilité mobile avant toute décision de production.
 
+## Conditions pour la messagerie et les consommateurs concurrents
+
+Le développeur a accepté ces conditions lors de la clôture du lot 5 après revue du commit `3d0a1d1`. [Clôture du lot 5](../../development/mobile-structural-audit.md#consolidation-finale-du-lot-5)
+
+- **Archive.** Avant la messagerie réelle, valider la restauration sur appareil vierge d’une archive chiffrée indépendante du moteur et de ses sessions de transport. Exercer la lecture avec le moteur historique indisponible, la disponibilité des clés depuis un coffre autorisé, l’intégrité et la fraîcheur, les reprises interrompues, la révocation et les lacunes de synchronisation. Les garanties de confidentialité et les budgets de stockage, de réseau, de calcul et d’énergie font partie de la qualification. [Spécification d’archive](../../security/encrypted-archive-and-recovery.md#10-tests-obligatoires) · [Critères de transition](../e2ee-transition-audit.md#archive-indépendante-avant-la-messagerie)
+- **Relais.** La traduction de l’interface et des issues OpenE2EE appartient à l’adaptateur client. Le futur relais Bunny Talks doit pouvoir démarrer et assurer l’autorisation des appareils, le dépôt durable, la déduplication, la remise, l’acquittement et la rétention sans SDK client ni relais tiers. Il traite les charges de protocole comme des données opaques versionnées. Qualifier ces opérations sur un backend réel avec des clients de test indépendants du SDK, puis vérifier séparément l’interopérabilité de l’adaptateur et le déchiffrement effectif. [Frontière du relais](../e2ee-transition-audit.md#relais-sous-maîtrise-bunny-talks)
+- **Argon2id.** Avant tout nouveau consommateur susceptible de dériver en parallèle, décider de la portée de l’exclusion commune et des compositions qui la partagent. Les deux coordinateurs actuels ne garantissent l’exclusion que par instance. Qualifier l’exclusion de toutes les opérations concernées jusqu’à l’arrêt effectif du calcul natif et la libération de ses ressources. La politique actuelle reste en vigueur. [Constat de composition](../../development/mobile-structural-audit.md#suivi-du-lot-5--découplage-open-e2ee)
+
 ## Alternatives
 
 D'autres bibliothèques, notamment libsignal, restent candidates ; choisir maintenant sans intégration ni audit suffisant serait prématuré.

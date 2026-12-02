@@ -1,7 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { MAX_REGISTRATION_ID, MIN_REGISTRATION_ID } from '@open-e2ee/signal-protocol-sdk';
 import { createSignalProtocolClient } from '@open-e2ee/signal-protocol-sdk/client';
-import { base64ToBytes, bytesToBase64 } from '@open-e2ee/signal-protocol-sdk/encoding';
 import type { IdentityKeyPair } from '@open-e2ee/signal-protocol-sdk/keys';
 import {
   generateIdentityKeyPair,
@@ -18,18 +17,25 @@ import {
   openAccountVaultWithPassword,
   openAccountVaultWithRecoveryKey,
 } from '@bunny-talks/crypto-backup';
+import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
 import {
   decodeRecoveryPayloadV1,
   serializeRecoveryPayloadV1,
 } from '@bunny-talks/crypto-backup/experimental';
-import type { SqliteIdentityStore } from '@bunny-talks/crypto-engine';
+import type { SqliteIdentityStore } from '@bunny-talks/crypto-engine/open-e2ee';
 import {
+  decodeExportedIdentityKeyPairs,
   importIdentity,
   isLocalIdentityAbsent,
   matchesLocalIdentity,
   prepareImportedIdentity,
+  prepareImportedIdentityFromKeyPairs,
   readLocalIdentity,
-} from '@bunny-talks/crypto-engine';
+} from '@bunny-talks/crypto-engine/open-e2ee';
+import {
+  initialBootstrapOperationMetadataKey,
+  initializationMetadataKey,
+} from './bootstrap-metadata-keys.ts';
 import type {
   ExistingBootstrapAttempt,
   ExistingBootstrapMetadataStore,
@@ -37,27 +43,23 @@ import type {
 import { createBootstrapOperationMetadataStore } from './bootstrap-operation-metadata.ts';
 import type { BootstrapStoreContext } from './bootstrap-store-context.ts';
 import { validBootstrapStoreContext } from './bootstrap-store-context.ts';
+import type {
+  LocalBootstrapAttempt,
+  LocalBootstrapHandle,
+  LocalBootstrapRequest,
+} from './local-bootstrap-capabilities.ts';
+import { createBootstrapCapabilityAuthority } from './local-bootstrap-capabilities.ts';
 import { LocalStoreCloseError } from './local-store-close-error.ts';
-import {
-  createRestrictedSignalStore,
-  initialBootstrapOperationMetadataKey,
-  initializationMetadataKey,
-} from './restricted-signal-store.ts';
-
-export type LocalInitializationContext = BootstrapStoreContext;
+import { createRestrictedSignalStore } from './restricted-signal-store.ts';
 
 interface Dependencies {
   /** Takes exclusive custody of a provably new, reserved store for this context. */
-  openFreshStore(context: LocalInitializationContext): Promise<SqliteIdentityStore>;
+  openFreshStore(context: BootstrapStoreContext): Promise<SqliteIdentityStore>;
   /** Takes exclusive custody of the existing store. Must refuse missing files/keys. */
-  openExistingStore(context: LocalInitializationContext): Promise<SqliteIdentityStore>;
+  openExistingStore(context: BootstrapStoreContext): Promise<SqliteIdentityStore>;
   random: CryptographicRandomSource;
   argon2: Argon2idProvider;
 }
-
-type Request =
-  | { mode: 'create'; password: string; recoveryKey: Uint8Array }
-  | { mode: 'resume'; access: AccountVaultAccess };
 
 interface Attempt {
   version: 1;
@@ -81,7 +83,7 @@ export class LocalCryptoInitializationError extends Error {
   }
 }
 
-function snapshotContext(expected: LocalInitializationContext): LocalInitializationContext {
+function snapshotContext(expected: BootstrapStoreContext): BootstrapStoreContext {
   if (!expected || typeof expected !== 'object') {
     throw new LocalCryptoInitializationError('CONTEXT');
   }
@@ -94,19 +96,9 @@ function snapshotContext(expected: LocalInitializationContext): LocalInitializat
   return context;
 }
 
-// Issuance is private to the store owner. Copies and recombinations have a different identity.
-const issuedBootstrapCapabilities = new WeakSet<object>();
-
-function issueBootstrapCapability<T extends object>(capability: T): Readonly<T> {
-  issuedBootstrapCapabilities.add(capability);
-  return Object.freeze(capability);
-}
-
-export function isOwnedBootstrapCapability(capability: object): boolean {
-  return issuedBootstrapCapabilities.has(capability);
-}
-
-export type LocalBootstrapAttempt = Awaited<ReturnType<typeof initializeLocalCrypto>>['bootstrap'];
+const { issue: issueBootstrapCapability, recognizes: isOwnedBootstrapCapability } =
+  createBootstrapCapabilityAuthority();
+export { isOwnedBootstrapCapability };
 
 const ownedStores = new WeakSet<SqliteIdentityStore>();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -136,7 +128,7 @@ function requireProtectedStore(store: SqliteIdentityStore) {
 }
 
 async function withExistingBootstrapStore<T>(
-  context: LocalInitializationContext,
+  context: BootstrapStoreContext,
   dependencies: Pick<Dependencies, 'openExistingStore'>,
   work: (store: SqliteIdentityStore, attempt: Attempt) => Promise<T>,
 ): Promise<T> {
@@ -161,7 +153,7 @@ async function withExistingBootstrapStore<T>(
 
 /** Reads structurally ready metadata. This capability does not open the vault or construct a client. */
 export async function readExistingBootstrapAttempt(
-  expected: LocalInitializationContext,
+  expected: BootstrapStoreContext,
   dependencies: Pick<Dependencies, 'openExistingStore'>,
 ): Promise<ExistingBootstrapAttempt> {
   return readBootstrapAttempt(snapshotContext(expected), dependencies);
@@ -169,7 +161,7 @@ export async function readExistingBootstrapAttempt(
 
 /** Reads durable attempt state for startup routing without opening the SDK client or mutating data. */
 export async function inspectExistingLocalInitialization(
-  expected: LocalInitializationContext,
+  expected: BootstrapStoreContext,
   dependencies: Pick<Dependencies, 'openExistingStore'>,
 ): Promise<{ readonly status: 'pending' | 'ready'; readonly operationMetadata: string | null }> {
   const context = snapshotContext(expected);
@@ -195,7 +187,7 @@ export async function inspectExistingLocalInitialization(
 }
 
 function readBootstrapAttempt(
-  context: LocalInitializationContext,
+  context: BootstrapStoreContext,
   dependencies: Pick<Dependencies, 'openExistingStore'>,
 ) {
   return withExistingBootstrapStore(context, dependencies, async (store, attempt) => ({
@@ -206,7 +198,7 @@ function readBootstrapAttempt(
 
 /** Opens SQLCipher only for a snapshot read or a journal CAS with readback. */
 export function createExistingBootstrapMetadataCapability(
-  expected: LocalInitializationContext,
+  expected: BootstrapStoreContext,
   dependencies: Pick<Dependencies, 'openExistingStore'>,
 ): ExistingBootstrapMetadataStore {
   const context = snapshotContext(expected);
@@ -265,7 +257,7 @@ function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
 }
 
 function digestPublication(bytes: Uint8Array): string {
-  return bytesToBase64(sha256(bytes)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  return encodeBase64Url(sha256(bytes));
 }
 
 function validRegistrationId(id: unknown): id is number {
@@ -277,7 +269,7 @@ function validRegistrationId(id: unknown): id is number {
   );
 }
 
-function readAttempt(raw: string, context: LocalInitializationContext): Attempt {
+function readAttempt(raw: string, context: BootstrapStoreContext): Attempt {
   if (raw.length > 6 * maxPublicationBytes + 512) {
     throw new LocalCryptoInitializationError('STATE');
   }
@@ -337,20 +329,15 @@ async function persistAttempt(store: SqliteIdentityStore, prior: string | null, 
 }
 
 async function prepareAttempt(
-  context: LocalInitializationContext,
-  request: Extract<Request, { mode: 'create' }>,
+  context: BootstrapStoreContext,
+  request: Extract<LocalBootstrapRequest, { mode: 'create' }>,
   { random, argon2 }: Dependencies,
 ) {
   const generated = await generateIdentityKeyPair();
   let registrationId = generated.registrationId;
   while (!validRegistrationId(registrationId)) registrationId = await generateRegistrationId();
   const identity = prepareImportedIdentity(generated, registrationId);
-  const keys = {
-    dhPublicKey: base64ToBytes(identity.dhKey.publicKey),
-    dhPrivateKey: base64ToBytes(identity.dhKey.privateKey),
-    signingPublicKey: base64ToBytes(identity.signingKey.publicKey),
-    signingPrivateKey: base64ToBytes(identity.signingKey.privateKey),
-  };
+  const keys = decodeExportedIdentityKeyPairs(identity);
   try {
     const payload = serializeRecoveryPayloadV1({ identity: keys, archiveKeys: [] });
     if (!payload.ok) throw new LocalCryptoInitializationError('STATE');
@@ -382,7 +369,7 @@ async function prepareAttempt(
 async function openVaultIdentity(
   publication: Uint8Array,
   registrationId: number,
-  context: LocalInitializationContext,
+  context: BootstrapStoreContext,
   access: AccountVaultAccess,
   argon2: Argon2idProvider,
 ): Promise<IdentityKeyPair> {
@@ -420,19 +407,7 @@ function decodeRecoveryIdentity(plaintext: Uint8Array, registrationId: number): 
   const { identity, archiveKeys } = decoded.payload;
   try {
     if (archiveKeys.length !== 0) throw new LocalCryptoInitializationError('STATE');
-    return prepareImportedIdentity(
-      {
-        dhKey: {
-          publicKey: bytesToBase64(identity.dhPublicKey),
-          privateKey: bytesToBase64(identity.dhPrivateKey),
-        },
-        signingKey: {
-          publicKey: bytesToBase64(identity.signingPublicKey),
-          privateKey: bytesToBase64(identity.signingPrivateKey),
-        },
-      },
-      registrationId,
-    );
+    return prepareImportedIdentityFromKeyPairs(identity, registrationId);
   } finally {
     for (const key of Object.values(identity)) key.fill(0);
     for (const entry of archiveKeys) entry.key.fill(0);
@@ -441,8 +416,8 @@ function decodeRecoveryIdentity(plaintext: Uint8Array, registrationId: number): 
 
 async function completeInitialization(
   store: SqliteIdentityStore,
-  context: LocalInitializationContext,
-  request: Request,
+  context: BootstrapStoreContext,
+  request: LocalBootstrapRequest,
   dependencies: Dependencies,
 ) {
   const existing = await store.getMetadata(initializationMetadataKey);
@@ -496,8 +471,20 @@ async function completeInitialization(
 }
 
 export async function initializeLocalCrypto(
-  expected: LocalInitializationContext,
-  input: Request,
+  expected: BootstrapStoreContext,
+  input: LocalBootstrapRequest,
+  dependencies: Dependencies,
+): Promise<LocalBootstrapHandle> {
+  const { bootstrap, close } = await openLocalCrypto(expected, input, dependencies);
+  return { bootstrap, close };
+}
+
+/** Experimental access for diagnostics and tests that exercise the protocol and its store. */
+export { openLocalCrypto as initializeLocalCryptoForQualification };
+
+async function openLocalCrypto(
+  expected: BootstrapStoreContext,
+  input: LocalBootstrapRequest,
   dependencies: Dependencies,
 ) {
   const context = snapshotContext(expected);
@@ -509,7 +496,7 @@ export async function initializeLocalCrypto(
       throw new LocalCryptoInitializationError('ACCESS');
     }
   }
-  const request: Request =
+  const request: LocalBootstrapRequest =
     input.mode === 'create'
       ? {
           mode: 'create',
@@ -577,7 +564,7 @@ export async function initializeLocalCrypto(
         throw new LocalCryptoInitializationError('ACCESS');
     }
 
-    const bootstrap = issueBootstrapCapability({
+    const bootstrap = issueBootstrapCapability<LocalBootstrapAttempt>({
       context,
       publicationDigest,
       get publication() {

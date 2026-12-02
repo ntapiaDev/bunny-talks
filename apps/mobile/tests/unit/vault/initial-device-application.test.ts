@@ -76,6 +76,7 @@ vi.mock('../../../src/shared/crypto/random-provider.js', () => ({
 vi.mock('../../../src/vault/bootstrap/local-crypto-initialization.js', () => ({
   inspectExistingLocalInitialization: fixture.inspect,
   initializeLocalCrypto: fixture.initialize,
+  isOwnedBootstrapCapability: () => false,
 }));
 vi.mock('../../../src/vault/bootstrap/expo-local-store.js', () => ({
   discoverLocalStoreReservation: fixture.discoverReservation,

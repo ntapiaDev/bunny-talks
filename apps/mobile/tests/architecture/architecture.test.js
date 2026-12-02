@@ -10,6 +10,14 @@ const packages = path.join(repository, 'packages');
 const entry = path.join(mobile, 'index.ts');
 const api = path.join(repository, 'apps/api');
 const sourceRoot = path.join(mobile, 'src');
+const bootstrapDirectory = path.join(sourceRoot, 'vault', 'bootstrap');
+const bootstrapFacade = path.join(bootstrapDirectory, 'initial-device-application.ts');
+const bootstrapRuntime = path.join(bootstrapDirectory, 'expo-bootstrap-runtime.ts');
+const localInitializer = path.join(bootstrapDirectory, 'local-crypto-initialization.ts');
+const engineSource = path.join(packages, 'crypto', 'engine', 'src');
+const independentEngineSources = ['index.ts', 'identity-key-pairs.ts'].map((name) =>
+  path.join(engineSource, name),
+);
 const packageRoots = [
   'contracts',
   'validation',
@@ -30,7 +38,7 @@ function files(directory) {
   });
 }
 
-function imports(file, includeTypes = true, requireLiteral = true) {
+function imports(file, includeTypes = true, requireLiteral = true, inspect) {
   const source = ts.createSourceFile(
     file,
     readFileSync(file, 'utf8'),
@@ -40,8 +48,10 @@ function imports(file, includeTypes = true, requireLiteral = true) {
   const result = [];
   function record(argument, typeOnly = false) {
     if (!includeTypes && typeOnly) return;
-    if (argument && ts.isStringLiteralLike(argument)) result.push(argument.text);
-    else if (requireLiteral)
+    if (argument && ts.isStringLiteralLike(argument)) {
+      result.push(argument.text);
+      inspect?.(argument.text, argument.parent);
+    } else if (requireLiteral)
       throw new Error(`${path.relative(repository, file)}: expected a literal module specifier`);
   }
   function visit(node) {
@@ -200,6 +210,103 @@ describe('mobile architecture boundaries', () => {
       './src/product/App',
     ]);
   });
+  it('keeps the bootstrap workflow and raw identity validation independent of OpenE2EE', () => {
+    const backup = path.join(packages, 'crypto', 'backup', 'src');
+    const codec = new Set(['base64url-encoding.ts', 'base64url.ts']);
+    const visited = new Set();
+    function visit(file) {
+      if (visited.has(file)) return;
+      visited.add(file);
+      if (isInside(file, backup)) expect(codec.has(path.basename(file)), file).toBe(true);
+      if (isInside(file, bootstrapDirectory)) {
+        expect(path.basename(file), file).not.toMatch(
+          /^(?:expo-(?:bootstrap-runtime|local-store)|local-crypto-initialization|restricted-signal-store)\.ts$/u,
+        );
+      }
+      for (const specifier of imports(file)) {
+        expect(specifier, file).not.toMatch(
+          /^(?:@open-e2ee\/signal-protocol-sdk|@bunny-talks\/open-e2ee-14-4)(?:\/|$)/u,
+        );
+        const target = localTarget(file, specifier);
+        if (target && isInside(target, engineSource)) {
+          expect(independentEngineSources, `${file} → ${specifier}`).toContain(target);
+        }
+        if (workspaceFiles.has(target)) visit(target);
+      }
+    }
+    visit(path.join(bootstrapDirectory, 'initial-device-bootstrap-workflow.ts'));
+    for (const file of independentEngineSources) visit(file);
+  });
+  it('limits the application facade to the bootstrap runtime composition', () => {
+    const destinations = imports(bootstrapFacade).map((specifier) =>
+      localTarget(bootstrapFacade, specifier),
+    );
+    expect(destinations).toContain(bootstrapRuntime);
+    for (const forbidden of [
+      localInitializer,
+      path.join(bootstrapDirectory, 'restricted-signal-store.ts'),
+      path.join(sourceRoot, 'vault', 'vault-native-provider.ts'),
+    ]) {
+      expect(destinations, `${bootstrapFacade} → ${forbidden}`).not.toContain(forbidden);
+    }
+  });
+  it('reserves the initializer and workflow wiring for the bootstrap composition', () => {
+    const workflow = path.join(bootstrapDirectory, 'initial-device-bootstrap-workflow.ts');
+    for (const file of sourceFiles) {
+      imports(file, true, true, (specifier, declaration) => {
+        const target = localTarget(file, specifier);
+        const context = `${file} → ${specifier}`;
+        if (target === workflow || target === bootstrapRuntime) {
+          expect(file, context).toBe(bootstrapFacade);
+        }
+        if (target !== localInitializer) return;
+        expect(file, context).toBe(bootstrapRuntime);
+        if (ts.isImportDeclaration(declaration)) {
+          const clause = declaration.importClause;
+          const bindings = clause?.namedBindings;
+          expect(bindings && !clause.name && ts.isNamedImports(bindings), context).toBe(true);
+          for (const binding of bindings.elements) {
+            expect(
+              [
+                'createExistingBootstrapMetadataCapability',
+                'initializeLocalCrypto',
+                'inspectExistingLocalInitialization',
+              ],
+              context,
+            ).toContain((binding.propertyName ?? binding.name).text);
+          }
+        } else {
+          const bindings = ts.isExportDeclaration(declaration) && declaration.exportClause;
+          expect(bindings && ts.isNamedExports(bindings), context).toBe(true);
+          for (const binding of bindings.elements) {
+            expect((binding.propertyName ?? binding.name).text, context).toBe(
+              'isOwnedBootstrapCapability',
+            );
+          }
+        }
+      });
+    }
+  });
+  it('limits direct SDK and engine adapter imports to the mobile crypto adapters', () => {
+    const adapters = new Set(
+      ['expo-local-store.ts', 'local-crypto-initialization.ts', 'restricted-signal-store.ts'].map(
+        (name) => path.join(bootstrapDirectory, name),
+      ),
+    );
+    for (const file of sourceFiles) {
+      for (const specifier of imports(file)) {
+        const target = localTarget(file, specifier);
+        if (
+          /^(?:@open-e2ee\/signal-protocol-sdk|@bunny-talks\/open-e2ee-14-4)(?:\/|$)/u.test(
+            specifier,
+          ) ||
+          (target && isInside(target, engineSource) && !independentEngineSources.includes(target))
+        ) {
+          expect(adapters.has(file), `${file} → ${specifier}`).toBe(true);
+        }
+      }
+    }
+  });
   it('keeps qualification code outside the application import graph', () => {
     const experimental = [
       '@open-e2ee/signal-protocol-sdk',
@@ -250,7 +357,7 @@ describe('mobile architecture boundaries', () => {
       const target = localTarget(screen, specifier);
       if (target && isInside(target, path.join(sourceRoot, 'vault', 'bootstrap'))) {
         expect(path.basename(target)).not.toMatch(
-          /^(?:local-crypto-initialization|expo-local-store|restricted-signal-store|bootstrap-operation-(?:metadata|persistence))\.ts$/u,
+          /^(?:local-crypto-initialization|local-bootstrap-capabilities|expo-(?:local-store|bootstrap-runtime)|restricted-signal-store|bootstrap-operation-(?:metadata|persistence))\.ts$/u,
         );
       }
     }
