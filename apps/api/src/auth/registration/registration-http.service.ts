@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { RegistrationComplete, RegistrationRequest } from '@bunny-talks/validation';
+import { diagnostics } from '../../shared/observability/diagnostics.js';
 import { parseOpaqueToken } from '../sessions/session-token.js';
 import type {
   PostgresEmailRegistration,
@@ -41,6 +42,11 @@ export class RegistrationHttpService {
       try {
         await transport.checkAvailability();
       } catch {
+        diagnostics.emit('WARN', {
+          event: 'smtp.error',
+          phase: 'availability',
+          reason: 'unavailable',
+        });
         throw new RegistrationError('DELIVERY_UNAVAILABLE');
       }
       try {
@@ -50,6 +56,7 @@ export class RegistrationHttpService {
         // A 202 acknowledges only this request, never an email delivery. Do not expose this branch.
         if (!(error instanceof RegistrationError) || error.code !== 'DELIVERY_UNAVAILABLE')
           throw error;
+        diagnostics.emit('WARN', { event: 'smtp.error', phase: 'submission', reason: 'uncertain' });
       }
       return { status: 'accepted' };
     } finally {

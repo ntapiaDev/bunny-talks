@@ -1,0 +1,188 @@
+{
+  "uid": "bunny-postgres",
+  "title": "PostgreSQL",
+  "schemaVersion": 41,
+  "version": 1,
+  "tags": ["bunny-talks"],
+  "timezone": "browser",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "title": "Connexions",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "bunny_pg_connections",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Connexions"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Transactions par seconde",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(bunny_pg_commits[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Validées"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(bunny_pg_rollbacks[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Annulées"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Verrous en attente",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "bunny_pg_waiting_locks",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Attentes"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Activité",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(bunny_pg_tuples_read[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Lignes lues"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(bunny_pg_tuples_changed[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Lignes modifiées"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Taille de la base",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "bunny_pg_database_bytes",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "bunny_talks"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      }
+    }
+  ]
+}

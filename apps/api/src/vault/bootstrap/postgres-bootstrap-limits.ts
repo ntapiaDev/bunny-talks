@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../../../generated/prisma/client.js';
 import { AuthenticationError } from '../../auth/authentication-error.js';
 import { takePostgresBudget } from '../../shared/database/postgres-budget.js';
+import { diagnostics, recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
 import type { BootstrapConfig } from './bootstrap-config.js';
 
 /** Independent admission tables; never touches vault receipts, sessions or authorization. */
@@ -20,7 +21,8 @@ export class PostgresBootstrapLimits {
         },
         { maxWait: 500, timeout: 1500 },
       );
-    } catch {
+    } catch (error) {
+      recordDatabaseFailure(error);
       throw new AuthenticationError('UNAVAILABLE');
     }
   }
@@ -63,12 +65,16 @@ export class PostgresBootstrapLimits {
       await tx.$executeRaw`INSERT INTO "BootstrapLease" ("id", "expiresAt") VALUES (${id}::uuid, clock_timestamp() + ${this.config.leaseMs} * interval '1 millisecond')`;
       return true;
     });
-    if (!accepted) throw new AuthenticationError('BUSY');
+    if (!accepted) {
+      diagnostics.emit('WARN', { event: 'admission.refused', reason: 'busy' });
+      throw new AuthenticationError('BUSY');
+    }
     return {
       release: async () => {
         try {
           await this.client.bootstrapLease.deleteMany({ where: { id } });
-        } catch {
+        } catch (error) {
+          recordDatabaseFailure(error);
           /* Lease expiry recovers release failure without hiding a durable result. */
         }
       },

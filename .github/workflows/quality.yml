@@ -1,0 +1,56 @@
+name: Quality
+
+on:
+  pull_request:
+    branches: [feature/crypto, main]
+  push:
+    branches: [feature/crypto, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          cache: pnpm
+      - name: Prepare the locked dependency store and Prisma engine
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --filter @bunny-talks/api exec prisma --version
+      - name: Check types, lint, formatting, architecture, contracts and workspace tests
+        run: pnpm check all
+      - name: Validate observability Compose configuration
+        env:
+          BUNNY_OBSERVE_UID: '1000'
+          BUNNY_OBSERVE_GID: '1000'
+          BUNNY_OBSERVE_CONFIG: ${{ runner.temp }}/observe-config
+          BUNNY_OBSERVE_STORAGE: ${{ runner.temp }}/observe-storage
+          BUNNY_OBSERVE_FEED: ${{ runner.temp }}/observe-feed
+        run: docker compose --env-file /dev/null -f observability/compose.yaml config --quiet
+      - name: Check specialized Python tooling
+        run: |
+          for suite in apps/mobile/tests/qualification/tooling/*.test.py; do
+            python3 -IB "$suite"
+          done
+      - name: Check independent cryptographic vectors
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-cryptography libsodium23
+          /usr/bin/python3 -IB packages/crypto/backup/tests/fixtures/verify-key-envelope.py
+          /usr/bin/python3 -IB packages/crypto/backup/tests/fixtures/verify-account-vault.py
+          /usr/bin/python3 -IB packages/crypto/engine/tests/fixtures/verify-recovery-direct-vector.py packages/crypto/engine/tests/fixtures/recovery-direct-vector.json
+          /usr/bin/python3 -IB packages/crypto/engine/tests/fixtures/verify-recovery-direct-vector.py packages/crypto/engine/tests/fixtures/recovery-direct-v1-vector.json

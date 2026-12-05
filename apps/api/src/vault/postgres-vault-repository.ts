@@ -27,6 +27,7 @@ import type {
   VaultOperation,
   VaultPublication,
 } from '../../generated/prisma/client.js';
+import { recordDatabaseFailure } from '../shared/observability/diagnostics.js';
 import type { PreparedPasswordChange } from './prepared-password-change.js';
 import { publicationDigest } from './publication-digest.js';
 import { VaultRepositoryError } from './vault-repository-error.js';
@@ -464,6 +465,7 @@ export class PostgresVaultRepository {
       );
     } catch (error) {
       if (error instanceof VaultRepositoryError) throw error;
+      recordDatabaseFailure(error);
       // No automatic retry: even a commit/transport failure can leave a durable receipt.
       throw new VaultRepositoryError('TRANSACTION_OUTCOME_UNKNOWN');
     }

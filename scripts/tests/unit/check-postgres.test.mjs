@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { disposablePostgresImage } from '../../../apps/api/tests/support/qualify-local-postgres-guard.mjs';
 import {
   checkPostgres,
   postgresSuiteCommand,
@@ -39,7 +40,7 @@ if (args[0] === 'compose') {
   const { BUNNY_POSTGRES_CAMPAIGN, ...environment } = parseEnv(fs.readFileSync(args[args.indexOf('--env-file')+1], 'utf8'));
   if (BUNNY_POSTGRES_CAMPAIGN !== project) process.exit(21);
   const volume = project+'-data';
-  if (cmd === 'config') json({name:project, services:{postgres:{image:'postgres:18.7', restart:'no', labels:{bunny45a:'temporary'}, environment,
+  if (cmd === 'config') json({name:project, services:{postgres:{image:'${disposablePostgresImage}', restart:'no', labels:{bunny45a:'temporary'}, environment,
     ports:[{host_ip:'127.0.0.1', target:5432, protocol:'tcp', ...(fault==='configured-port'?{published:'15432'}:{})}],
     volumes:[{type:'volume',source:key,target:'/var/lib/postgresql'}, {type:'bind',source:init,target:'/docker-entrypoint-initdb.d',read_only:true}]}},
     volumes:{[key]:{name:volume}}, networks:{default:{name:project+'_default'}}});
@@ -60,7 +61,7 @@ const { project, volume, environment } = state;
 const labels = {'com.docker.compose.project':project};
 const running = state.status === 'running';
 if (cmd === 'container inspect') json([{
-  Id:id, Image:image, Config:{Image:'postgres:18.7', Labels:{...labels, 'com.docker.compose.service':'postgres', bunny45a:'temporary'}, Env:Object.entries(environment).map(pair=>pair.join('='))},
+  Id:id, Image:image, Config:{Image:'${disposablePostgresImage}', Labels:{...labels, 'com.docker.compose.service':'postgres', bunny45a:'temporary'}, Env:Object.entries(environment).map(pair=>pair.join('='))},
   State:{Status:state.status, Running:running, Health:{Status:'healthy'}},
   HostConfig:{RestartPolicy:{Name:'no'},PortBindings:{'5432/tcp':[{HostIp:'127.0.0.1',HostPort:''}]}},
   Mounts:[{Type:'volume', Name:volume, Destination:'/var/lib/postgresql', RW:true},

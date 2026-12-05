@@ -1,5 +1,7 @@
 # Connexion HTTP — Jalon 4.4C2B
 
+Cette page décrit la connexion historique avec mot de passe et le plafond cumulatif actuel. Le contrat J1 prévoit le secret d’authentification dérivé, de nouvelles admissions et la session logique durable. [Contrat cible J1](../security/authentication-j1.md)
+
 Ce rapport décrit l’ajout de la connexion HTTP en 4.4C2B. La connexion est désactivée par défaut et son activation est refusée en mode production. L’[amorçage du premier appareil par HTTP](http-initial-device-bootstrap.md) a été ajouté séparément en 4.4C3. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts.
 
 ## Audit des primitives locales

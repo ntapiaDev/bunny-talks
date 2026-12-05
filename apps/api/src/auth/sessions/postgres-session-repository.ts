@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient, Session } from '../../../generated/prisma/client.js';
+import { recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
 import { AuthenticationError } from '../authentication-error.js';
 import type { LoginCredential, VerifiedLogin } from '../verified-login.js';
 import { requireVerifiedLogin } from '../verified-login.js';
@@ -87,6 +88,7 @@ export class PostgresSessionRepository {
       );
     } catch (error) {
       if (error instanceof SessionError || error instanceof AuthenticationError) throw error;
+      recordDatabaseFailure(error);
       throw new SessionError('OUTCOME_UNKNOWN');
     }
   }
@@ -211,6 +213,7 @@ export class PostgresSessionRepository {
       });
     } catch (error) {
       if (error instanceof SessionError || error instanceof AuthenticationError) throw error;
+      recordDatabaseFailure(error);
       throw new SessionError('UNAVAILABLE');
     } finally {
       parsed.hash.fill(0);

@@ -1,6 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { canonicalizeLoginEmail } from '@bunny-talks/validation';
 import type { EmailRegistration, Prisma, PrismaClient } from '../../../generated/prisma/client.js';
+import { recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
 import { createPasswordVerifier, PasswordVerifierError } from '../password-verifier.js';
 import { generateOpaqueToken, parseOpaqueToken } from '../sessions/session-token.js';
 import type { PostgresRegistrationLimits } from './postgres-registration-limits.js';
@@ -114,6 +115,7 @@ export class PostgresEmailRegistration {
         } else await this.client.emailRegistration.create({ data });
       } catch (error) {
         if (error instanceof RegistrationError && error.code === 'RATE_LIMITED') throw error;
+        if (!(error instanceof RegistrationError)) recordDatabaseFailure(error);
         throw new RegistrationError('OUTCOME_UNKNOWN');
       }
       try {
@@ -193,6 +195,7 @@ export class PostgresEmailRegistration {
       );
     } catch (error) {
       if (error instanceof RegistrationError || error instanceof PasswordVerifierError) throw error;
+      recordDatabaseFailure(error);
       // Never infer rollback from a driver or commit error. Retry the same proof.
       throw new RegistrationError('OUTCOME_UNKNOWN');
     } finally {

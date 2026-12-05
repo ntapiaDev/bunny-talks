@@ -51,6 +51,7 @@ const allFiles = [
   'ChatGPT.md',
   'README.md',
   'docs',
+  'observability',
   'scripts',
 ];
 const localTrees = new Set([
@@ -114,6 +115,7 @@ export function copyCheckSources(root, copy, list, scope) {
   const postgresFiles = [
     ...workspaces.map((path) => `${path}/package.json`),
     ...apiFiles.map((path) => `apps/api/${path}`),
+    'observability/postgres-observer.sql',
     'packages/crypto/backup/tests/fixtures/account-vault-v1.json',
     ...workspaces
       .filter((path) => path.startsWith('packages/'))
@@ -193,14 +195,15 @@ async function copySchemaEngine(root, copy, env) {
 export async function prepareCheckWorkspace(root, signal, scope) {
   const begin = performance.now();
   readNpmrc(root);
-  const readPnpm = (args) =>
+  const readPnpm = (args, env = developmentEnv) =>
     execFileSync('pnpm', args, {
       cwd: root,
-      env: developmentEnv,
+      env,
       encoding: 'utf8',
       timeout: 15000,
     });
-  const store = realpathSync(readPnpm(['store', 'path']).trim());
+  // Resolve the store in the environment that prepared it. The offline install has its own HOME.
+  const store = realpathSync(readPnpm(['store', 'path'], process.env).trim());
   const parent = realpathSync(homedir());
   if (inside(root, parent) || inside(root, store) || statSync(parent).dev !== statSync(store).dev)
     throw new Error('A private workspace on the Linux filesystem of the pnpm store is required.');

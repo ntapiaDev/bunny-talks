@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadLocalEnv } from '../../../scripts/local-env.mjs';
 import { SmtpRegistrationEmail } from '../../../src/auth/registration/smtp-registration-email.js';
 import { generateOpaqueToken } from '../../../src/auth/sessions/session-token.js';
+import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';
 
 loadLocalEnv();
@@ -213,7 +214,8 @@ describe('real SMTP adapter protocol over verified TLS', () => {
   });
   it('runs compiled Node ESM registration with real PostgreSQL and SMTP, then shuts down cleanly', async () => {
     const db = await createTestDatabase();
-    const f = await fixture(true);
+    const delivery = { rejectData: false };
+    const f = await fixture(true, delivery);
     const child = spawn(
       process.execPath,
       [
@@ -222,6 +224,8 @@ describe('real SMTP adapter protocol over verified TLS', () => {
         `
       import { createHttpApplication } from './dist/src/application.js';
       import { readHttpConfig } from './dist/src/config.js';
+      import { diagnostics } from './dist/src/shared/observability/diagnostics.js';
+      diagnostics.configure('TRACE');
       const app = await createHttpApplication(readHttpConfig(process.env));
       await app.listen(0, '127.0.0.1');
       process.send({ url: await app.getUrl() });
@@ -282,11 +286,47 @@ describe('real SMTP adapter protocol over verified TLS', () => {
       });
       expect(invalid.status).toBe(400);
       expect(await invalid.json()).toEqual({ error: { code: 'INVALID_VERIFICATION' } });
-      expect(output).toBe('');
+      delivery.rejectData = true;
+      const uncertain = await fetch(`${base}/v1/auth/registration/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'Uncertain+SMTP@example.com' }),
+      });
+      expect(uncertain.status).toBe(202);
+      expect(await uncertain.json()).toEqual({ status: 'accepted' });
+      expect(f.received).toHaveLength(2);
       const exit = once(child, 'exit', { signal: AbortSignal.timeout(10000) });
       child.send('stop');
       const [code] = await exit;
       expect(code).toBe(0);
+      const tokens = f.received.map(
+        (message) =>
+          message.data.replace(/=\r\n/g, '').match(/e1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/)?.[0],
+      );
+      expect(tokens.every(Boolean)).toBe(true);
+      const rows = safeDiagnosticOutput(output, [
+        'Compiled+SMTP@example.com',
+        'Uncertain+SMTP@example.com',
+        'fixture-only',
+        'compiled invalid proof password',
+        'DATA rejected fixture',
+        'c'.repeat(64),
+        ...tokens.map((token) => token!),
+      ]);
+      const failed = rows.find((row) => row.event === 'smtp.error');
+      expect(failed).toMatchObject({
+        phase: 'submission',
+        reason: 'uncertain',
+        route: 'registration',
+      });
+      expect(rows).toContainEqual(
+        expect.objectContaining({
+          event: 'http.request',
+          status: 202,
+          result: 'success',
+          requestId: failed?.requestId,
+        }),
+      );
     } finally {
       if (child.exitCode === null) {
         const exit = once(child, 'exit');

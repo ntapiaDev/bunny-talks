@@ -7,6 +7,7 @@ import { AppModule } from './app.module.js';
 import type { HttpConfig } from './config.js';
 import { configureHttpTransport } from './http-transport.js';
 import { Database } from './shared/database/database.js';
+import { databaseFailure, diagnostics } from './shared/observability/diagnostics.js';
 
 export async function createHttpApplication(
   config: HttpConfig,
@@ -22,7 +23,12 @@ export async function createHttpApplication(
     configureHttpTransport(app);
     await app.init();
     // Startup checks connectivity; liveness deliberately makes no database query.
-    await app.get(Database).client.$queryRaw`SELECT 1`;
+    try {
+      await app.get(Database).client.$queryRaw`SELECT 1`;
+    } catch (error) {
+      diagnostics.emit('ERROR', { event: 'database.error', reason: databaseFailure(error) });
+      throw error;
+    }
     return app;
   } catch {
     await app.close();

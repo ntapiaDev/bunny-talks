@@ -1,5 +1,7 @@
 # Inscription HTTP et vérification e-mail — jalon 4.4C2A
 
+Cette page décrit le contrat historique, dont le contrôle HIBP serveur obligatoire et la transmission du mot de passe restent en place dans le code examiné. Le contrat J1 vise le contrôle client et la liaison de l’inscription à l’installation. [Contrat cible J1](../security/authentication-j1.md)
+
 Ce rapport décrit l’inscription HTTP livrée en 4.4C2A. À cette étape, la connexion HTTP et la création de session relevaient du jalon suivant. La [connexion 4.4C2B](http-login.md) et l’[amorçage initial 4.4C3](http-initial-device-bootstrap.md) ont depuis été ajoutés dans leurs périmètres respectifs.
 
 L’inscription est désactivée par défaut. Ses deux routes répondent alors `503 SERVICE_UNAVAILABLE` aux corps valides. Ne pas activer une instance publique avant les qualifications d’exploitation décrites ci-dessous. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts.

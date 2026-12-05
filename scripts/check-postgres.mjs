@@ -12,13 +12,13 @@ import { promisify } from 'node:util';
 import { localDockerEnvironment } from '../apps/api/scripts/qualification-postgres-guard.mjs';
 import {
   disposablePort,
+  disposablePostgresImage as image,
   dockerId,
   validateDisposablePostgres,
 } from '../apps/api/tests/support/qualify-local-postgres-guard.mjs';
 import { prepareCheckWorkspace } from './check-workspace.mjs';
 
 const execute = promisify(execFile);
-const image = 'postgres:18.7';
 const volumeKey = 'bunny_postgres_data';
 const qualifier = 'apps/api/tests/support/qualify-local-postgres.mjs';
 const api = ['pnpm', '--filter', '@bunny-talks/api'];

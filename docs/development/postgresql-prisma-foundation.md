@@ -77,10 +77,11 @@ Ce test écrit uniquement dans le conteneur désigné, crée un témoin, simule 
 ### Campagne automatisée PostgreSQL
 
 ```sh
+docker pull postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 pnpm check postgres
 ```
 
-Depuis la racine du dépôt sous WSL, prévoir l’image locale `postgres:18.7`, l’accès au socket Docker local avec le contexte par défaut, un store pnpm déjà alimenté et le moteur de schéma Prisma correspondant au lockfile et à la plateforme. Prévoir environ 470 Mio sur le disque Linux pour la copie préparée, plus l’espace de compilation et du volume jetable. Le pilote installe hors ligne en mode `copy` dans un répertoire privé, avec ses propres liens, client Prisma et sorties compilées. Il génère les identifiants factices, vérifie le projet, le volume, la publication locale et les droits, puis exécute les migrations, le qualificateur SQL, la persistance, HTTP et les contrôles finaux.
+Depuis la racine du dépôt sous WSL, prévoir l’image locale PostgreSQL 18.7 au digest indiqué, l’accès au socket Docker local avec le contexte par défaut, un store pnpm déjà alimenté et le moteur de schéma Prisma correspondant au lockfile et à la plateforme. Prévoir environ 470 Mio sur le disque Linux pour la copie préparée, plus l’espace de compilation et du volume jetable. Le pilote installe hors ligne en mode `copy` dans un répertoire privé, avec ses propres liens, client Prisma et sorties compilées. Il génère les identifiants factices, vérifie le projet, le volume, la publication locale et les droits, puis exécute les migrations, le qualificateur SQL, la persistance, HTTP et les contrôles finaux.
 
 Le processus PostgreSQL dans le conteneur doit pouvoir parcourir le dossier public `local-init` et lire ses scripts via le montage en lecture seule. La campagne acceptée utilise l’UID 999 et des répertoires de scripts en `0755`. Un `umask 077` hérité peut créer ces répertoires en `0700` pour l’utilisateur WSL et empêcher le démarrage. Depuis un shell plus restrictif, limiter l’ajustement à la commande avec `(umask 022; pnpm check postgres)`. Le lanceur protège la copie privée en `0700` et le fichier d’identifiants de campagne en `0600`. Les fichiers d’environnement permanents conservent leurs permissions. [Constat et vérification](mobile-structural-audit.md#échecs-conservés-et-corrections)
 

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+export const disposablePostgresImage =
+  'postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328';
 export const campaignPattern = /^bunny45a-[a-f0-9]{32}$/u;
 export const dockerId = /^[a-f0-9]{64}$/u;
 
@@ -24,7 +26,7 @@ export function disposablePort(container, required = false) {
 
 export function validateDisposablePostgres(container, { campaign, running = true } = {}) {
   assert.equal(container.Config.Labels?.bunny45a, 'temporary');
-  assert.equal(container.Config.Image, 'postgres:18.7');
+  assert.equal(container.Config.Image, disposablePostgresImage);
   if (running) {
     assert.equal(container.State.Running, true);
     disposablePort(container, Boolean(campaign));

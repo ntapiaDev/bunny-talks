@@ -2,3 +2,7 @@ packages:
   - 'apps/*'
   - 'packages/*'
   - 'packages/crypto/*'
+
+overrides:
+  # Remove when the Prisma CLI ships with a fixed Effect version (GHSA-7589-6fvf-x4pw).
+  '@prisma/config@7.10.1>effect': 3.22.1

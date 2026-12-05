@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../../../generated/prisma/client.js';
 import { takePostgresBudget } from '../../shared/database/postgres-budget.js';
+import { diagnostics, recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
 import { AuthenticationError } from '../authentication-error.js';
 import type { LoginConfig } from './login-config.js';
 
@@ -21,6 +22,7 @@ export class PostgresLoginLimits {
       );
     } catch (error) {
       if (error instanceof AuthenticationError) throw error;
+      recordDatabaseFailure(error);
       throw new AuthenticationError('UNAVAILABLE');
     }
   }
@@ -56,13 +58,17 @@ export class PostgresLoginLimits {
       await tx.$executeRaw`INSERT INTO "LoginLease" ("id", "expiresAt") VALUES (${id}::uuid, clock_timestamp() + ${this.config.leaseMs} * interval '1 millisecond')`;
       return true;
     });
-    if (!accepted) throw new AuthenticationError('BUSY');
+    if (!accepted) {
+      diagnostics.emit('WARN', { event: 'admission.refused', reason: 'busy' });
+      throw new AuthenticationError('BUSY');
+    }
     return {
       id,
       release: async () => {
         try {
           await this.client.loginLease.deleteMany({ where: { id } });
-        } catch {
+        } catch (error) {
+          recordDatabaseFailure(error);
           /* Expiration recovers a failed release; never override a committed outcome. */
         }
       },

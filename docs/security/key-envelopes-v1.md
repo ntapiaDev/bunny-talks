@@ -57,6 +57,8 @@ XChaCha20-Poly1305 utilise la clé dérivée et le nonce déclaré. Ses données
 
 Les domaines sont des constantes de l'implémentation, vérifiées dans le document ; ils ne sont pas choisis librement par le serveur. Tous les champs d'en-tête sont authentifiés. Une modification valide structurellement du sel, nonce ou de la révision fait échouer l'authentification. Chaque création requiert de nouveaux sel et nonce ; ne jamais réutiliser une paire clé/nonce. Une collision aléatoire reste théoriquement possible.
 
+Les profils persistants ci-dessus, dont le tuple Argon2id du V1, sont immuables. Toute modification exige un arbitrage explicite et un nouveau format versionné avec lecture exacte du V1 préservée. [Critères de compatibilité J1-E](authentication-j1.md#2-descripteurs-branches-et-vérificateur)
+
 Seuls les profils exacts ci-dessus sont autorisés. Les paramètres de documents non fiables sont vérifiés avant toute dérivation coûteuse ; aucun repli n'existe. Le budget mémoire Noble `maxmem` est fixé à 64 Mio pour son grand tableau Argon2 ; ce n'est pas une borne sur toute la mémoire du processus. Les allocations annexes et copies s'y ajoutent. L'API asynchrone cède périodiquement au scheduler (`asyncTick: 10`), mais ne fournit ni thread natif dédié ni garantie de latence de 10 ms. Le parallélisme Argon2 est un paramètre de l'algorithme, pas une preuve de quatre threads JavaScript.
 
 ## Rejets et limites

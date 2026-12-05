@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import * as crypto from 'node:crypto';
 import { encodeEnvelopePassword } from '@bunny-talks/crypto-backup';
+import { diagnostics } from '../shared/observability/diagnostics.js';
 
 type PasswordVerifierErrorCode =
   'INVALID_PASSWORD' | 'INVALID_VERIFIER' | 'CRYPTO_UNAVAILABLE' | 'BUSY';
@@ -69,6 +70,7 @@ async function derive(password: string, salt: Buffer): Promise<Buffer> {
   }
   if (active >= maxConcurrent) {
     bytes.fill(0);
+    diagnostics.emit('WARN', { event: 'kdf.error', reason: 'busy' });
     throw new PasswordVerifierError('BUSY');
   }
   active++;
@@ -98,6 +100,7 @@ async function derive(password: string, salt: Buffer): Promise<Buffer> {
       );
     });
   } catch {
+    diagnostics.emit('ERROR', { event: 'kdf.error', reason: 'unavailable' });
     throw new PasswordVerifierError('CRYPTO_UNAVAILABLE');
   } finally {
     bytes.fill(0);
@@ -110,6 +113,7 @@ export async function createPasswordVerifier(password: string): Promise<string> 
   try {
     salt = crypto.randomBytes(16);
   } catch {
+    diagnostics.emit('ERROR', { event: 'kdf.error', reason: 'unavailable' });
     throw new PasswordVerifierError('CRYPTO_UNAVAILABLE');
   }
   try {

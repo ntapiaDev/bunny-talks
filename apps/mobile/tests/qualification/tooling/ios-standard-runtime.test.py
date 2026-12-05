@@ -27,8 +27,8 @@ BINARY = b"synthetic Mach-O"
 BUNDLE = b"synthetic Hermes bundle"
 
 
-def workflow_shell(name):
-    step = WORKFLOW.split(f"      - name: {name}\n", 1)[1].split("\n      - name: ", 1)[0]
+def workflow_shell(name, workflow=WORKFLOW):
+    step = workflow.split(f"      - name: {name}\n", 1)[1].split("\n      - name: ", 1)[0]
     return dedent(step.split("\n        run: |\n", 1)[1])
 
 
@@ -620,9 +620,64 @@ class RuntimeTest(unittest.TestCase):
         proof = (self.root / "bunny-ios-c1-proof/report.json").read_text()
         report = json.loads(proof)
         self.assertEqual(set(report["stages"]), set(runtime.REQUIRED_STAGES + runtime.OUT_OF_SCOPE))
-        self.assertEqual(report["stages"]["revision"]["verdict"], "FAIL")
+        self.assertEqual(report["orchestration"], {"verdict": "FAIL", "code": "approval-check-failed"})
+        self.assertEqual(report["verdict"], "NOT_RUN")
+        self.assertEqual(report["stages"]["revision"]["verdict"], "NOT_RUN")
         self.assertEqual(report["stages"]["build"]["verdict"], "NOT_RUN")
         self.assertNotIn(SECRET, proof)
+
+    def test_workflow_fallbacks_preserve_proof_and_classify_interruption(self):
+        for workflow, step, folder in (
+            ("ios-standard-runtime", "Preserve a sanitized report when the worker never starts",
+             "bunny-ios-c1-proof"),
+            ("ios-standard-https-lab", "Preserve a sanitized report when the worker never starts",
+             "bunny-ios-https-lab-proof"),
+            ("ios-https-candidate", "Remove checkout and preserve a sanitized report", "bunny-ios-c2-b-proof"),
+        ):
+            with self.subTest(workflow=workflow):
+                shell = workflow_shell(step, (SCRIPT.parents[3] / ".github/workflows" / f"{workflow}.yml").read_text())
+                proof = self.root / folder
+                proof.mkdir()
+                path = proof / "report.json"
+                env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": str(self.root),
+                       "GITHUB_SHA": SECRET, "JOB_STATUS": "failure"}
+
+                def run(**outcomes):
+                    result = subprocess.run(["bash", "-eo", "pipefail", "-c", shell],
+                                            cwd=self.root, env=dict(env, **outcomes),
+                                            text=True, capture_output=True)
+                    self.assertNotIn(SECRET, result.stdout + result.stderr + path.read_text())
+                    return result.returncode, json.loads(path.read_text())
+
+                code, report = run(APPROVAL="failure")
+                self.assertEqual(code, 0)
+                self.assertEqual(report["verdict"], "NOT_RUN")
+                self.assertEqual(report["orchestration"]["verdict"], "FAIL")
+                self.assertIsNone(report["revision"])
+
+                # Simulate the runner's ownership check inside this test's private directory.
+                checkout = proof / "runner-work" / "workspace"
+                checkout.mkdir(parents=True)
+                path.unlink()
+                code, report = run(CHECKOUT="success", CHECKOUT_MATCH="false", JOB_STATUS="success",
+                                   RUNNER_ENVIRONMENT="github-hosted", RUNNER_WORKSPACE=str(checkout.parent),
+                                   GITHUB_WORKSPACE=str(checkout))
+                self.assertEqual(code, 1)
+                self.assertEqual(report["verdict"], "NOT_RUN")
+                self.assertEqual(report["orchestration"], {"verdict": "FAIL", "code": "checkout-sha-mismatch"})
+
+                (proof / "attempted").touch()
+                path.unlink()
+                code, report = run(CAMPAIGN="failure")
+                self.assertEqual(code, 0)
+                self.assertEqual(report["verdict"], "INCONCLUSIVE")
+                self.assertEqual(report["orchestration"]["verdict"], "FAIL")
+
+                path.write_text(json.dumps({"verdict": "PASS", "complete": True}))
+                code, report = run(CAMPAIGN="failure")
+                self.assertEqual(report["verdict"], "PASS")
+                self.assertTrue(report["complete"])
+                self.assertEqual(report["orchestration"]["verdict"], "FAIL")
 
     def test_command_wrapper_keeps_raw_streams_out_of_public_output(self):
         output = self.root / "private.json"

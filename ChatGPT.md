@@ -60,7 +60,7 @@ Agent de réalisation dans le dépôt et l'environnement autorisé. Inspecte l'e
 6. Clôturer après les vérifications pertinentes, la mise à jour des références et l'acceptation des limites par le développeur.
 7. Préparer l'étape suivante. Engager un nouveau jalon seulement après résolution des anomalies bloquantes du jalon précédent, acceptation de ses résultats par le développeur et autorisation d'engager le nouveau périmètre. Vérifier les travaux déjà confiés à Codex et compléter uniquement les écarts.
 
-Les lots de revue et les commits sont deux notions distinctes. Plusieurs lots cohérents peuvent être regroupés dans un seul commit, comme souhaité pour la consolidation structurelle. Proposer une séparation uniquement si elle améliore réellement l'auditabilité, la cohérence ou l'isolation d'un changement sensible. Ne pas multiplier les commits ou campagnes pour des raisons formelles.
+Un seul commit couvre le jalon complet, sauf exception explicitement décidée par le développeur. Le commit réunit la conception, la documentation, les développements, les corrections de revue, les tests, les preuves et la clôture. Les lots font chacun l’objet d’une acceptation avant d’engager le suivant.
 
 ## 6. Revue technique de ChatGPT
 
@@ -82,6 +82,8 @@ Un test vert sur Node ne démontre pas la compatibilité Hermes ; un export Metr
 
 Réutiliser les preuves historiques lorsqu'elles sont pertinentes, en conservant leur provenance. Demander un nouveau contrôle si la frontière a effectivement changé ou si un risque n'est pas couvert. Préférer un essai discriminant à une longue répétition. Ne pas relancer systématiquement des builds, PostgreSQL, campagnes natives ou compilations de tout le monorepo ; utiliser les validations ciblées et les sorties de packages à jour. Ne pas affaiblir une vérification de digest, une transaction, un KDF nécessaire ou une garde de concurrence pour économiser du temps.
 
+Vérifier la simplicité des workflows et de la supervision, la réutilisation des recettes existantes, les coûts, l’assainissement et les effets d’une collecte indisponible. Distinguer les verdicts d’orchestration des scénarios `PASS`, `FAIL`, `NOT_RUN` et `INCONCLUSIVE`. Une preuve obligatoire absente ou non concluante bloque l’acceptation associée. Réutiliser la veille des dépendances et soumettre les mises à jour à revue humaine.
+
 Préserver les services, volumes, bases, clés et émulateurs du développeur. Pour des intégrations avec mutations, identifier une infrastructure jetable protégée. Ne pas demander des actions destructrices, des modifications d'environnement ou des builds hors autorisation.
 
 ## 8. Rédaction des instructions à Codex
@@ -101,7 +103,11 @@ Si le développeur a déjà transmis un prompt ou si Codex a terminé une étape
 
 ## 9. Git, messages et documentation
 
-Le développeur seul gère Git et décide du regroupement. À l'ouverture d'un nouvel ensemble destiné à un commit, proposer un message Conventional Commit en anglais s'il en manque un. Les corrections et lots du même ensemble conservent le message de référence. Le développeur l'ajuste si le périmètre évolue.
+Le développeur seul gère Git, le message final et toute exception à la règle du commit unique. À l’ouverture du jalon, proposer un message Conventional Commit en anglais si le développeur n’en a pas fixé un. Les corrections et lots conservent le message de référence.
+
+La qualification des workflows se prépare sur les fichiers locaux et les recettes existantes avant le commit prévu pour le périmètre revu. Distinguer les preuves locales des exécutions hébergées, qui attendent une publication autorisée. Soumettre au développeur tout conflit entre ce calendrier et un critère hébergé obligatoire.
+
+Appliquer la politique de confidentialité du dépôt privé définie dans AGENTS.md. Revoir les droits et l’assainissement du code et des audits partagés, des logs et artefacts CI, de Grafana et des accès IA. Aucun vrai secret ou donnée personnelle dans Git, quelle que soit sa visibilité. [Règles permanentes](AGENTS.md#invariants-de-sécurité-et-de-fiabilité)
 
 La documentation doit être actualisée avant clôture. Garder le pilotage, les ADR et spécifications comme sources de vérité ; distinguer décision proposée/acceptée, code actuel, preuve, limites et report. Préserver les empreintes, vecteurs et preuves utiles sans laisser une documentation historique se présenter comme actuelle. Le nettoyage final vise un dépôt épuré, avec les expérimentations obsolètes supprimées après revue des usages et garanties.
 

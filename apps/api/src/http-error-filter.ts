@@ -5,6 +5,7 @@ import { AuthenticationError } from './auth/authentication-error.js';
 import { PasswordVerifierError } from './auth/password-verifier.js';
 import { RegistrationError } from './auth/registration/registration-policy.js';
 import { SessionError } from './auth/sessions/session-token.js';
+import { databaseFailure, diagnostics } from './shared/observability/diagnostics.js';
 import { InitialBootstrapError } from './vault/bootstrap/initial-bootstrap-error.js';
 import { VaultRepositoryError } from './vault/vault-repository-error.js';
 
@@ -97,10 +98,23 @@ export class HttpErrorFilter implements ExceptionFilter {
   public catch(error: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
     if (response.headersSent) {
+      diagnostics.emit('ERROR', { event: 'http.error', reason: 'after_headers' });
       response.destroy();
       return;
     }
     const { status, code } = classifyHttpError(error);
+    if (status >= 500) {
+      const reason =
+        status === 500
+          ? 'internal'
+          : code === 'OUTCOME_UNKNOWN'
+            ? 'outcome_unknown'
+            : 'unavailable';
+      diagnostics.emit('ERROR', { event: 'http.error', reason });
+      const failure = databaseFailure(error);
+      if (failure !== 'unexpected')
+        diagnostics.emit('WARN', { event: 'database.error', reason: failure });
+    }
     response.setHeader('Cache-Control', 'no-store');
     if (status === 401) response.setHeader('WWW-Authenticate', 'Bearer');
     response.status(status).json({ error: { code } });

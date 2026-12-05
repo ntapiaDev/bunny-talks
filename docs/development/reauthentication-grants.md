@@ -1,5 +1,7 @@
 # Réauthentification transactionnelle — jalon 4.3C
 
+Cette page décrit la composition expérimentale actuelle. La cible J1 précise la préparation immuable du nouveau PHC avant l’émission du grant et la reprise avec preuve d’origine. [Contrat cible J1](../security/authentication-j1.md)
+
 Jalon terminé et commité (`7548633`), sans endpoint ni autorisation E2EE. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts. La réauthentification prouve la connaissance du mot de passe serveur ; elle ne prouve pas la possession de l'identité cryptographique commune.
 
 ## Audit et composition
@@ -32,7 +34,7 @@ Un grant consommé permet exclusivement de retrouver le reçu exact de son opér
 
 La future couche HTTP devra lier durablement l'intention authentifiée aux données préparées pour reprendre après panne, limiter les tentatives avant Argon2id et maîtriser les erreurs et la divulgation des secrets. Il manque encore les endpoints, la préparation applicative complète, les règles de rétention et de limitation des grants et la qualification opérationnelle des horloges. Aucune procédure de révocation d'appareils n'est activée par ces grants ; un nouveau type nécessitera un contrat d'intention explicite, des contraintes et des tests propres.
 
-Une session et un grant ne rendent jamais un appareil autorisé. `authorizedAt` reste un état serveur nécessaire mais ne prouve pas la possession cryptographique de l'identité E2EE ; SEC-CRYPTO-003 n'est pas implémenté. Les fixtures de succès renseignent ce champ uniquement dans les tests, sans procédure fictive de production. La limite atomique de cinq appareils de confiance et les rotations cryptographiques restent à SEC-CRYPTO-003. Le changement ordinaire conserve les autres sessions et appareils ; le reset par e-mail a une politique encore ouverte. La date de modification du vérificateur est depuis ajoutée par 4.4A ; son trigger suit les changements effectifs du PHC.
+Une session et un grant ne rendent jamais un appareil autorisé. `authorizedAt` reste un état serveur nécessaire mais ne prouve pas la possession cryptographique de l'identité E2EE ; SEC-CRYPTO-003 n'est pas implémenté. Les fixtures de succès renseignent ce champ uniquement dans les tests, sans procédure fictive de production. La limite atomique de cinq appareils de confiance et les rotations cryptographiques restent à SEC-CRYPTO-003. Le changement ordinaire conserve les autres sessions et appareils ; le reset par e-mail reste hors de l’implémentation décrite ici. [Politique cible du reset](../security/authentication-j1.md#4-changement-ordinaire-reset-et-rétablissement-du-coffre) La date de modification du vérificateur est depuis ajoutée par 4.4A ; son trigger suit les changements effectifs du PHC.
 
 ## Tests
 

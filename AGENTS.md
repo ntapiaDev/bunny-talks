@@ -47,6 +47,8 @@ Utiliser les skills de `.agents/skills/` lorsque leur procédure est pertinente 
 - Distinguer authentification du compte, autorisation serveur, confiance cryptographique et possession de clés. Vérifier les frontières compte/appareil, concurrence, rejeu, reprise et résultats incertains. Ne jamais relancer implicitement une mutation dont l'effet durable est inconnu.
 - Ne jamais traiter lecture impossible ou état partiel comme une absence vérifiée ; ne pas recréer une identité ou clé de remplacement pour masquer une anomalie. Préserver formats, révisions, reçus, digest et garanties de conservation, sauf migration autorisée et qualifiée.
 - Ne jamais exposer secrets, mots de passe, jetons, clés, URL de connexion ou contenus privés dans sources, fixtures non protégées, logs, rapports, captures, traces réseau, dumps mémoire, artefacts ou échanges externes. Utiliser des données factices et assainir les preuves.
+- **Politique de dépôt.** Conserver code, documentation technique et audits dans le même dépôt GitHub privé. Les secrets réels et les données personnelles sont interdits dans Git quelle que soit sa visibilité. Le développeur seul décide et applique les changements de visibilité et de permissions.
+- Appliquer le moindre privilège et des accès bornés aux rapports de sécurité, logs et artefacts CI, espaces Grafana et accès IA. Assainir avant stockage, export ou partage. Pour le diagnostic, limiter les accès IA autorisés à la lecture de vues assainies.
 - Aucun identifiant ou secret réel sur diagnostic HTTP local ou transport mobile non qualifié pour cet usage. Respecter les verrous, blocages de production et limites de qualification du pilotage et des ADR ; ne pas les lever implicitement lors d'un refactoring.
 
 ## Tests, preuves et performances
@@ -60,6 +62,9 @@ Utiliser les skills de `.agents/skills/` lorsque leur procédure est pertinente 
 - Distinguer temps de test et performance produit. Examiner calculs, allocations, copies, E/S, réveils, connexions et durée de vie des ressources ; préserver les opérations nécessaires à la sécurité et à la durabilité. Comparer à conditions identiques ; ne pas multiplier inutilement les campagnes concurrentes.
 - Distinguer code inspecté, simulation, intégration réelle, export, build, exécution native et preuve de production. Une qualification vaut pour son scénario, sa version, sa plateforme, son appareil et son mode. Node, Metro ou Android Debug sur émulateur ne qualifient ni iOS, ni Release, ni les appareils physiques, ni la consommation énergétique.
 
+- Garder CI et supervision simples à exploiter. Réutiliser les commandes publiques, préférer des déclenchements lisibles et des formats standards, borner collecte, rétention et cardinalité. Distinguer `PASS`, `FAIL`, `NOT_RUN` et `INCONCLUSIVE`, avec verdict d’orchestration séparé de la preuve. Ne pas conclure sur une preuve obligatoire absente ou non concluante.
+- Vérifier régulièrement versions, provenance et avis des dépendances sensibles. Réutiliser les veilles existantes, dont OpenE2EE. Aucun renouvellement ni fusion automatique sans contrôle.
+
 ## Exécution et environnement
 
 - Mener à terme la mission autorisée : changements nécessaires, tests ciblés, corrections des régressions et documentation affectée. Ne pas étendre le périmètre à une initiative indépendante.
@@ -71,12 +76,12 @@ Utiliser les skills de `.agents/skills/` lorsque leur procédure est pertinente 
 ## Autonomie, jalons, Git et restitution
 
 - Trancher les détails techniques ordinaires dans le périmètre autorisé. Demander une décision pour un changement architectural ou fonctionnel majeur hors périmètre, une dégradation de sécurité, une dépendance sensible non approuvée, une rupture de contrat public ou une action destructive.
-- Un jalon peut comporter plusieurs lots revus séparément et regroupés dans un commit. Ne pas recommencer un lot réalisé pour une évolution du plan : vérifier d'abord ce qui couvre déjà les attentes. Soumettre chaque étape à revue humaine avant de commencer la suivante ; les corrections restent dans le périmètre en cours. Clôture et acceptation des reports appartiennent au développeur.
+- **Un seul commit par jalon complet**, sauf exception explicitement décidée par le développeur. Le jalon regroupe conception, documentation, développements, corrections de revue, tests, preuves et clôture. Les lots sont soumis séparément à revue et acceptation avant le suivant. Ne pas recommencer un lot réalisé sans vérifier sa couverture. Clôture et acceptation des reports appartiennent au développeur.
 - Effectuer une revue critique avant restitution : erreurs, régressions, hypothèses fragiles, complexité ajoutée et défauts de couverture. Distinguer anomalies bloquantes, améliorations recommandées et reports justifiés. Ne pas transformer un blocage en report pour clôturer.
-- **Le développeur seul gère Git** : branches, index, commits et publication. N'exécuter aucune commande Git, même en lecture seule, sauf demande explicite ; ne créer aucun commit. Ne pas demander une vérification de branche ou d'état Git par défaut.
+- **Le développeur seul gère Git** : branches, index, commits, publication, visibilité, historique et permissions. N'exécuter aucune commande Git, même en lecture seule, sauf demande explicite ; ne créer aucun commit. Ne pas demander une vérification de branche ou d'état Git par défaut.
 - Commencer par **prêt pour revue** (périmètre réalisé, preuves pertinentes, aucun blocage connu), **partiellement vérifié** ou **bloqué**. Prêt pour revue ne signifie ni accepté, ni qualifié en sécurité, ni prêt pour production.
 - Résumer modifications, décisions, fichiers/références, commandes/résultats, limites et reports. Pour une réorganisation significative, distinguer déplacements, ajouts, suppressions et solde net par catégorie ; expliquer le bénéfice. Éviter rapports répétitifs et chiffres non discriminants.
-- Proposer un message Conventional Commit indicatif en anglais au premier rapport d'un nouveau jalon ou ensemble indépendant destiné à un commit. Corrections et lots du même ensemble conservent le message ; ne pas le répéter à chaque rapport. Le développeur décide du regroupement et peut ajuster le message final.
+- Proposer un message Conventional Commit indicatif en anglais à l’ouverture d’un jalon si le développeur n’en a pas fixé un. Conserver ce message de référence pendant les lots et corrections du jalon. Le développeur décide du message final et des éventuelles exceptions au commit unique.
 
 ## Hygiène et documentation
 

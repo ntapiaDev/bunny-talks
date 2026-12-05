@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
   disposablePort,
+  disposablePostgresImage,
   validateDisposablePostgres,
 } from '../../support/qualify-local-postgres-guard.mjs';
 
@@ -11,12 +12,20 @@ const volume = {
   RW: true,
 };
 const fixture = {
-  Config: { Image: 'postgres:18.7', Labels: { bunny45a: 'temporary' } },
+  Config: { Image: disposablePostgresImage, Labels: { bunny45a: 'temporary' } },
   State: { Running: true },
   Mounts: [volume],
 };
 it('accepts an explicitly disposable PostgreSQL 18 volume', () => {
   expect(() => validateDisposablePostgres(fixture)).not.toThrow();
+});
+it('refuses the floating tag even with a disposable volume', () => {
+  expect(() =>
+    validateDisposablePostgres({
+      ...fixture,
+      Config: { ...fixture.Config, Image: 'postgres:18.7' },
+    }),
+  ).toThrow();
 });
 it.each([
   [],

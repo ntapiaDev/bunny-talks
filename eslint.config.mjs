@@ -32,4 +32,15 @@ export default defineConfig([
       ],
     },
   },
+  {
+    files: ['apps/api/src/**/*.ts', 'apps/mobile/src/{auth,vault}/**/*.{ts,tsx}'],
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: false }],
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/switch-exhaustiveness-check': 'error',
+    },
+  },
 ]);

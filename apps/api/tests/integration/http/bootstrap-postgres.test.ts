@@ -21,6 +21,7 @@ import { PostgresBootstrapLimits } from '../../../src/vault/bootstrap/postgres-b
 import { PostgresInitialDeviceBootstrap } from '../../../src/vault/bootstrap/postgres-initial-device-bootstrap.js';
 import { publicationDigest } from '../../../src/vault/publication-digest.js';
 import { bootstrapMaxBodyBytes } from '../../../src/vault/vault.module.js';
+import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { expectKnownLengthResponse } from '../../support/known-length-response.js';
 import { loginTestConfig, registeredLoginAccount } from '../../support/login-fixture.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';
@@ -770,6 +771,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     const child = spawn(process.execPath, ['scripts/server.mjs'], {
       env: {
         ...process.env,
+        API_LOG_LEVEL: 'TRACE',
         ...bootstrapEnvironment,
         DATABASE_URL: db.url,
         NODE_ENV: 'test',
@@ -815,7 +817,15 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
           throw new Error('ESM bootstrap server did not stop');
         }),
       ]);
-      expect(output.length).toBe(0);
+      expect(
+        safeDiagnosticOutput(output, [...secrets, f.sessionToken, 'd'.repeat(64), 'e'.repeat(64)]),
+      ).toContainEqual(
+        expect.objectContaining({
+          event: 'http.request_started',
+          level: 'TRACE',
+          route: 'bootstrap',
+        }),
+      );
       await expect(fetch(`${origin}/health/live`)).rejects.toThrow();
     } finally {
       if (child.exitCode === null && child.signalCode === null) {

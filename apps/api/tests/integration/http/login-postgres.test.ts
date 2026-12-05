@@ -19,6 +19,7 @@ import { PostgresSessionRepository } from '../../../src/auth/sessions/postgres-s
 import { SessionError } from '../../../src/auth/sessions/session-token.js';
 import { VerifiedLogin } from '../../../src/auth/verified-login.js';
 import { Database } from '../../../src/shared/database/database.js';
+import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { expectKnownLengthResponse } from '../../support/known-length-response.js';
 import {
   loginApplication,
@@ -421,7 +422,7 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
     expect(next.sessionToken === lost).toBe(false);
     expect(await client.session.count({ where: { accountId: account.accountId } })).toBe(2);
   });
-  it('executes login through the compiled ESM server, stays silent and closes on SIGTERM', async () => {
+  it('executes login through the compiled ESM server, logs safely and closes on SIGTERM', async () => {
     const account = await registeredLoginAccount(client);
     const probe = createServer();
     probe.listen(0, '127.0.0.1');
@@ -433,6 +434,7 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
     const child = spawn(process.execPath, ['scripts/server.mjs'], {
       env: {
         ...process.env,
+        API_LOG_LEVEL: 'TRACE',
         DATABASE_URL: db.url,
         NODE_ENV: 'test',
         API_HOST: '127.0.0.1',
@@ -483,7 +485,19 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
           throw new Error('compiled login server did not stop');
         }),
       ]);
-      expect(output.length).toBe(0);
+      const verifiers = await client.passwordCredential.findMany({ select: { verifier: true } });
+      expect(
+        safeDiagnosticOutput(output, [
+          account.email,
+          account.password,
+          result.sessionToken,
+          account.accountId,
+          'c'.repeat(64),
+          ...verifiers.map((row) => row.verifier),
+        ]),
+      ).toContainEqual(
+        expect.objectContaining({ event: 'http.request_started', level: 'TRACE', route: 'login' }),
+      );
       await expect(fetch(`${origin}/health/live`)).rejects.toThrow();
     } finally {
       if (child.exitCode === null && child.signalCode === null) {

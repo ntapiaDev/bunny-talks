@@ -17,6 +17,7 @@ import {
   readDatabaseEnvironment,
   validateConfiguration,
 } from '../apps/api/scripts/db-up.mjs';
+import { developmentObservability } from './dev-observability.mjs';
 import { openDevelopmentWorkspace } from './dev-workspace.mjs';
 import {
   closeGroup,
@@ -52,15 +53,16 @@ const protectedPorts = new Set([
   smtpPort,
   inboxPort,
 ]);
-function parseCommand(args) {
-  const [command, profile, ...extra] = args;
-  if (
-    !['up', 'status', 'down'].includes(command) ||
-    (profile !== undefined && profile !== '--qualification') ||
-    extra.length
-  )
-    throw new Error('Usage: pnpm dev:{up|status|down} [--qualification]');
-  return { command, qualification: profile === '--qualification' };
+function parseCommand([command, option, ...extra]) {
+  const valid =
+    option === undefined ||
+    option === '--qualification' ||
+    (command === 'up' && ['--no-observability', '--setup-observability'].includes(option));
+  if (!['up', 'status', 'down'].includes(command) || !valid || extra.length)
+    throw new Error(
+      'Usage: pnpm dev:{up|status|down} [--qualification], dev:up [--no-observability|--setup-observability]',
+    );
+  return { command, option, qualification: option === '--qualification' };
 }
 
 function configuration(qualification) {
@@ -71,7 +73,9 @@ function configuration(qualification) {
   if (
     !qualification &&
     Object.keys(env).some((name) =>
-      /^(?:API_TLS_|BUNNY_API_|NODE_EXTRA_CA_CERTS$|NODE_TLS_REJECT_UNAUTHORIZED$)/.test(name),
+      /^(?:API_TLS_|BUNNY_API_|BUNNY_DEV_TELEMETRY_DIR$|NODE_EXTRA_CA_CERTS$|NODE_TLS_REJECT_UNAUTHORIZED$)/.test(
+        name,
+      ),
     )
   )
     throw new Error('Standard API configuration includes experimental transport settings.');
@@ -154,7 +158,7 @@ function close(server) {
   return new Promise((resolve) => server.close(resolve));
 }
 
-async function supervise(profileName, qualification, controlPath) {
+async function supervise(profileName, qualification, controlPath, option) {
   const lock = createServer((socket) => socket.destroy());
   try {
     await listen(lock, '\0' + identity + '-' + profileName);
@@ -171,6 +175,10 @@ async function supervise(profileName, qualification, controlPath) {
   const stop = new AbortController();
   let failure;
   let state = 'starting';
+  let observability;
+  let monitoringStartup;
+  let monitoring = qualification || option === '--no-observability' ? 'disabled' : 'unconfigured';
+  let monitoringStop;
   let readsOutputs = false;
   let finish;
   const finished = new Promise((resolve) => {
@@ -202,7 +210,10 @@ async function supervise(profileName, qualification, controlPath) {
           state = 'stopping';
           shutdown();
           await finished;
-          respond('Supervisor stopped. PostgreSQL containers remain managed by Docker.', !failure);
+          respond(
+            `Supervisor stopped. PostgreSQL containers remain managed by Docker.${monitoringStop ? '\nObservability stop is unconfirmed.' : ''}`,
+            !failure && !monitoringStop,
+          );
         } else if (command === 'status\n') {
           if (state !== 'ready') return respond(`${profileName} supervisor: ${state}.`, false);
           const checks = await Promise.all(
@@ -213,10 +224,14 @@ async function supervise(profileName, qualification, controlPath) {
               ),
             ),
           );
+          const observation =
+            monitoring ??
+            (await observability.status().catch(() => 'degraded (status unavailable)'));
           respond(
-            checks
-              .map(({ name, healthy }) => `${name}: ${healthy ? 'ready' : 'unavailable'}`)
-              .join('\n'),
+            [
+              ...checks.map(({ name, healthy }) => `${name}: ${healthy ? 'ready' : 'unavailable'}`),
+              `Observability: ${observation}`,
+            ].join('\n'),
             checks.every(({ healthy }) => healthy),
           );
         } else socket.destroy();
@@ -311,6 +326,18 @@ async function supervise(profileName, qualification, controlPath) {
     readsOutputs = true;
     const ca = qualification ? readFileSync(env.NODE_EXTRA_CA_CERTS) : undefined;
     const serviceEnv = { ...inherited, ...target };
+    if (!qualification) {
+      try {
+        observability = developmentObservability(root);
+        if (option !== '--no-observability')
+          serviceEnv.BUNNY_DEV_TELEMETRY_DIR = observability.prepareFeed();
+      } catch {
+        monitoring =
+          option === '--no-observability'
+            ? 'disabled (stop unconfirmed)'
+            : 'degraded (check observability setup and storage)';
+      }
+    }
     if (qualification) {
       // Pin these references across both starts, including Node's startup trust store.
       for (const name of ['NODE_EXTRA_CA_CERTS', 'API_TLS_KEY_FILE', 'API_TLS_CERT_FILE'])
@@ -359,6 +386,27 @@ async function supervise(profileName, qualification, controlPath) {
     startup = undefined;
     stop.signal.throwIfAborted();
     state = 'ready';
+    if (serviceEnv.BUNNY_DEV_TELEMETRY_DIR) {
+      monitoring = 'starting';
+      monitoringStartup = observability
+        .prepare({
+          setup: option === '--setup-observability',
+          databaseEnv: env,
+          signal: stop.signal,
+        })
+        .then(() => observability.start(stop.signal))
+        .then(() => {
+          monitoring = undefined;
+        })
+        .catch(() => {
+          monitoring = 'degraded (check observability setup and storage)';
+          if (!stop.signal.aborted) process.stdout.write(`Observability: ${monitoring}.\n`);
+        });
+    } else if (option === '--no-observability' && observability) {
+      monitoringStartup = observability.stop().catch(() => {
+        monitoring = 'disabled (stop unconfirmed)';
+      });
+    }
     process.stdout.write(
       `${profileName} is ready. Keep this terminal open or use pnpm dev:down${qualification ? ' --qualification' : ''}.\n`,
     );
@@ -380,6 +428,13 @@ async function supervise(profileName, qualification, controlPath) {
     await Promise.all(children.map(({ done }) => done));
     readsOutputs = false;
     await startup?.close();
+    try {
+      await monitoringStartup;
+      await observability?.stop();
+    } catch {
+      monitoringStop = true;
+      process.stderr.write('Observability stop is unconfirmed.\n');
+    }
     finish();
     // Flush responses to pending dev:down requests before closing the socket.
     for (const socket of sockets) socket.setTimeout(500, () => socket.destroy());
@@ -390,21 +445,35 @@ async function supervise(profileName, qualification, controlPath) {
     process.removeListener('SIGHUP', shutdown);
   }
   if (failure) throw new Error(failure);
+  if (monitoringStop) process.exitCode = 1;
 }
 
 async function main() {
   process.umask(0o077);
-  const { command, qualification } = parseCommand(process.argv.slice(2));
+  const { command, qualification, option } = parseCommand(process.argv.slice(2));
   const profile = qualification ? 'qualification' : 'permanent';
   const profileName = qualification ? 'Qualification' : 'Standard';
   const controlPath = join(controlDirectory(root), profile + '.sock');
-  if (command === 'up') return supervise(profileName, qualification, controlPath);
+  if (command === 'up') return supervise(profileName, qualification, controlPath, option);
   const response = await openControl(controlPath, command);
   if (response?.status) {
     process.stdout.write(response.status + '\n');
     if (!response.ok) process.exitCode = 1;
   } else {
     process.stdout.write(`${profileName}: no active supervisor.\n`);
+    if (command === 'down' && !qualification) {
+      // Recover our detached Compose resources only while no supervisor can start.
+      const lock = createServer((socket) => socket.destroy());
+      try {
+        await listen(lock, '\0' + identity + '-' + profileName);
+        await developmentObservability(root).stop();
+      } catch {
+        process.stderr.write('Observability stop is unconfirmed.\n');
+        process.exitCode = 1;
+      } finally {
+        if (lock.listening) await close(lock);
+      }
+    }
   }
   if (command === 'status') {
     try {

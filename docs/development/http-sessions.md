@@ -1,5 +1,7 @@
 # Fondation HTTP et sessions — jalon 4.4C1
 
+Cette page décrit les sessions historiques, leur échéance absolue et les conditions réelles de persistance. Le contrat J1 prévoit une session logique renouvelable, l’inactivité individuelle de 30 jours et la conservation des liaisons historiques. [Contrat cible J1](j1-foundations.md#2-sessions-et-appareils)
+
 Référence de la liveness et de la session courante introduites en 4.4C1. La connexion et l’inscription disposent de leurs contrats propres. [Connexion](http-login.md), [inscription](http-email-registration.md). La configuration et la composition applicative figurent dans la [vue d’architecture](../architecture/architecture-overview.md#5-architecture-backend).
 
 ## Sessions persistantes

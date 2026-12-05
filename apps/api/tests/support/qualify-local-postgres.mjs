@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import process from 'node:process';
 import { URL } from 'node:url';
 import pg from 'pg';
 import { verifyLocalMigrationConnection } from '../../scripts/migrate-local.mjs';
+import { installObserver } from '../../scripts/provision-observer.mjs';
 import { localDockerEnvironment } from '../../scripts/qualification-postgres-guard.mjs';
 import {
   campaignPattern,
@@ -260,8 +262,104 @@ function qualify() {
   );
 }
 
-if (mode === 'qualify') qualify();
-else {
+async function qualifyObserver() {
+  const port = disposablePort(container, true);
+  const adminPassword = container.Config.Env.find((entry) =>
+    entry.startsWith('POSTGRES_PASSWORD='),
+  )?.slice('POSTGRES_PASSWORD='.length);
+  assert.ok(adminPassword, 'Disposable PostgreSQL administrator configuration is missing');
+  const password = randomBytes(32).toString('hex');
+  const clients = [];
+  function client(user, password, database = 'postgres') {
+    const connection = new pg.Client({
+      host: '127.0.0.1',
+      port,
+      user,
+      password,
+      database,
+      connectionTimeoutMillis: 2500,
+      statement_timeout: 5000,
+    });
+    clients.push(connection);
+    return connection;
+  }
+  const admin = client('bunny_admin', adminPassword);
+  try {
+    await admin.connect();
+    await admin.query(`
+      CREATE TABLE public.observer_protected (id integer PRIMARY KEY);
+      CREATE SEQUENCE public.observer_protected_seq;
+      GRANT INSERT (id) ON public.observer_protected TO PUBLIC;
+    `);
+    await assert.rejects(
+      installObserver(admin, password),
+      /Observer role has unexpected permissions/,
+    );
+    const { rows } = await admin.query(`SELECT NOT EXISTS (
+      SELECT 1 FROM pg_roles WHERE rolname = 'bunny_observer')
+      AND to_regnamespace('bunny_observability') IS NULL AS rolled_back`);
+    assert.equal(rows[0]?.rolled_back, true);
+    await admin.query('REVOKE INSERT (id) ON public.observer_protected FROM PUBLIC');
+    await installObserver(admin, password);
+    await installObserver(admin, password);
+
+    const observer = client('bunny_observer', password);
+    await observer.connect();
+    assert.equal(
+      (await observer.query('SHOW transaction_read_only')).rows[0].transaction_read_only,
+      'on',
+    );
+    assert.equal(
+      (await observer.query('SELECT * FROM bunny_observability.database_metrics()')).rowCount,
+      1,
+    );
+    await observer.query('SET default_transaction_read_only = off');
+    assert.equal(
+      (await observer.query('SHOW transaction_read_only')).rows[0].transaction_read_only,
+      'off',
+    );
+    for (const statement of [
+      'SELECT id FROM public.observer_protected',
+      'INSERT INTO public.observer_protected VALUES (1)',
+      'CREATE TABLE public.observer_unexpected (id integer)',
+      "SELECT nextval('public.observer_protected_seq')",
+    ])
+      await assert.rejects(observer.query(statement), { code: '42501' });
+    for (const database of ['bunny_talks', 'bunny_talks_test'])
+      await assert.rejects(client('bunny_observer', password, database).connect(), {
+        code: '42501',
+      });
+
+    await client('bunny_observer', password).connect();
+    await assert.rejects(client('bunny_observer', password).connect(), { code: '53300' });
+    const witness = await admin.query(
+      'SELECT count(*)::integer AS rows FROM public.observer_protected',
+    );
+    assert.equal(witness.rows[0].rows, 0);
+    const logs = docker(['logs', id]);
+    assert.equal(logs.status, 0);
+    assert.ok(!(logs.stdout + logs.stderr).includes(password), 'Observer credential found in logs');
+    process.stdout.write(
+      'Observer qualification passed: PUBLIC grants rejected, protected objects and databases denied, two connections admitted.\n',
+    );
+  } finally {
+    await Promise.all(clients.map((connection) => connection.end()));
+  }
+}
+
+if (mode === 'qualify') {
+  qualify();
+  if (campaign) {
+    try {
+      await qualifyObserver();
+    } catch (error) {
+      process.stderr.write(
+        `Observer qualification failed (${error.code ?? 'permission or provisioning assertion'}).\n`,
+      );
+      process.exitCode = 1;
+    }
+  }
+} else {
   try {
     await verifyConnections();
     process.stdout.write(`Read-only PostgreSQL ${mode} passed\n`);

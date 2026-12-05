@@ -76,6 +76,9 @@ jobs:
           REVIEWED_TREE_SHA256: ${{ inputs.reviewed_tree_sha256 }}
           CHECKED_OUT_SHA: ${{ steps.checkout.outputs.commit }}
         run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/bunny-ios-https-lab-proof"
+          touch "$RUNNER_TEMP/bunny-ios-https-lab-proof/attempted"
           exec python3 -IB apps/mobile/scripts/run-ios-standard-https-lab.py \
             "$RUNNER_TEMP/bunny-ios-https-lab-proof/report.json"
 
@@ -87,11 +90,11 @@ jobs:
           CHECKOUT_MATCH: ${{ steps.checkout.outputs.commit == github.sha }}
           NODE: ${{ steps.node.outcome }}
           CAMPAIGN: ${{ steps.campaign.outcome }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           umask 077
           proof="$RUNNER_TEMP/bunny-ios-https-lab-proof"
           mkdir -p "$proof"
-          [[ ! -s "$proof/report.json" ]] || exit 0
           python3 -I - "$proof/report.json" <<'PY'
           import json
           import os
@@ -100,18 +103,44 @@ jobs:
           from pathlib import Path
 
           revision, run = (os.environ.get(name, "") for name in ("GITHUB_SHA", "GITHUB_RUN_ID"))
-          failed = any(os.environ.get(name) == "failure" for name in ("APPROVAL", "CHECKOUT", "NODE", "CAMPAIGN"))
-          failed |= os.environ.get("CHECKOUT") == "success" and os.environ.get("CHECKOUT_MATCH") != "true"
-          Path(sys.argv[1]).write_text(json.dumps({
+          report = {
               "schemaVersion": 1,
               "scope": "ios-standard-https-laboratory-release",
               "revision": revision if re.fullmatch("[a-f0-9]{40}", revision) else None,
               "run": int(run) if re.fullmatch("[0-9]{1,20}", run) else None,
-              "verdict": "FAIL" if failed else "NOT_RUN",
               "complete": False,
               "laboratoryHttpsRuntime": "NOT_RUN",
               "standardHttpsRuntime": "NOT_RUN",
-          }, sort_keys=True, indent=2) + "\n")
+          }
+          report_path = Path(sys.argv[1])
+          if report_path.is_file() and report_path.stat().st_size:
+              report = json.loads(report_path.read_text())
+          campaign = os.environ.get("CAMPAIGN")
+          job = os.environ.get("JOB_STATUS")
+          failure = next((code for step, code in (
+              ("APPROVAL", "approval-check-failed"),
+              ("CHECKOUT", "checkout-failed"),
+              ("NODE", "node-setup-failed"),
+          ) if os.environ.get(step) == "failure"), None)
+          if not failure and os.environ.get("CHECKOUT") == "success" and os.environ.get("CHECKOUT_MATCH") != "true":
+              failure = "checkout-sha-mismatch"
+          if not failure and (campaign == "failure" or job == "failure"):
+              failure = "campaign-failed"
+          missing = not report_path.is_file() or report_path.stat().st_size == 0
+          attempted = (report_path.parent / "attempted").is_file()
+          if not failure and missing and campaign == "success":
+              failure = "campaign-report-missing"
+          orchestration = {"verdict": "PASS" if campaign == "success" else "NOT_RUN"}
+          if job == "cancelled" or campaign == "cancelled":
+              orchestration = {"verdict": "INCONCLUSIVE", "code": "job-cancelled"}
+          if failure:
+              orchestration = {"verdict": "FAIL", "code": failure}
+          if missing:
+              report["verdict"] = "INCONCLUSIVE" if attempted else "NOT_RUN"
+          report["orchestration"] = orchestration
+          report_path.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n")
+          if failure == "checkout-sha-mismatch" or (missing and campaign == "success"):
+              raise SystemExit(1)
           PY
 
       - name: Upload the sanitized laboratory report

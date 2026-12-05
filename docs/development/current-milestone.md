@@ -1,4 +1,4 @@
-# Pilotage courant — J1 à préparer
+# Pilotage courant — J1-A définitivement accepté
 
 **Clôture documentaire acceptée le 3 décembre 2026 après revue favorable de `da4ba0f`.** Le développeur confirme l’acceptation définitive des lots 6A, 6A bis et 6B et a validé l’inventaire préalable au nettoyage de Windows et WSL.
 
@@ -42,9 +42,13 @@ Le 5 décembre 2026, le développeur a définitivement accepté les orientations
 
 **Le 5 décembre 2026, le développeur a définitivement accepté la feuille de route V1.0, puis son intégration documentaire après revue indépendante favorable de ChatGPT.** Cette acceptation clôture la phase de consolidation technique et documentaire. Les cinq références de clôture sont le cahier des charges V2.4, l'expérience utilisateur V1.1, le design system V1.0, l'architecture V1.2 et la feuille de route V1.0. [Cahier des charges](../product/project-overview.md) · [Expérience utilisateur](../product/user-experience.md) · [Design system](../product/design-system.md) · [Architecture](../architecture/architecture-overview.md) · [Feuille de route](../product/roadmap.md)
 
-**J1 — Sécurité générale et nouvelle authentification est le prochain jalon de développement. Il n'est pas engagé.** Son périmètre opérationnel et ses critères de revue restent à concevoir avec le développeur et ChatGPT, puis à faire valider par le développeur. La dérivation côté client et la séparation des secrets sont des orientations acceptées pour J1. Le protocole et sa réalisation restent à définir. [Périmètre de J1](../product/roadmap.md#j1--sécurité-générale-et-nouvelle-authentification)
+**J1 — Sécurité générale et nouvelle authentification.** Le développeur a définitivement accepté J1-A après la revue indépendante de `679ab1e` et J1-B après la revue indépendante de `7991741`. Le premier ensemble J1-A/B est clôturé sous `feat(dev): establish security contracts, CI and observability`. J1-C reste en attente d’une autorisation explicite. Le second ensemble J1-C/F porte `feat(security): harden foundations and introduce client-derived authentication`. `feature/crypto` est la branche de travail de J1 et J2, et `main` garde la référence stable. [Plan des lots](j1-foundations.md#5-lots-et-critères-dacceptation) · [Restitution J1-B](j1-b-quality-observability.md) · [Contrat d’authentification](../security/authentication-j1.md)
 
-Le rapport Claude d'origine est volontairement absent de la révision publiée. Le développeur le conserve pour le jalon de corrections. [Contre-audit consolidé des fondations](contre-audit-fondations-2026-12-04.md#périmètre-et-provenance)
+Sur `feature/crypto`, les deux workflows hébergés ont réussi sans cache pnpm sur `7991741`. Les premières exécutions de `0ea127d` restent `FAIL` pendant l’ouverture du store, avec leurs validations métier `NOT_RUN`. Le développeur a accepté les limites de la supervision locale qualifiée, le stockage borné à 4 Gio, la rétention initiale de 24 h, le report des deux avis modérés `minimatch` et l’override temporaire `effect`. [Qualification finale de J1-B](j1-b-quality-observability.md#qualification-finale)
+
+ChatGPT a vérifié que l’empreinte du rapport Claude original correspond à celle consignée le 4 décembre. Sa comparaison avec la copie versionnée a relevé des différences de formatage, d’espacement et d’attribution sans différence de fond identifiée. Le rapprochement des 19 constats est favorable. Les reproductions PostgreSQL 18.7/HTTP de S1, S2 et S11 restent `NOT_RUN`. [Provenance et deux empreintes](contre-audit-fondations-2026-12-04.md#périmètre-et-provenance) · [Rapprochement et preuves manquantes](j1-foundations.md#4-rapprochement-des-constats-du-4-décembre)
+
+Le dépôt GitHub est désormais privé. ChatGPT a vérifié directement sa visibilité et le maintien de ses accès. Le développeur a définitivement accepté la politique de confidentialité du dépôt. [Règles permanentes](../../AGENTS.md#invariants-de-sécurité-et-de-fiabilité)
 
 SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production. Les conditions de l'ADR-003 et le verrou métier iOS restent applicables. [Conditions de l'ADR-003](../architecture/decisions/003-open-e2ee-evaluation.md#conditions-pour-la-messagerie-et-les-consommateurs-concurrents)
 

@@ -1,6 +1,7 @@
 import type { OnModuleDestroy } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../../generated/prisma/client.js';
+import { databaseFailure, diagnostics } from '../observability/diagnostics.js';
 
 /** Owned by the Nest application, including the adapter's PostgreSQL pool. */
 export class Database implements OnModuleDestroy {
@@ -22,7 +23,13 @@ export class Database implements OnModuleDestroy {
           idleTimeoutMillis: 30000,
           query_timeout: 5000,
         },
-        { schema },
+        {
+          schema,
+          onPoolError: (error) =>
+            diagnostics.emit('WARN', { event: 'database.error', reason: databaseFailure(error) }),
+          onConnectionError: (error) =>
+            diagnostics.emit('WARN', { event: 'database.error', reason: databaseFailure(error) }),
+        },
       ),
     });
   }

@@ -1,8 +1,8 @@
 # Bunny Talks — Modèle de menaces et exigences de sécurité
 
-**Version : 1.0 — Novembre 2026**
+**Version 1.1 — consolidation J1-A du 5 décembre 2026**
 
-**Statut : modèle initial, à compléter pendant la conception cryptographique**
+**Contrats cibles J1-A acceptés. Réalisation et garanties à qualifier.**
 
 ## 1. Objectif
 
@@ -289,9 +289,9 @@ Menaces :
 
 Protections attendues :
 
-- Vérificateur Argon2id côté serveur, sans conservation du mot de passe en clair ; le mot de passe est transmis au serveur sur TLS.
-- Protection contre les tentatives répétées.
-- Sessions révocables.
+- Dérivation locale et séparation par HKDF du secret d’authentification et de la clé d’enveloppe. Transmission du seul secret d’authentification sous TLS et stockage d’un vérificateur Argon2id serveur au sel indépendant.
+- Protection contre les tentatives répétées, avec isolation des sources, bornes de travail et d’allocation, protection des destinataires SMTP et voies de reprise.
+- Sessions révocables dont le renouvellement transparent est borné par l’activité admissible de chaque appareil.
 - Gestion des appareils.
 - Alertes de sécurité.
 - Récupération de compte contrôlée.
@@ -299,7 +299,7 @@ Protections attendues :
 
 La double authentification classique obligatoire des comptes ordinaires n'est pas prévue en V1. L'architecture doit permettre de l'ajouter. La double authentification est obligatoire pour les accès administratifs et de modération, y compris sur mobile.
 
-La dérivation cliente de protection du coffre possède son propre sel, ses paramètres et sa séparation de domaine, indépendants du vérificateur serveur. Le serveur d'authentification reçoit le mot de passe : s'il est activement compromis, il peut le capturer et potentiellement ouvrir un coffre obtenu. OPAQUE, qui répond à un autre modèle d'authentification à mot de passe, n'est pas retenu en V1 ; aucune protection absolue contre un serveur actif n'est promise.
+Le secret d’authentification reste réutilisable en cas de capture. Avec son descripteur, il permet des essais hors ligne. Une copie passive des PHC ou d’un coffre chiffré permet aussi des vérifications de conjectures indépendantes. Les descripteurs sont bornés et le profil inconnu est refusé. Un descripteur factice stable et un chemin de vérification comparable réduisent l’énumération de compte. Les observations dans la durée et les changements de profil gardent des limites. OPAQUE est hors V1. [Descripteurs, flux et risques](authentication-j1.md)
 
 **Révoquer tous les autres appareils — décision fonctionnelle :** cette action nécessite le mot de passe, conserve l'appareil demandeur et invalide les sessions et autorisations des autres appareils. Dès que la révocation est effective, le serveur doit refuser les sessions révoquées, même si leurs jetons restent stockés localement. Les connexions simultanées ordinaires restent autorisées. Un changement ordinaire du mot de passe conserve tous les autres appareils connectés et autorisés.
 
@@ -405,7 +405,7 @@ Cette question doit être résolue avant la validation de l'architecture cryptog
 
 Un appareil révoqué peut conserver l'identité privée commune, les secrets d'archive ou la clé de récupération. Le refus des sessions par le serveur ne garantit ni l'effacement à distance ni l'impossibilité d'usurpation. Une compromission peut exiger de nouvelles clés indépendantes, une rotation exceptionnelle de l'identité et une nouvelle vérification par les correspondants ; leur orchestration reste à concevoir.
 
-Le [premier amorçage 4.4B](../development/http-initial-device-bootstrap.md) constitue un cas distinct : l’adresse est déjà vérifiée à l’inscription ; une session valide et un mot de passe revérifié autorisent une unique publication initiale atomique. Aucune seconde preuve e-mail n’est ajoutée automatiquement. Des identifiants compromis avant ce premier succès peuvent permettre à l’attaquant d’amorcer le compte en premier. Les associations immuables empêchent ensuite tout nouvel amorçage, y compris après révocation totale. `Device.authorizedAt` ne prouve ni possession de l’identité E2EE ni ouverture du coffre : SEC-CRYPTO-003 et SEC-CRYPTO-002 restent ouverts.
+Le [premier amorçage 4.4B](../development/http-initial-device-bootstrap.md) utilise l’e-mail déjà vérifié, une session valide et le mot de passe revérifié. Dans la cible J1, la session et la vérification du secret dérivé sont liées à la preuve de l’installation désignée à l’inscription pour prévenir l’usurpation avant la première publication. La possession de cette preuve ne constitue pas une preuve d’identité E2EE. L’autorisation supplémentaire par e-mail appartient au parcours d’ajout d’un appareil. [Échanges et reprise](authentication-j1.md#3-échanges-et-reprise)
 
 ### 6.6. Sauvegardes et récupération
 
@@ -423,7 +423,7 @@ Protections attendues :
 
 - Même mot de passe pour le compte et le déverrouillage local ; clé de récupération aléatoire indépendante, présentée dès l'inscription et conservée hors du seul appareil.
 - Clé maître aléatoire indépendante et deux enveloppes versionnées : mot de passe dérivé côté client et clé de récupération. Algorithmes et paramètres restent à valider.
-- Sel et paramètres indépendants pour la dérivation cliente ; une clé de récupération forte ne compense pas un mot de passe faible lorsque les deux enveloppes donnent accès à la même clé maître.
+- Descripteurs indépendants par usage et par révision, partage de racine client à descripteur égal, domaines HKDF et sel du vérificateur indépendants. Une clé de récupération forte ne compense pas un mot de passe faible.
 - Chiffrement authentifié.
 - Nonces uniques.
 - Versionnement du format.
@@ -432,9 +432,9 @@ Protections attendues :
 - Révocation à la demande selon l'incident, distincte du changement ordinaire du mot de passe.
 - Dans le parcours de perte totale choisi explicitement, révocation systématique des anciens appareils après réussite de la récupération cryptographique et activation sécurisée du nouvel appareil. [Règle de récupération](encrypted-archive-and-recovery.md#6-récupération-après-perte-de-tous-les-appareils)
 
-Un coffre ou une enveloppe copiés permettent des essais hors ligne indépendants de la limitation de débit serveur. La résistance dépend du mot de passe, du KDF et de ses paramètres, ainsi que de la protection d'accès aux enveloppes. L'e-mail seul ne déchiffre pas le coffre après réinitialisation. Les données non sauvegardées et les secrets perdus peuvent être irrécupérables ; un ancien coffre authentique n'établit pas sa propre fraîcheur.
+Un coffre ou une enveloppe copiés permettent des essais hors ligne indépendants de la limitation de débit serveur. La résistance dépend du mot de passe, du KDF, de ses paramètres et des contrôles d’accès aux enveloppes. Le reset par e-mail invalide sessions et preuves temporaires, conserve le coffre et les appareils de confiance, et ne suffit pas à déchiffrer, republier ou effacer les anciennes données. Le descripteur de l’ancien coffre reste disponible sous les autorisations requises, notamment pour un ancien mot de passe retrouvé. Une ancienne publication authentique n’établit pas sa fraîcheur. [Reset et récupération](authentication-j1.md#4-changement-ordinaire-reset-et-rétablissement-du-coffre)
 
-Les paramètres exacts devront être définis selon les recommandations actuelles et le SDK retenu.
+Les versions et paramètres acceptés pour les enveloppes et le credential sont spécifiés. Le profil de départ doit encore être qualifié sur les cibles natives, indépendamment du choix du SDK de messagerie. [Descripteurs et profils](authentication-j1.md#2-descripteurs-branches-et-vérificateur)
 
 ### 6.7. Notifications
 
@@ -602,7 +602,7 @@ Les événements de sécurité doivent être enregistrés :
 
 Les journaux doivent être protégés contre les modifications non autorisées.
 
-Les durées de conservation restent à définir.
+Les événements de sécurité et les diagnostics techniques ont des autorisations, des champs et une rétention distincts. La collecte est bornée, assainie et isolée de l’exécution métier. Les durées de conservation et autorisations d’exploitation restent à fixer. [Observabilité et audit J1](../development/j1-foundations.md#observabilité-et-veille)
 
 ## 11. Risques résiduels et limites
 
@@ -630,7 +630,7 @@ Les fournisseurs push peuvent observer certaines informations de distribution.
 
 ### Compromission de l'infrastructure
 
-Un serveur compromis peut perturber les communications, modifier des métadonnées ou bloquer des comptes. Le serveur d'authentification reçoit le mot de passe : s'il est activement compromis, il peut le capturer et potentiellement ouvrir le coffre et les données protégées accessibles avec ses secrets. La bonne implémentation du transport E2EE n'élimine pas cette limite de la V1.
+Un serveur compromis peut perturber les communications, modifier des métadonnées, contourner les droits du serveur ou bloquer des comptes. Dans l’implémentation historique, un serveur actif peut capter le mot de passe original transmis. Dans la cible J1, il peut capter le secret dérivé et le réutiliser, ou tester hors ligne des conjectures avec le descripteur. Un terminal compromis peut capter toutes les saisies, clés et données qu’il traite. Le changement de credential ou réenveloppement ne neutralise pas une ancienne copie ni une clé déjà prise. [Risques et transition](authentication-j1.md#6-risques-transition-et-preuves)
 
 Ces limites doivent être prises en compte dans les garanties annoncées aux utilisateurs.
 

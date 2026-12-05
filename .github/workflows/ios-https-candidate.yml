@@ -78,6 +78,9 @@ jobs:
           REVIEWED_TREE_SHA256: ${{ inputs.reviewed_tree_sha256 }}
           CHECKED_OUT_SHA: ${{ steps.checkout.outputs.commit }}
         run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/bunny-ios-c2-b-proof"
+          touch "$RUNNER_TEMP/bunny-ios-c2-b-proof/attempted"
           exec python3 -IB apps/mobile/scripts/run-ios-urlsession-campaign.py \
             "$RUNNER_TEMP/bunny-ios-c2-b-proof/report.json"
 
@@ -89,6 +92,7 @@ jobs:
           CHECKOUT_MATCH: ${{ steps.checkout.outputs.commit == github.sha }}
           NODE: ${{ steps.node.outcome }}
           CAMPAIGN: ${{ steps.campaign.outcome }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           umask 077
           python3 -I - <<'PY'
@@ -101,14 +105,14 @@ jobs:
           proof = Path(os.environ['RUNNER_TEMP']) / 'bunny-ios-c2-b-proof'
           proof.mkdir(mode=0o700, exist_ok=True)
           report_path = proof / 'report.json'
-          if report_path.exists():
+          if report_path.is_file() and report_path.stat().st_size:
               report = json.loads(report_path.read_text())
           else:
               stages = ('revision', 'source', 'archive', 'toolchain', 'simulator', 'fixture',
                         'prebuild', 'candidateBuild', 'candidateProvenance',
                         'installation', 'candidateRuntime', 'cleanup')
               sha = os.environ.get('GITHUB_SHA', '')
-              report = {'schemaVersion': 1, 'scope': 'ios-https-candidate-only-c2-b',
+              report = {'schemaVersion': 1, 'scope': 'ios-urlsession-standard-json-known-length',
                         'revision': sha if re.fullmatch('[a-f0-9]{40}', sha) else None,
                         'run': None, 'verdict': 'NOT_RUN', 'complete': False,
                         'profile': 'hosted-observed', 'networkObservation': {'verdict': 'NOT_RUN'},
@@ -116,9 +120,29 @@ jobs:
                         'stages': {name: {'verdict': 'NOT_RUN'} for name in stages},
                         **{name: 'NOT_RUN' for name in ('fullConfinement', 'nativeEquivalence',
                                                         'candidateRuntime', 'standardHttpsRuntime')}}
-              if any(os.environ.get(name) == 'failure' for name in ('APPROVAL', 'CHECKOUT', 'NODE')) or (
-                  os.environ.get('CHECKOUT') == 'success' and os.environ.get('CHECKOUT_MATCH') != 'true'):
-                  report['verdict'] = 'FAIL'
+          campaign = os.environ.get("CAMPAIGN")
+          job = os.environ.get("JOB_STATUS")
+          failure = next((code for step, code in (
+              ("APPROVAL", "approval-check-failed"),
+              ("CHECKOUT", "checkout-failed"),
+              ("NODE", "node-setup-failed"),
+          ) if os.environ.get(step) == "failure"), None)
+          if not failure and os.environ.get("CHECKOUT") == "success" and os.environ.get("CHECKOUT_MATCH") != "true":
+              failure = "checkout-sha-mismatch"
+          if not failure and (campaign == "failure" or job == "failure"):
+              failure = "campaign-failed"
+          missing = not report_path.is_file() or report_path.stat().st_size == 0
+          attempted = (report_path.parent / "attempted").is_file()
+          if not failure and missing and campaign == "success":
+              failure = "campaign-report-missing"
+          orchestration = {"verdict": "PASS" if campaign == "success" else "NOT_RUN"}
+          if job == "cancelled" or campaign == "cancelled":
+              orchestration = {"verdict": "INCONCLUSIVE", "code": "job-cancelled"}
+          if failure:
+              orchestration = {"verdict": "FAIL", "code": failure}
+          if missing:
+              report["verdict"] = "INCONCLUSIVE" if attempted else "NOT_RUN"
+          report["orchestration"] = orchestration
           checkout_cleanup = 'NOT_RUN'
           if os.environ.get('CHECKOUT') in ('success', 'failure'):
               try:
@@ -136,11 +160,11 @@ jobs:
               except (OSError, ValueError):
                   checkout_cleanup = 'FAIL'
           report['checkoutCleanup'] = checkout_cleanup
-          report['scope'] = 'ios-urlsession-standard-json-known-length'
-          if checkout_cleanup == 'FAIL' or (os.environ.get('CAMPAIGN') == 'success' and checkout_cleanup != 'PASS'):
-              report['verdict'] = 'FAIL'
+          cleanup_failed = checkout_cleanup == 'FAIL' or (campaign == 'success' and checkout_cleanup != 'PASS')
+          if cleanup_failed:
+              report['orchestration'] = {'verdict': 'FAIL', 'code': 'checkout-cleanup-failed'}
           report_path.write_text(json.dumps(report, sort_keys=True, separators=(',', ':')) + '\n')
-          if checkout_cleanup == 'FAIL':
+          if cleanup_failed or failure == 'checkout-sha-mismatch' or (missing and campaign == 'success'):
               raise SystemExit(1)
           PY
 

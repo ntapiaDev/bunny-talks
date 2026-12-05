@@ -1,5 +1,7 @@
 # Jalon 4.1 — Contrats et transitions de publication
 
+Cette page décrit les contrats implémentés. La cible J1 précise la distinction des révisions et des descripteurs après reset. La remise en cohérence du coffre est une opération distincte, qui exige une autorisation et une preuve cryptographique qualifiées. [Contrat cible J1](../security/authentication-j1.md)
+
 Le [jalon 4.2B](transactional-vault-repository.md) utilise désormais ces contrats et transitions dans un repository PostgreSQL interne avec verrou de compte, CAS et reçus durables. Cette page décrit les garanties des fonctions pures de 4.1 ; les limites d'authentification et d'autorisation restent ouvertes. Le contrat public n'est pas modifié.
 
 Les DTO `VaultReadState`, `InitialVaultPublication`, `OrdinaryPasswordChange`, `VaultOperationResult` et types associés sont dans `@bunny-talks/contracts`. Les validations strictes des entrées et des révisions décimales PostgreSQL sont dans `@bunny-talks/validation`. Le Base64url du DTO est non rembourré, canonique, borné à 174763 caractères ; les octets décodés doivent encore être contrôlés par le validateur V1. Les révisions de stockage et d'authentification sont des chaînes décimales positives jusqu'à 9223372036854775807, distinctes des compteurs cryptographiques V1 entiers sûrs.

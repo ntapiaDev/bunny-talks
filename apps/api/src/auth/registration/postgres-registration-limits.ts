@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../../../generated/prisma/client.js';
 import { takePostgresBudget } from '../../shared/database/postgres-budget.js';
+import { diagnostics, recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
 import type { RegistrationConfig } from './registration-config.js';
 import { RegistrationError } from './registration-policy.js';
 
@@ -40,6 +41,7 @@ export class PostgresRegistrationLimits {
       );
     } catch (error) {
       if (error instanceof RegistrationError) throw error;
+      recordDatabaseFailure(error);
       throw new RegistrationError('UNAVAILABLE');
     }
   }
@@ -117,11 +119,15 @@ export class PostgresRegistrationLimits {
       await tx.$executeRaw`INSERT INTO "RegistrationLease" ("id", "kind", "expiresAt") VALUES (${id}::uuid, ${kind}, clock_timestamp() + interval '60 seconds')`;
       return true;
     });
-    if (!accepted) throw new RegistrationError('RATE_LIMITED');
+    if (!accepted) {
+      diagnostics.emit('WARN', { event: 'admission.refused', reason: 'busy' });
+      throw new RegistrationError('RATE_LIMITED');
+    }
     return async () => {
       try {
         await this.client.$executeRaw`DELETE FROM "RegistrationLease" WHERE "id" = ${id}::uuid`;
-      } catch {
+      } catch (error) {
+        recordDatabaseFailure(error);
         /* A release failure cannot change a committed registration outcome; the lease expires. */
       }
     };

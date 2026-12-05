@@ -80,7 +80,7 @@ Aucun accès aux données protégées ne doit précéder l'autorisation requise.
 
 L'association par QR code est facultative et reportée. Si elle est mise en œuvre, le QR code ne doit jamais contenir directement de clé privée durable et son parcours devra être évalué séparément.
 
-L’amorçage unique du premier appareil est distinct : [4.4B](../development/http-initial-device-bootstrap.md) exige le compte déjà vérifié par 4.4A, une session valide et le mot de passe revérifié, sans seconde vérification e-mail automatique. Il publie uniquement un coffre créé côté client ; la validation serveur ne prouve ni possession de l’identité ni déchiffrement. Une perte totale d’appareils ne permet jamais un nouvel amorçage.
+L’amorçage unique est distinct. [4.4B](../development/http-initial-device-bootstrap.md) exige le compte déjà vérifié, une session valide et le mot de passe revérifié. La cible J1 lie en plus cette transition à la preuve d’installation établie à l’inscription, avec revérification du secret dérivé et sans seconde vérification e-mail automatique. Le serveur publie un coffre créé côté client. La validation structurelle serveur ne démontre ni possession de l’identité ni déchiffrement. Une perte totale d’appareils ne peut pas déclencher un nouvel amorçage. [Échanges cibles](authentication-j1.md#3-échanges-et-reprise)
 
 ## 6. Récupération après perte de tous les appareils
 
@@ -90,7 +90,7 @@ Un coffre de récupération chiffré est donc indispensable.
 
 Avec le mot de passe connu, l'utilisateur s'authentifie, autorise son nouvel appareil par e-mail, puis déverrouille le coffre localement avec ce mot de passe.
 
-Après oubli du mot de passe, la réinitialisation par e-mail ne déchiffre pas le coffre. L'utilisateur doit ensuite fournir sa clé de récupération aléatoire ou bénéficier d'une intervention cryptographiquement valide d'un appareil encore autorisé. Sans ces moyens, l'accès aux anciennes données ne peut pas être promis. Après perte totale des appareils, seule la clé de récupération permet ce parcours si le mot de passe est oublié.
+Après oubli du mot de passe, la réinitialisation par e-mail invalide les anciennes sessions et preuves temporaires, en préservant les appareils de confiance, leurs clés locales et la publication du coffre. Une clé de récupération, un ancien mot de passe retrouvé ou une intervention cryptographiquement valide d’un appareil encore autorisé permet ensuite d’ouvrir le coffre selon les autorisations requises. Le nouveau mot de passe protège une nouvelle enveloppe seulement après ouverture et contrôles. L’état reste limité si une condition requise manque. [Contrat de récupération après reset](authentication-j1.md#4-changement-ordinaire-reset-et-rétablissement-du-coffre)
 
 Lorsque l'utilisateur choisit explicitement le parcours de perte totale, la récupération cryptographique réussie et l'activation sécurisée du nouvel appareil entraînent systématiquement la révocation de tous les anciens appareils, que le coffre ait été ouvert avec le mot de passe ou la clé de récupération. Le nouvel appareil est conservé, les anciens sont exclus des accès et distributions futurs, et une alerte est émise. Une tentative échouée ne provoque aucune révocation prématurée. [Parcours de récupération](../product/project-overview.md#129-parcours-de-récupération)
 

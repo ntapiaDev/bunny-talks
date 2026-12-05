@@ -56,12 +56,14 @@ jobs:
           package-manager-cache: false
 
       - name: Prepare the simulator, then build and observe the standard Release
+        id: campaign
         if: ${{ !cancelled() && steps.approval.outcome == 'success' && steps.checkout.outcome == 'success' && steps.checkout.outputs.commit == github.sha && steps.node.outcome == 'success' }}
         env:
           REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           CHECKED_OUT_SHA: ${{ steps.checkout.outputs.commit }}
         run: |
           umask 077
+          touch "$RUNNER_TEMP/bunny-ios-c1-proof/attempted"
           exec python3 -IB apps/mobile/scripts/run-ios-standard-runtime.py \
             "$RUNNER_TEMP/bunny-ios-c1" "$RUNNER_TEMP/bunny-ios-c1-proof/report.json"
 
@@ -72,11 +74,12 @@ jobs:
           CHECKOUT: ${{ steps.checkout.outcome }}
           CHECKOUT_MATCH: ${{ steps.checkout.outputs.commit == github.sha }}
           NODE: ${{ steps.node.outcome }}
+          CAMPAIGN: ${{ steps.campaign.outcome }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           umask 077
           proof="$RUNNER_TEMP/bunny-ios-c1-proof"
           mkdir -p "$proof"
-          [[ ! -s "$proof/report.json" ]] || exit 0
           python3 -I - "$proof/report.json" <<'PY'
           import json
           import os
@@ -86,6 +89,22 @@ jobs:
 
           stages = "revision toolchain simulatorAvailability simulatorPreparation dependencies project build staticInspection installation installedExecutable launch reactNativeRendering processStability stop cleanup httpsRuntime runtimeMinimumIOS physicalDevice"
           result = {name: {"verdict": "NOT_RUN"} for name in stages.split()}
+          revision = os.environ.get("GITHUB_SHA", "")
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          report = {
+              "schemaVersion": 1,
+              "scope": "ios-standard-runtime-c1",
+              "revision": revision if re.fullmatch("[a-f0-9]{40}", revision) else None,
+              "run": int(run_id) if re.fullmatch("[0-9]{1,20}", run_id) else None,
+              "complete": False,
+              "stages": result,
+              "evidence": {},
+          }
+          report_path = Path(sys.argv[1])
+          if report_path.is_file() and report_path.stat().st_size:
+              report = json.loads(report_path.read_text())
+          campaign = os.environ.get("CAMPAIGN")
+          job = os.environ.get("JOB_STATUS")
           failure = next((code for step, code in (
               ("APPROVAL", "approval-check-failed"),
               ("CHECKOUT", "checkout-failed"),
@@ -93,21 +112,23 @@ jobs:
           ) if os.environ.get(step) == "failure"), None)
           if not failure and os.environ.get("CHECKOUT") == "success" and os.environ.get("CHECKOUT_MATCH") != "true":
               failure = "checkout-sha-mismatch"
+          if not failure and (campaign == "failure" or job == "failure"):
+              failure = "campaign-failed"
+          missing = not report_path.is_file() or report_path.stat().st_size == 0
+          attempted = (report_path.parent / "attempted").is_file()
+          if not failure and missing and campaign == "success":
+              failure = "campaign-report-missing"
+          orchestration = {"verdict": "PASS" if campaign == "success" else "NOT_RUN"}
+          if job == "cancelled" or campaign == "cancelled":
+              orchestration = {"verdict": "INCONCLUSIVE", "code": "job-cancelled"}
           if failure:
-              stage = "toolchain" if failure == "node-setup-failed" else "revision"
-              result[stage] = {"verdict": "FAIL", "code": failure}
-          revision = os.environ.get("GITHUB_SHA", "")
-          run_id = os.environ.get("GITHUB_RUN_ID", "")
-          Path(sys.argv[1]).write_text(json.dumps({
-              "schemaVersion": 1,
-              "scope": "ios-standard-runtime-c1",
-              "revision": revision if re.fullmatch("[a-f0-9]{40}", revision) else None,
-              "run": int(run_id) if re.fullmatch("[0-9]{1,20}", run_id) else None,
-              "verdict": "FAIL" if failure else "NOT_RUN",
-              "complete": False,
-              "stages": result,
-              "evidence": {},
-          }, sort_keys=True, indent=2) + "\n")
+              orchestration = {"verdict": "FAIL", "code": failure}
+          if missing:
+              report["verdict"] = "INCONCLUSIVE" if attempted else "NOT_RUN"
+          report["orchestration"] = orchestration
+          report_path.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n")
+          if failure == "checkout-sha-mismatch" or (missing and campaign == "success"):
+              raise SystemExit(1)
           PY
 
       - name: Upload sanitized runtime evidence

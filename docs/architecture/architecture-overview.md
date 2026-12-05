@@ -1,6 +1,6 @@
 # Bunny Talks — Architecture technique
 
-**Version 1.2 — actualisée le 5 décembre 2026.** Architecture de référence. L'harmonisation avec le design system est définitivement acceptée le 5 décembre 2026. La feuille de route fixe l'ordre des réalisations et des qualifications. Le pilotage et les rapports associés précisent la portée des résultats acquis. [Feuille de route](../product/roadmap.md) · [Jalon courant](../development/current-milestone.md)
+**Version 1.3 — consolidation J1-A du 5 décembre 2026.** Architecture de référence. L’harmonisation graphique V1.2 et les orientations J1 sont acceptées. La consolidation J1-A est définitivement acceptée. La feuille de route fixe l'ordre des réalisations et des qualifications. Le pilotage et les rapports associés précisent la portée des résultats acquis. [Feuille de route](../product/roadmap.md) · [Jalon courant](../development/current-milestone.md)
 
 ## 1. Objectifs architecturaux
 
@@ -64,6 +64,8 @@ PostgreSQL constitue la source de vérité des données persistantes du serveur.
 Redis pourra être introduit pour la présence, le cache, la limitation de débit, les files de traitement et d'autres besoins de performance.
 
 Le [jalon 4.4A](../development/http-email-registration.md) ajoute une identité e-mail vérifiée distincte de l’identifiant stable du compte et une intention temporaire de vérification, finalisée atomiquement avec le vérificateur serveur. Cette primitive interne ne crée ni session, ni coffre, ni autorisation d’appareil ; le parcours public d’inscription est ajouté par [4.4C2A](../development/http-email-registration.md), sans connexion HTTP. Le [jalon 4.4B](../development/http-initial-device-bootstrap.md) ajoute une composition interne pour publier le premier coffre et autoriser son appareil dans un commit PostgreSQL unique, avec mot de passe vérifié et association durable aux reçus.
+
+Dans la cible J1, le client dérive deux secrets par domaines distincts et ne transmet que la branche d’authentification. Le domaine auth possède le credential, le cycle de session et les preuves temporaires. Le domaine coffre possède formats, publication et reçu. La coordination conserve un verrou de compte et une transaction unique lorsque l’opération traverse les deux domaines. Le partage de capacité Argon2id couvre les consommateurs réellement coexécutables et les ressources natives. Le calcul du coffre et les interfaces de session restent derrière les capacités applicatives mobiles. [Contrat d’authentification](../security/authentication-j1.md) · [Plan J1](../development/j1-foundations.md)
 
 ### Mobile
 
@@ -515,20 +517,11 @@ Les tests et les bancs de qualification doivent rester réutilisables au fil des
 
 ## 14. Déploiement et exploitation
 
-Les principes retenus :
+La cible J1 conserve un monolithe NestJS et PostgreSQL dans une infrastructure compatible Docker Compose. Un reverse proxy fournit l’entrée publique de l’API métier. NestJS, PostgreSQL, diagnostics et supervision restent privés. La provenance est fournie uniquement par le pair mandataire qualifié et normalisée avant admission. TLS mobile obligatoire avec OkHttp et URLSession, validation des origines et protection adaptée des liaisons internes. Les profils expérimentaux et les environnements de preuve restent isolés de la future production.
 
-- CI avec GitHub Actions.
-- Vérification du formatage.
-- Analyse ESLint.
-- Vérification TypeScript.
-- Exécution des tests.
-- Construction des applications.
+La CI générale GitHub Actions réutilisera les validations existantes. Grafana est retenu pour la supervision, avec Grafana OSS, Loki, Prometheus et Alloy à qualifier. Les logs JSON, métriques et interfaces standards restent indépendants de la logique métier. La disponibilité du collecteur n’est pas une précondition du service. Les sauvegardes serveur automatisées, chiffrées et indépendantes du serveur principal sont éprouvées en restauration isolée. Elles complètent le plan d’exploitation et ont un cycle distinct de l’archive utilisateur E2EE.
 
-L'infrastructure de production, l'hébergement, les environnements et la stratégie de déploiement restent à définir.
-
-Les diagnostics de production seront conçus séparément, assainis et proportionnés aux besoins d'exploitation. Aucun secret, contenu privé ou matériel cryptographique sensible ne doit être transmis à un système de diagnostic. Toute collecte récurrente devra justifier son coût en batterie, en réseau et en mémoire.
-
-Aucune dépendance à Kubernetes ou à une architecture distribuée n'est introduite sans justification.
+Le choix d’hébergement, du mandataire et du dimensionnement dépend des mesures et du contexte de déploiement. L’état actuel est celui des profils locaux et des workflows iOS de qualification. [Frontières, sauvegardes, observabilité et CI](../development/j1-foundations.md#3-infrastructure-exploitation-et-preuves-continues)
 
 ## 15. Décisions ouvertes
 
@@ -542,7 +535,7 @@ Les points suivants ne sont pas encore définitivement définis :
 - Modèle exact des identités et délégations cryptographiques.
 - Détails du stockage local mobile.
 - Infrastructure et hébergement.
-- Stratégie CI/CD.
+- Paramètres des jobs et stratégie de déploiement au-delà de la CI générale J1.
 - Architecture détaillée de l'application web.
 
 Ces décisions doivent être documentées au moment de leur validation.

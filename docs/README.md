@@ -11,6 +11,8 @@ Le README racine présente Bunny Talks et donne les premières commandes. Le pil
 
 ## Décisions et contrats
 
+- Contrats cibles J1, preuves attendues et rapprochement des audits. [Authentification dérivée](security/authentication-j1.md) · [Fondations J1 et plan des six lots](development/j1-foundations.md) · [Contre-audit du 4 décembre](development/contre-audit-fondations-2026-12-04.md).
+
 - Ordre de réalisation, dépendances entre jalons et seuils de qualification. [Feuille de route](product/roadmap.md).
 - Fonctionnalités cibles, périmètre de lancement et points ouverts. [Cahier des charges fonctionnel](product/project-overview.md).
 - Parcours cibles, destinations, interactions et états d'interface. [Expérience utilisateur](product/user-experience.md).

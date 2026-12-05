@@ -188,6 +188,7 @@ beforeEach(async () => {
     8025: inboxPort,
   };
   for (const path of [
+    'scripts/dev-observability.mjs',
     'scripts/dev-workspace.mjs',
     'scripts/check.mjs',
     'apps/mobile/scripts/dev-metro-initialization.mjs',
@@ -237,13 +238,13 @@ beforeEach(async () => {
   appendFixture(
     'apps/api/node_modules/.bin/prisma',
     `#!/usr/bin/env node
-const { execFileSync } = await import('node:child_process');
 const { mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
 if (process.argv[2] !== 'generate' || process.env.DATABASE_URL) process.exit(1);
-execFileSync(${JSON.stringify(fileURLToPath(new URL('apps/api/node_modules/.bin/prisma', source)))}, ['format', ...process.argv.slice(3)], {stdio: 'inherit'});
+// Reproduce canonical formatting for this fixture. Workspace checks run the real generator.
+const schema = readFileSync('prisma/schema.prisma', 'utf8').replace('  output=', '  output   =');
 mkdirSync('generated/prisma/internal', {recursive:true});
 writeFileSync('generated/prisma/client.ts', 'export {};');
-writeFileSync('generated/prisma/internal/class.ts', 'const config = {\\n  "inlineSchema": ' + JSON.stringify(readFileSync('prisma/schema.prisma', 'utf8')) + ',\\n};\\n');
+writeFileSync('generated/prisma/internal/class.ts', 'const config = {\\n  "inlineSchema": ' + JSON.stringify(schema) + ',\\n};\\n');
 `,
     0o700,
   );
@@ -350,7 +351,11 @@ worker.once('message', () => {
 });
 `,
   );
-  appendFixture('bin/docker', '#!/bin/sh\n[ "$1" = info ] && echo fixture\n', 0o700);
+  appendFixture(
+    'bin/docker',
+    '#!/bin/sh\ncase "$1" in info) echo fixture ;; ps) exit 0 ;; *) exit 1 ;; esac\n',
+    0o700,
+  );
   appendFixture(
     'bin/pnpm',
     `#!/bin/sh
@@ -686,7 +691,9 @@ describe('development supervision with disposable loopback services', () => {
       () => first.output,
     );
     expect((await run('up')).stdout).toContain('already starting or running');
-    expect((await run('status')).stdout).toContain('Metro: ready');
+    const status = (await run('status')).stdout;
+    expect(status).toContain('Metro: ready');
+    expect(status).toContain('Observability: degraded');
     expect(first.output).toContain('Metro fixture stdout');
     expect((await run('down')).stdout).toContain('Supervisor stopped');
     expect(await first.closed).toEqual([0, null]);
@@ -710,6 +717,61 @@ describe('development supervision with disposable loopback services', () => {
     );
     expect(readFileSync(join(home, 'build-count'), 'utf8')).toBe('build\nbuild\n');
   }, 20000);
+
+  it('reports an optional monitoring failure without failing the standard session', async () => {
+    appendFixture(
+      'scripts/dev-observability.mjs',
+      `
+import { appendFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+export function developmentObservability(root) {
+  const write = (value) => appendFileSync(join(root, 'monitoring-lifecycle'), value + '\\n');
+  return {
+    prepareFeed() { return join(root, 'telemetry'); },
+    async prepare({ signal }) {
+      write('prepare');
+      while (!existsSync(join(root, 'monitoring-release'))) await delay(25, undefined, { signal });
+    },
+    async start() { write('start'); },
+    async status() { return 'degraded (Loki)'; },
+    async stop() { write('stop'); },
+  };
+}
+`,
+    );
+    const supervisor = up();
+    await until(
+      () => supervisor.output.includes('Standard is ready'),
+      () => supervisor.output,
+    );
+    const starting = (await run('status')).stdout;
+    expect(starting).toContain('NestJS: ready');
+    expect(starting).toContain('Metro: ready');
+    expect(starting).toContain('Observability: starting');
+    appendFixture('monitoring-release', '');
+    await until(
+      async () => (await run('status')).stdout.includes('Observability: degraded (Loki)'),
+      () => supervisor.output,
+    );
+    await run('down');
+    expect(await supervisor.closed).toEqual([0, null]);
+    expect(readFileSync(join(root, 'monitoring-lifecycle'), 'utf8')).toBe('prepare\nstart\nstop\n');
+
+    const disabled = up('--no-observability');
+    await until(
+      () => disabled.output.includes('Standard is ready'),
+      () => disabled.output,
+    );
+    const status = (await run('status')).stdout;
+    expect(status).toContain('NestJS: ready');
+    expect(status).toContain('Observability: disabled');
+    await run('down');
+    expect(await disabled.closed).toEqual([0, null]);
+    expect(readFileSync(join(root, 'monitoring-lifecycle'), 'utf8')).toMatch(
+      /^prepare\nstart\n(?:stop\n)+$/,
+    );
+  });
 
   it('refuses an outdated Prisma client with newer timestamps than the schema', async () => {
     writeGeneratedSchema(canonicalSchema.replace('  id Int @id', '  id String @id'));
@@ -852,6 +914,7 @@ describe('development supervision with disposable loopback services', () => {
     const status = (await run('status', '--qualification')).stdout;
     expect(status).toContain('SMTP TLS: ready');
     expect(status).toContain('PostgreSQL 15433: healthy');
+    expect(status).toContain('Observability: disabled');
     expect(status).not.toContain('Metro:');
     await run('down', '--qualification');
     expect((await run('status')).stdout).toContain('Metro: ready');

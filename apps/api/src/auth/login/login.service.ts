@@ -1,5 +1,6 @@
 import type { LoginInput } from '@bunny-talks/validation';
 import { canonicalizeLoginEmail } from '@bunny-talks/validation';
+import { recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
 import { AuthenticationError } from '../authentication-error.js';
 import { PasswordVerifierError } from '../password-verifier.js';
 import type { PostgresSessionRepository } from '../sessions/postgres-session-repository.js';
@@ -58,6 +59,7 @@ export class LoginService {
               : 'UNAVAILABLE',
         );
       }
+      recordDatabaseFailure(error);
       throw new AuthenticationError('UNAVAILABLE');
     }
   }

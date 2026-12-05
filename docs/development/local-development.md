@@ -46,6 +46,10 @@ pnpm dev:metro:initialization
 
 `pnpm check postgres` exécute séparément les suites de persistance et HTTP sur un PostgreSQL jetable, avec sa propre copie et ses propres sorties compilées. Attendre la fin de chaque commande avant d’entamer la suivante. Pour une campagne 6B, consigner le même état des sources pour les deux commandes et les recettes spécialisées. [Prérequis PostgreSQL](postgresql-prisma-foundation.md#campagne-automatisée-postgresql) · [Matrice 6B](mobile-structural-audit.md#matrice-proposée-pour-le-lot-6b)
 
+## Supervision du profil standard
+
+`pnpm dev:up`, `pnpm dev:status` et `pnpm dev:down` pilotent aussi la supervision standard après son initialisation. Grafana est disponible sur <http://127.0.0.1:13001>. `pnpm dev:up --no-observability` coupe cette option pour la session. Le profil `--qualification` garde son API HTTPS, son PostgreSQL et son SMTP sans collecte par le projet standard. Le montage automatique WSL conserve les données entre les arrêts. [Montage durable](j1-b-quality-observability.md#préparer-le-montage-persistant-sous-wsl) · [Initialisation et tableaux de bord](j1-b-quality-observability.md#démarrer-et-vérifier)
+
 ## CA durable et renouvellement
 
 Avec le fichier privé de qualification déjà configuré, lancer une première fois `pnpm dev:tls init`. La CA locale de dix ans et sa clé sont créées sous `$HOME/.config/bunny-talks/qualification/tls/`. Le certificat serveur utilise une nouvelle clé et reste valable au plus 90 jours avec les SAN `10.0.2.2`, `127.0.0.1` et `localhost`. Garder la CA, sa clé privée et `api.env` sous la protection de l’utilisateur. Le script refuse de remplacer une CA existante.

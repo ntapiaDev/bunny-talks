@@ -1,0 +1,237 @@
+{
+  "uid": "bunny-api",
+  "title": "API",
+  "schemaVersion": 41,
+  "version": 1,
+  "tags": ["bunny-talks"],
+  "timezone": "browser",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "title": "Débit HTTP par famille et résultat",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (route, result) (rate(bunny_api_http_request_duration_seconds_count[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "{{route}} {{result}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        }
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Latences HTTP p50 et p95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(bunny_api_http_request_duration_seconds_bucket[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(bunny_api_http_request_duration_seconds_bucket[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Erreurs et interruptions HTTP",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (result) (increase(bunny_api_http_request_duration_seconds_count{result=~\"error|interrupted\"}[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Mémoire Node.js",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "bunny_api_resident_memory_bytes",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "RSS"
+        },
+        {
+          "refId": "B",
+          "expr": "bunny_api_heap_used_bytes",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Tas utilisé"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Boucle Node.js",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * bunny_api_event_loop_utilization",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Occupation cumulée"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Diagnostics abandonnés",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(bunny_api_diagnostic_drops_total[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Sortie Node"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(loki_process_dropped_lines_total[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Filtrage Alloy"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(increase(loki_write_dropped_entries_total[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Envoi Alloy"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      }
+    }
+  ]
+}

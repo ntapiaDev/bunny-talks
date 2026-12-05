@@ -12,6 +12,8 @@ Les appareils de confiance partagent une identité cryptographique durable. Les 
 
 La possession de l'identité cryptographique commune ne suffit pas à autoriser un appareil. L'autorisation et la révocation individuelles doivent être garanties indépendamment ; leur mécanisme reste à concevoir et à valider.
 
+**Actualisation J1-A, 5 décembre 2026.** Le changement ordinaire conserve sessions et appareils autorisés. Le reset du compte invalide les sessions et preuves temporaires et conserve la confiance des appareils, leurs clés locales et le coffre. Un ancien mot de passe retrouvé reste un moyen d’ouverture locale avec les autorisations requises. En perte totale explicite, l’activation sécurisée du nouvel appareil et la récupération réussie précèdent la révocation des anciens. La preuve d’installation J1 n’établit pas la possession de l’identité durable ou la certification d’appareil. Les modalités cryptographiques et les parcours complets restent à qualifier. [Contrat J1](../../security/authentication-j1.md#4-changement-ordinaire-reset-et-rétablissement-du-coffre) · [Cycle des appareils](../../development/j1-foundations.md#2-sessions-et-appareils)
+
 ## Alternatives
 
 Une identité durable indépendante par appareil nécessiterait un autre modèle de continuité de compte ; faire dépendre la récupération de l'historique des seules sessions copiées la rendrait dépendante d'états de transport temporaires.

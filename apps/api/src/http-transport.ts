@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { HttpErrorFilter } from './http-error-filter.js';
 import { httpPolicy } from './shared/http/http-policy.js';
+import { observeHttpRequest } from './shared/observability/http-diagnostics.js';
 
 /** Configure the same global protections for production and HTTP qualification. */
 export function configureHttpTransport(app: NestExpressApplication<Server>): void {
@@ -11,6 +12,7 @@ export function configureHttpTransport(app: NestExpressApplication<Server>): voi
   app.set('case sensitive routing', true);
   app.set('strict routing', true);
   app.useGlobalFilters(new HttpErrorFilter());
+  app.use(observeHttpRequest);
   app.use(httpPolicy);
   const server = app.getHttpServer();
   server.requestTimeout = 10000;

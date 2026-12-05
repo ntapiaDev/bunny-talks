@@ -1,5 +1,7 @@
 # Amorçage initial E2EE par HTTP — jalon 4.4C3
 
+Cette page décrit l’amorçage historique. La cible J1 exige en plus la preuve d’installation liée à l’inscription et vérifie le secret dérivé. Les preuves existantes conservent leur périmètre. [Contrat cible J1](../security/authentication-j1.md)
+
 Statut de l’implémentation 4.4C3. Activation indépendante, désactivée par défaut et interdite en production. Les appareils supplémentaires, la reconnexion à un appareil historique, le transfert d’identité et la récupération de compte restent hors périmètre. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants pour la production.
 
 ## Audit et organisation

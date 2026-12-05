@@ -20,6 +20,7 @@ import { readHttpConfig } from '../../../src/config.js';
 import { configureHttpTransport } from '../../../src/http-transport.js';
 import { Database } from '../../../src/shared/database/database.js';
 import { DatabaseModule } from '../../../src/shared/database/database.module.js';
+import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';
 import { fixtureBodyLimit, HttpInputFixtureModule } from './fixtures/http-input-fixture.js';
 
@@ -625,6 +626,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     const child = spawn(process.execPath, ['scripts/server.mjs'], {
       env: {
         ...process.env,
+        API_LOG_LEVEL: 'TRACE',
         DATABASE_URL: db.url,
         NODE_ENV: 'test',
         API_HOST: '127.0.0.1',
@@ -672,8 +674,9 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
           throw new Error('Compiled server did not stop');
         }),
       ]);
-      expect(secrets.some((secret) => output.includes(secret))).toBe(false);
-      expect(output).toBe('');
+      expect(safeDiagnosticOutput(output, [...secrets, f.token, f.accountId])).toContainEqual(
+        expect.objectContaining({ event: 'http.request', route: 'session', result: 'success' }),
+      );
       await expect(fetch(`http://127.0.0.1:${port}/health/live`)).rejects.toThrow();
     } finally {
       if (child.exitCode === null && child.signalCode === null) {
