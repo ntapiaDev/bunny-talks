@@ -24,7 +24,7 @@ L’adresse a déjà été vérifiée à l’inscription. Un attaquant disposant
 
 ## Contrat HTTP
 
-Les deux routes privées exigent `Authorization: Bearer s1.<uuid>.<secret>`, une session active et un appareil non révoqué. Aucune annotation `PublicRoute`. `authenticatedSession(request)` restitue le contexte privé établi par le guard : aucune copie du Bearer dans les propriétés de la requête. Le compte V1 doit être celui de cette session ; aucun identifiant d’appareil, de session, ni date d’autorisation client n’est accepté.
+Les deux routes privées exigent un Bearer `s1` historique ou `s2` pour une session active et un appareil non révoqué. La rotation `s2` conserve l’identifiant logique utilisé par l’amorçage. [Sessions J1-D](http-sessions.md#session-logique-j1-d) Aucune annotation `PublicRoute`. `authenticatedSession(request)` restitue le contexte privé établi par le guard : aucune copie du Bearer dans les propriétés de la requête. Le compte V1 doit être celui de cette session ; aucun identifiant d’appareil, de session, ni date d’autorisation client n’est accepté.
 
 `POST /v1/vault/bootstrap` accepte exactement :
 
@@ -93,13 +93,13 @@ Un succès interdit tout nouvel amorçage, même après révocation de tous les 
 
 Après réponse perdue, conserver dans le stockage client approprié l’UUID, le DTO V1, les octets exacts, le digest et la session d’origine. Relire `/receipt` avec une session actuellement valide du même appareil. `unknown` ne prouve pas l’annulation et ne justifie pas de jeter l’opération originale. Le rejeu exact d’activation retrouve le résultat avec le mot de passe actuel vérifié ; il ne crée ni deuxième coffre ni session supplémentaire. La relecture n’exige pas le mot de passe et ne modifie ni coffre, ni reçu, ni association, ni autorisation.
 
-**Écritures HTTP existantes :** le guard avance normalement `Session.lastSeenAt`, et l’admission écrit ses budgets/baux, même en relecture. La session d’origine, son secret et son expiration absolue sont conservés. « Récupération sans création » décrit les écritures d’amorçage, pas une absence totale d’écriture HTTP.
+**Écritures HTTP depuis J1-D.** Le guard et la lecture du reçu laissent l’activité inchangée. L’admission conserve ses écritures de budgets et de baux. Une première activation validée avance l’activité de sa session logique dans le commit qui publie le coffre et autorise l’appareil.
 
 Les associations/reçus ne sont jamais purgés par le module. Leur conservation, ainsi que les identifiants et clés HMAC historiques, est indispensable à l’irréversibilité, à l’idempotence et à la reprise. Aucune suppression ni réaffectation d’UUID n’est introduite.
 
 ## Admission et ressources
 
-`PostgresBootstrapLimits` réutilise uniquement `takePostgresBudget`, avec une table fixe ajoutée à son allowlist. Ses clés sont des HMAC séparés par domaine et portée : IP, compte et appareil ne figurent pas en clair dans les budgets. La source est l’adresse du socket ; `trust proxy` reste désactivé.
+`PostgresBootstrapLimits` réserve une capacité à l’activation et une autre à la relecture. Les clés des compteurs sont des HMAC séparés par domaine et portée. La politique de provenance J1-C canonicalise la source à la frontière HTTP. [Provenance](j1-c-availability.md#frontière-http-et-proxy)
 
 | Variable                               | Défaut | Bornes       |
 | -------------------------------------- | ------ | ------------ |
@@ -112,11 +112,9 @@ Les associations/reçus ne sont jamais purgés par le module. Leur conservation,
 | `VAULT_BOOTSTRAP_HASHES_PER_WINDOW`    | 20     | 1–120        |
 | `VAULT_BOOTSTRAP_CONCURRENCY`          | 2      | 1–2          |
 
-Activation et relecture partagent les quatre budgets de requêtes, ce qui limite aussi les relectures de publications volumineuses. L’activation réserve en plus un budget global de vérifications de mot de passe pour ce domaine ; un candidat invalide ne déclenche pas le KDF. Connexion et inscription gardent leurs budgets indépendants. Le fournisseur natif conserve son plafond local commun de deux KDF serveur par processus.
+Chaque route dispose de huit places HTTP par instance. Les compteurs de source, de compte et d’appareil précèdent le quota commun d’activation dans PostgreSQL. Les relectures ont deux baux dédiés et un quota commun débité avec leur propre bail. Une activation admissible acquiert le bail et le crédit Argon2id après avoir pris une place physique locale. Lors d’une nouvelle mutation, le bail est revérifié sous verrou. La relecture exacte continue de vérifier session, appareil et digest selon le contrat d’origine.
 
-Le budget global précède toute allocation de clés par source/compte/appareil. La consommation partielle survit au refus d’une portée suivante. Un verrou consultatif PostgreSQL sérialise l’acquisition des baux entre instances. Le bail couvre activation et relecture, avec libération en `finally` et expiration en secours. L’échec de libération ne remplace pas un résultat métier acquis. Nettoyage borné à cent anciennes lignes par table et par admission, sans accès aux reçus métier.
-
-Toutes les instances doivent utiliser les mêmes limites et la même clé stable de quotas. Sa rotation redémarre de fait les compteurs et nécessite une gestion opérationnelle. Les baux expirants **ne garantissent pas de plafond physique strict après suspension prolongée d’un processus**. Le dimensionnement et les admissions cumulées des domaines restent à qualifier avant production. Les quotas ne confèrent aucune éligibilité et ne suppriment aucun reçu durable.
+Le nettoyage coopératif traite jusqu’à cent éléments par table à la fois. Les nouvelles clés sont plafonnées même si le nettoyage prend du retard. Les instances partagent limites et clés stables. Un bail expiré et la fin native effective sont deux événements distincts. [Bornes et qualification](j1-c-availability.md)
 
 ## Configuration et clés
 
@@ -138,7 +136,7 @@ Le backend reçoit temporairement mot de passe, Bearer, métadonnées, coffre ch
 
 Structure, contexte, digest et invariants persistés ne prouvent ni authenticité du manifest client, ni déchiffrement, ni possession des clés privées. `authorizedAt` reste une décision serveur. Il n’ouvre ici aucune route de téléchargement, transfert ou ajout d’appareil. Un attaquant détenteur des identifiants peut gagner la première activation. Aucun booléen client n’est présenté comme preuve de sauvegarde de récupération.
 
-La composition mobile utilise les schémas partagés. Le propriétaire de session valide les deux formes strictes du DTO attendu par `GET /v1/session`, conserve la nouvelle révision de credential et fournit au workflow une capacité d’usage exclusif de la session validée. Le Bearer et les métadonnées restent dans deux entrées SecureStore. Un état durable `active` exige une nouvelle validation explicite au démarrage du propriétaire.
+La composition mobile utilise les schémas partagés. Le propriétaire de session valide les deux formes strictes du DTO attendu par `GET /v1/session`, conserve la nouvelle révision de credential et fournit au workflow une capacité d’usage exclusif de la session validée. Les anciens builds utilisaient deux entrées SecureStore. Depuis la correction J1-D, le propriétaire utilise le seul journal sécurisé `s2`, lié à son origine et à sa génération. Le redémarrage exige la validation ou la reprise de session avant accès. [Contrat mobile](mobile-application-http.md#reprise-métier-après-résultat-incertain)
 
 ### Mesures client acceptées à l’étape 2
 
@@ -152,7 +150,7 @@ Les compteurs ci-dessous appartiennent à la révision acceptée `a023f3df5349da
 | Reçu à froid et confirmation durable du résultat |        0 |                   2 / 2 |                           2 / 1 |                   1 |
 | Résultat terminal local à froid                  |        0 |                   1 / 1 |                           1 / 0 |                   0 |
 
-Le test ferme le store initial avant les lectures à froid. L’Argon2id de l’activation reste nécessaire pour prouver l’ouverture de la publication exacte avec le mot de passe fourni à cet appel. Aucun KDF n’est imposé pour la simple lecture du reçu sur un store accessible. Ces comptes ne mesurent ni latence ni batterie sur appareil ; ils ne constituent pas une mesure native.
+Le test ferme le store initial avant les lectures à froid. L’Argon2id de l’activation reste nécessaire pour prouver l’ouverture de la publication exacte avec le mot de passe fourni à cet appel. Aucun KDF n’est imposé pour la simple lecture du reçu sur un store accessible. Ces comptes historiques décrivent les opérations observées sous Node. J1-E ramène la création locale à un KDF et conserve un KDF par vérification d’activation ou de rejeu. [Qualification J1-E](native-argon2-qualification.md#j1-e--correctif-du-pont-et-qualification)
 
 L’étape 3A ajoute la façade expérimentale `createInitialDeviceApplication` aujourd’hui située dans `apps/mobile/src/vault/bootstrap/initial-device-application.ts`. Elle compose les routes existantes d’inscription (`accepted`, puis `account-created`), login/session et amorçage sans ajouter de contrat serveur. Elle ne donne pas le Bearer, le client OpenE2EE ou la capacité du journal aux écrans. La découverte lit la réservation déjà présente dans l’adaptateur Expo, puis inspecte l’état SQLCipher sans le modifier. Une réservation interrompue, un état partiel ou une erreur d’accès ne permet jamais la création automatique d’une nouvelle identité. L’inspection froide ouvre et ferme une fois le store existant, sans KDF ni client OpenE2EE ; pendant une tentative déjà ouverte, la façade lit le journal chaud sans rouvrir SQLCipher. L’initialisation vérifie seulement la réservation avant de déléguer l’unique ouverture à l’initialiseur. Ces comptes décrivent le code testé sous Node, pas une mesure native. L’inspection et les métadonnées locales ne constituent pas une preuve contre un rollback global.
 
@@ -206,7 +204,7 @@ Le propriétaire SQLCipher délivre une capacité d’amorçage immuable qui reg
 
 Le journal SQLCipher garde compte, appareil, session, coffre, UUID, révision attendue, digest et progression. Il se réfère à la publication originale conservée dans le store. La V2 du journal est utilisée pour les nouveaux rejets terminaux et ajoute uniquement le code métier. Les enregistrements V1 restent lisibles. Un rejet V1 est restitué avec son code absent et conservé tel quel. Une réponse serveur corrélée et un résultat terminal relu dans le journal portent des origines distinctes.
 
-La borne de 4 096 unités UTF-16 s’applique avant le décodage JSON et à la valeur proposée au CAS. La découverte utilise un seul décodage puis vérifie la représentation canonique et le rattachement au compte, à l’appareil, au coffre et à la session. Seule une lecture `null` du journal établit son absence. Une valeur trop longue, un JSON invalide ou un champ `sessionId` absent, non textuel ou vide donnent `partial` en découverte. Dans la borne, un objet avec une session non vide qui échoue à la validation donne `divergent`. Dans le workflow, un journal non restaurable donne `STATE` et empêche la création d’une opération. La publication conserve son stockage propre et son digest est vérifié lors de la restauration et de la confirmation du reçu. [Revue des limites V1/V2](mobile-structural-audit.md#suivi-du-lot-4b--journal-et-contexte-de-stockage)
+La borne de 4 096 unités UTF-16 s’applique avant le décodage JSON et à la valeur proposée au CAS. La découverte utilise un seul décodage puis vérifie la représentation canonique et le rattachement au compte, à l’appareil, au coffre et à la session. Seule une lecture `null` du journal établit son absence. Une valeur trop longue, un JSON invalide ou un champ `sessionId` absent, non textuel ou vide donnent `partial` en découverte. Dans la borne, un objet avec une session non vide qui échoue à la validation donne `divergent`. Dans le workflow, un journal non restaurable donne `STATE` et empêche la création d’une opération. La publication conserve son stockage propre et son digest est vérifié lors de la restauration et de la confirmation du reçu. [Revue des limites V1/V2](../audits/mobile-structural-audit.md#suivi-du-lot-4b--journal-et-contexte-de-stockage)
 
 Le workflow acquiert le CAS de préparation puis celui de l’incertitude avant d’émettre l’activation. Une valeur retrouvée durable après une réponse CAS perdue ne confère pas cette acquisition. Un rejeu explicite peut utiliser un état déjà incertain lorsqu’il relit exactement cette valeur sous la garde locale. Un transport incertain, dont une annulation à la frontière HTTP, conserve le journal. Le reçu réutilise l’UUID, la révision et les octets d’origine, et `202 unknown` conserve la possibilité de reprise. Une consultation de reçu indisponible conserve la progression antérieure.
 
@@ -220,7 +218,7 @@ Avant production : revue critique, qualification SDK/KDF, maîtrise TLS/logs, di
 
 Les suites unitaires couvrent schémas, champs interdits, mots de passe, révisions/UUID/base64url, bornes, configuration, erreurs fixes, routes privées, modules et récupération exclusive. Les échanges HTTP utilisent Nest réel, PostgreSQL 18.7 et la création cliente V1 réelle. Les courses emploient plusieurs connexions ; les barrières exécutent d’abord Argon2id réel. Le test de révocation observe l’attente de verrou PostgreSQL avant de libérer la transaction concurrente.
 
-Les suites historiques restent présentes, notamment les scénarios 4.4B de fraîcheur, changement PHC/révision, historiques, concurrence, rollback et issue inconnue. Les assertions HTTP de conservation excluent seulement `lastSeenAt`, normalement avancé par le guard.
+Les suites historiques restent présentes, notamment les scénarios 4.4B de fraîcheur, changement PHC/révision, historiques, concurrence, rollback et issue inconnue. Les assertions historiques de conservation excluaient `lastSeenAt`, alors avancé par le guard. Depuis J1-D, le test de rotation vérifie que la lecture de reçu laisse cette date égale à celle de la première activation.
 
 Vérifications finales du 17 novembre 2026, Node 24.22.2 et pnpm 10.34.9 :
 

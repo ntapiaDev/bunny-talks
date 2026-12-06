@@ -4,13 +4,13 @@ import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { labPath, routes, session } from '../../../qualification/ios-standard-https-lab-plan';
-import { fixtureJson, startFixture } from '../../../qualification/server';
+import { labPath, routes, session } from '../../../qualification/https/ios-standard-https-lab-plan';
+import { fixtureJson, startFixture } from '../../../qualification/https/server';
 
 it('serves the session and same-origin redirect alongside a fixture with the wrong SAN', async () => {
   const directory = join(tmpdir(), 'bunny-https-lab-test-' + crypto.randomUUID());
   try {
-    execFileSync('bash', ['qualification/certificates.sh', directory], { stdio: 'pipe' });
+    execFileSync('bash', ['qualification/https/certificates.sh', directory], { stdio: 'pipe' });
     const ca = readFileSync(join(directory, 'ca.pem'));
     const start = (primaryCertificate: 'server' | 'wrong') =>
       startFixture(directory, 0, '127.0.0.1', {

@@ -6,12 +6,14 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,7 +33,8 @@ beforeAll(() => {
   writeFileSync(join(unrelatedStage, 'sentinel'), 'keep');
   home = join(fixture, 'home');
   sdk = join(fixture, 'sdk');
-  const android = join(fixture, 'repo/apps/mobile/qualification/android');
+  const repo = join(fixture, 'repo');
+  const android = join(repo, 'apps/mobile/qualification/android');
   cpSync(qualification, android, { recursive: true });
   script = join(android, 'build-android.sh');
   const tools = join(sdk, 'build-tools/36.0.0');
@@ -63,19 +66,42 @@ echo 'Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}'
 `,
     { mode: 0o700 },
   );
+  for (const file of [
+    'package.json',
+    'pnpm-workspace.yaml',
+    'pnpm-lock.yaml',
+    'patches/required.patch',
+    'tsconfig.base.json',
+    'tsconfig.bundler.json',
+    'tsconfig.node.json',
+    'packages/example/package.json',
+    'node_modules/.pnpm/lock.yaml',
+    'node_modules/.pnpm/example/android/build.gradle',
+    'apps/mobile/qualification/crypto/android.init.gradle',
+    'apps/mobile/modules/application-https/ios/ApplicationHttpsModule.swift',
+    'apps/mobile/ios/Pods/generated',
+    'apps/mobile/android/app/generated',
+    'apps/mobile/.env.local',
+  ]) {
+    const path = join(repo, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file.endsWith('lock.yaml') ? 'same-lock' : 'fixture');
+  }
+  symlinkSync('.pnpm/example', join(repo, 'node_modules/example'));
+  writeFileSync(join(fixture, 'bin/findmnt'), '#!/bin/sh\necho "${TEST_FS:-ext4}"\n', {
+    mode: 0o700,
+  });
   writeFileSync(
-    join(android, 'stage-android.sh'),
-    `set -eu
-printf '%s' "$1" > '${home}/stage-path'
-mkdir -p "$1/apps/mobile/node_modules/expo/bin" "$1/apps/mobile/qualification/crypto"
-touch "$1/apps/mobile/qualification/crypto/android.init.gradle"
-cp -R '${android}' "$1/apps/mobile/qualification/android"
-cp '${android}/cli' "$1/apps/mobile/node_modules/expo/bin/cli"
-`,
+    join(fixture, 'bin/df'),
+    '#!/bin/sh\nprintf "disk 1000000 1 %s 1%% /\n" "${TEST_FREE_KIB:-999999}"\n',
+    { mode: 0o700 },
   );
+  const expo = join(repo, 'apps/mobile/node_modules/expo/bin');
+  mkdirSync(expo, { recursive: true });
   writeFileSync(
-    join(android, 'cli'),
+    join(expo, 'cli'),
     `const fs = require('node:fs');
+fs.writeFileSync(process.env.HOME + '/stage-path', require('node:path').resolve('../..'));
 if (process.argv.slice(2).join(' ') !== 'prebuild --platform android --no-install' ||
     process.env.EXPO_NO_DOTENV !== '1' || process.env.NODE_OPTIONS || process.env.API_TLS_KEY_FILE ||
     process.env.BUNNY_HTTPS_STANDARD_JSON) process.exit(2);
@@ -277,9 +303,55 @@ function readReport(profile: string) {
 
 function expectOnlyOwnedStageCleaned() {
   const stage = readFileSync(join(home, 'stage-path'), 'utf8');
-  expect(existsSync(stage)).toBe(false);
+  const work = dirname(stage);
+  expect(work).toMatch(/\/\.build\.[^/]+$/u);
+  expect(dirname(work)).toBe(dirname(apk('standard')));
+  expect(existsSync(work)).toBe(false);
   expect(readFileSync(join(unrelatedStage, 'sentinel'), 'utf8')).toBe('keep');
 }
+
+describe('Android private staging', () => {
+  it('returns a private standalone stage and cleans failed copies', () => {
+    const repo = join(fixture, 'repo');
+    const stages = dirname(apk('standard'));
+    const dependency = 'node_modules/.pnpm/example/android/build.gradle';
+    const stage = (args: string[] = [], overrides: Record<string, string> = {}) =>
+      spawnSync('bash', [join(dirname(script), 'stage-android.sh'), ...args], {
+        encoding: 'utf8',
+        env: { ...buildEnvironment(), ...overrides },
+      });
+
+    const autonomous = stage();
+    expect(autonomous.status, autonomous.stderr).toBe(0);
+    const path = autonomous.stdout.trim();
+    expect(dirname(path)).toBe(stages);
+    expect(statSync(path).mode & 0o777).toBe(0o700);
+    for (const excluded of ['ios', 'android', '.env.local']) {
+      expect(existsSync(join(path, 'apps/mobile', excluded))).toBe(false);
+    }
+    expect(
+      existsSync(
+        join(path, 'apps/mobile/modules/application-https/ios/ApplicationHttpsModule.swift'),
+      ),
+    ).toBe(true);
+    writeFileSync(join(path, 'node_modules/example/android/build.gradle'), 'private change');
+    expect(readFileSync(join(repo, dependency), 'utf8')).toBe('fixture');
+    const customRoot = join(fixture, 'stage-location');
+    mkdirSync(customRoot, { mode: 0o700 });
+    const custom = stage([], { TMPDIR: customRoot });
+    expect(custom.status, custom.stderr).toBe(0);
+    expect(dirname(custom.stdout.trim())).toBe(customRoot);
+
+    const before = readdirSync(stages);
+    expect(stage([], { TEST_FS: 'tmpfs' }).stderr).toContain('requires a Linux disk filesystem');
+    expect(stage([], { TEST_FREE_KIB: '1' }).stderr).toContain(
+      'Insufficient or unverified free disk space',
+    );
+    expect(stage([join(unrelatedStage, 'stage')]).stderr).toContain('Invalid Android staging path');
+    expect(readdirSync(stages)).toEqual(before);
+    expect(readFileSync(join(unrelatedStage, 'sentinel'), 'utf8')).toBe('keep');
+  });
+});
 
 describe('Android profile packaging', () => {
   it.each(

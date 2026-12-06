@@ -3,7 +3,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 export class SessionError extends Error {
   public constructor(
-    public readonly code: 'INVALID_INPUT' | 'INVALID_SESSION' | 'UNAVAILABLE' | 'OUTCOME_UNKNOWN',
+    public readonly code:
+      'INVALID_INPUT' | 'INVALID_SESSION' | 'CONFLICT' | 'UNAVAILABLE' | 'OUTCOME_UNKNOWN',
   ) {
     super(code);
     this.name = 'SessionError';
@@ -20,12 +21,15 @@ export function generateDeviceId(): string {
   }
 }
 
-export function parseSessionToken(value: unknown): { id: string; hash: Buffer } {
-  return parseOpaqueToken(value, 's1');
+export function parseSessionToken(value: unknown) {
+  const version = typeof value === 'string' && value.startsWith('s2.') ? 's2' : 's1';
+  return { ...parseOpaqueToken(value, version), version };
 }
+export type ParsedSessionToken = ReturnType<typeof parseSessionToken>;
+
 export function parseOpaqueToken(
   value: unknown,
-  expectedVersion: 's1' | 'r1' | 'e1',
+  expectedVersion: 's1' | 's2' | 'r1' | 'e1' | 'f1' | 'i1',
 ): { id: string; hash: Buffer } {
   if (typeof value !== 'string' || value.length !== 83) throw new SessionError('INVALID_SESSION');
   const [version, id, secret] = value.split('.');
@@ -41,16 +45,16 @@ export function parseOpaqueToken(
   try {
     if (bytes.length !== 32 || bytes.toString('base64url') !== secret)
       throw new SessionError('INVALID_SESSION');
-    return { id, hash: createHash('sha256').update(bytes).digest() };
+    const digest = createHash('sha256');
+    if (expectedVersion === 's2' || expectedVersion === 'f1' || expectedVersion === 'i1')
+      digest.update(expectedVersion + '\0');
+    return { id, hash: digest.update(bytes).digest() };
   } finally {
     bytes.fill(0);
   }
 }
 
-export function generateSessionToken(): { id: string; token: string; hash: Buffer } {
-  return generateOpaqueToken('s1');
-}
-export function generateOpaqueToken(version: 's1' | 'r1' | 'e1'): {
+export function generateOpaqueToken(version: 'r1' | 'e1'): {
   id: string;
   token: string;
   hash: Buffer;

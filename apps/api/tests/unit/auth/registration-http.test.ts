@@ -89,7 +89,7 @@ describe('narrow anonymous registration capability', () => {
     const release = vi.fn(async () => undefined);
     const limits = {
       source: vi.fn(async () => undefined),
-      acquire: vi.fn(async () => release),
+      acquire: vi.fn(async () => ({ id: 'request-lease', release })),
       cleanup: vi.fn(async () => undefined),
     } as unknown as PostgresRegistrationLimits;
     const transport: RegistrationEmailTransport = {
@@ -121,7 +121,8 @@ describe('narrow anonymous registration capability', () => {
         'source',
       ),
     ).toEqual({ status: 'account-created' });
-    expect(f.release).toHaveBeenCalledOnce();
+    expect(f.registration.finalize).toHaveBeenCalledWith(expect.anything(), 'source');
+    expect(f.limits.acquire).not.toHaveBeenCalled();
   });
   it('checks global delivery readiness before considering the email identity', async () => {
     const f = fixture();
@@ -142,6 +143,10 @@ describe('narrow anonymous registration capability', () => {
     expect(await f.service.request({ email: 'a@example.com' }, 'source')).toEqual({
       status: 'accepted',
     });
+    expect(f.registration.requestVerification).toHaveBeenCalledWith(
+      'a@example.com',
+      'request-lease',
+    );
   });
   it('preserves an uncertain database result and always releases admission', async () => {
     const f = fixture();

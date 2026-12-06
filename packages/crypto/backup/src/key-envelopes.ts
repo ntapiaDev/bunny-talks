@@ -1,29 +1,24 @@
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
+import { equalBytes } from '@noble/ciphers/utils.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import canonicalize from 'canonicalize';
 import { visit } from 'jsonc-parser';
 import type { Argon2idProvider } from './argon2-provider.js';
 import { ARGON2ID_V1, nobleArgon2idProvider } from './argon2-provider.js';
-import { decodeBase64Url, encodeBase64Url as encode } from './base64url.js';
+import { decodeFixedBase64Url, encodeBase64Url as encode } from './base64url.js';
+import type { KeyEnvelopeErrorCode } from './key-envelope-error.js';
+import { KeyEnvelopeError } from './key-envelope-error.js';
+import {
+  derivePasswordKeys,
+  encodeEnvelopePassword,
+  PASSWORD_WRAPPING_DOMAIN,
+} from './password-derivation.js';
 import type { CryptographicRandomSource } from './random-source.js';
 
-export type KeyEnvelopeErrorCode =
-  | 'INVALID_INPUT'
-  | 'INVALID_ENVELOPE'
-  | 'UNSUPPORTED_FORMAT'
-  | 'LIMIT_EXCEEDED'
-  | 'CONTEXT_MISMATCH'
-  | 'AUTHENTICATION_FAILED'
-  | 'CRYPTO_UNAVAILABLE';
-
-/** Sanitized failure: no provider exception or secret is retained. */
-export class KeyEnvelopeError extends Error {
-  public constructor(public readonly code: KeyEnvelopeErrorCode) {
-    super(code);
-    this.name = 'KeyEnvelopeError';
-  }
-}
+export type { KeyEnvelopeErrorCode } from './key-envelope-error.js';
+export { KeyEnvelopeError } from './key-envelope-error.js';
+export { encodeEnvelopePassword } from './password-derivation.js';
 export interface KeyEnvelopeContext {
   readonly account: string;
   readonly vaultId: string;
@@ -76,7 +71,15 @@ const commonFields = [
   'outputBytes',
 ];
 const passwordFields = ['memoryKiB', 'passes', 'parallelism', 'kdfVersion'];
-const domain = (access: Access) => `bunny-talks/key-envelope/${access}/v1/wrapping-key`;
+const recoveryDomain = 'bunny-talks/key-envelope/recovery/v1/wrapping-key';
+const domain = (access: Access) =>
+  access === 'password' ? PASSWORD_WRAPPING_DOMAIN : recoveryDomain;
+const passwordParameters = {
+  memoryKiB: ARGON2ID_V1.memoryKiB,
+  passes: ARGON2ID_V1.passes,
+  parallelism: ARGON2ID_V1.parallelism,
+  kdfVersion: ARGON2ID_V1.version,
+};
 const profile = (access: Access) =>
   access === 'password'
     ? 'argon2id-64m-t3-p4-hkdf-sha256-xchacha20poly1305-v1'
@@ -96,15 +99,7 @@ function canonical(value: unknown): string {
   return result;
 }
 function decode(value: unknown, length: number): Uint8Array {
-  if (
-    typeof value !== 'string' ||
-    value.length !== Math.ceil((length * 4) / 3) ||
-    !/^[A-Za-z0-9_-]+$/.test(value)
-  )
-    return fail('INVALID_INPUT');
-  const bytes = decodeBase64Url(value);
-  if (encode(bytes) !== value) return fail('INVALID_INPUT');
-  return bytes;
+  return decodeFixedBase64Url(value, length) ?? fail('INVALID_INPUT');
 }
 function copy(bytes: Uint8Array, length: number): Uint8Array {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength !== length) return fail('INVALID_INPUT');
@@ -118,21 +113,6 @@ export function snapshotKeyEnvelopeContext(value: KeyEnvelopeContext): KeyEnvelo
   if (typeof account !== 'string' || !/^[!-~]{1,128}$/.test(account)) return fail('INVALID_INPUT');
   decode(vaultId, 16);
   return { account, vaultId };
-}
-export function encodeEnvelopePassword(password: string): Uint8Array {
-  if (
-    typeof password !== 'string' ||
-    password.length === 0 ||
-    password.length > 1024 ||
-    /[\uD800-\uDFFF]/u.test(password)
-  )
-    return fail('INVALID_INPUT');
-  const bytes = encoder.encode(password);
-  if (bytes.length > 1024) {
-    bytes.fill(0);
-    return fail('LIMIT_EXCEEDED');
-  }
-  return bytes;
 }
 export async function fillRandomBytes(
   length: number,
@@ -157,29 +137,6 @@ export const generateRecoveryKey = (random: CryptographicRandomSource): Promise<
 export async function generateVaultId(random: CryptographicRandomSource): Promise<string> {
   return encode(await fillRandomBytes(16, random));
 }
-async function passwordKey(
-  bytes: Uint8Array,
-  salt: Uint8Array,
-  provider: Argon2idProvider = nobleArgon2idProvider,
-): Promise<Uint8Array> {
-  let root: Uint8Array | undefined;
-  try {
-    root = await provider.derive(bytes, salt, ARGON2ID_V1);
-    if (
-      !(root instanceof Uint8Array) ||
-      root.length !== 32 ||
-      root.buffer === bytes.buffer ||
-      root.buffer === salt.buffer
-    )
-      return fail('CRYPTO_UNAVAILABLE');
-    return hkdf(sha256, root, salt, encoder.encode(domain('password')), 32);
-  } catch {
-    return fail('CRYPTO_UNAVAILABLE');
-  } finally {
-    if (root instanceof Uint8Array && root.buffer !== bytes.buffer && root.buffer !== salt.buffer)
-      root.fill(0);
-  }
-}
 /** Returned key is sensitive and belongs to the caller. No input buffer is mutated. */
 export async function derivePasswordWrappingKey(
   password: string,
@@ -190,7 +147,7 @@ export async function derivePasswordWrappingKey(
   let snapshot: Uint8Array | undefined;
   try {
     snapshot = copy(salt, 16);
-    return await passwordKey(bytes, snapshot, provider);
+    return (await derivePasswordKeys(bytes, snapshot, provider)).wrappingKey;
   } finally {
     bytes.fill(0);
     snapshot?.fill(0);
@@ -201,7 +158,7 @@ export function deriveRecoveryWrappingKey(recoveryKey: Uint8Array, salt: Uint8Ar
   let snapshot: Uint8Array | undefined;
   try {
     snapshot = copy(salt, 16);
-    return hkdf(sha256, key, snapshot, encoder.encode(domain('recovery')), 32);
+    return hkdf(sha256, key, snapshot, encoder.encode(recoveryDomain), 32);
   } catch (error) {
     if (error instanceof KeyEnvelopeError) throw error;
     return fail('CRYPTO_UNAVAILABLE');
@@ -220,10 +177,12 @@ async function create(
   metadata: KeyEnvelopeMetadata,
   random: CryptographicRandomSource,
   provider: Argon2idProvider = nobleArgon2idProvider,
-): Promise<Uint8Array> {
+  verification?: { credentialSalt: Uint8Array | undefined },
+): Promise<{ envelope: Uint8Array; credentialSecret: Uint8Array | undefined }> {
   const master = copy(masterKey, 32);
   let secretBytes: Uint8Array | undefined;
   let key: Uint8Array | undefined;
+  let credentialSecret: Uint8Array | undefined;
   try {
     const expected = snapshotKeyEnvelopeContext(metadata);
     const revision = metadata.revision;
@@ -232,7 +191,7 @@ async function create(
       access === 'password'
         ? encodeEnvelopePassword(secret as string)
         : copy(secret as Uint8Array, 32);
-    const salt = await fillRandomBytes(16, random);
+    const salt = verification?.credentialSalt ?? (await fillRandomBytes(16, random));
     const nonce = await fillRandomBytes(24, random);
     const header: Header = {
       ...expected,
@@ -245,17 +204,41 @@ async function create(
       salt: encode(salt),
       nonce: encode(nonce),
       outputBytes: 32,
-      ...(access === 'password'
-        ? { memoryKiB: 65536, passes: 3, parallelism: 4, kdfVersion: 19 }
-        : {}),
+      ...(access === 'password' ? passwordParameters : {}),
     };
-    key =
-      access === 'password'
-        ? await passwordKey(secretBytes, salt, provider)
-        : deriveRecoveryWrappingKey(secretBytes, salt);
+    if (access === 'password') {
+      ({ wrappingKey: key, credentialSecret } = await derivePasswordKeys(
+        secretBytes,
+        salt,
+        provider,
+        verification?.credentialSalt !== undefined,
+      ));
+    } else {
+      key = deriveRecoveryWrappingKey(secretBytes, salt);
+    }
     const ciphertext = xchacha20poly1305(key, nonce, aad(header)).encrypt(master);
-    return encoder.encode(canonical({ ciphertext: encode(ciphertext), header }));
+    const envelope = encoder.encode(canonical({ ciphertext: encode(ciphertext), header }));
+    if (verification) {
+      const validated = validatePasswordKeyEnvelope(envelope);
+      if (!validated.ok) return fail(validated.code);
+      const serialized = validated.envelope;
+      if (
+        serialized.header.account !== expected.account ||
+        serialized.header.vaultId !== expected.vaultId ||
+        serialized.header.revision !== revision ||
+        serialized.header.salt !== encode(salt)
+      )
+        return fail('CONTEXT_MISMATCH');
+      const recovered = decrypt(serialized, key);
+      try {
+        if (!equalBytes(recovered, master)) return fail('AUTHENTICATION_FAILED');
+      } finally {
+        recovered.fill(0);
+      }
+    }
+    return { envelope, credentialSecret };
   } catch (error) {
+    credentialSecret?.fill(0);
     if (error instanceof KeyEnvelopeError) throw error;
     return fail('CRYPTO_UNAVAILABLE');
   } finally {
@@ -264,22 +247,35 @@ async function create(
     key?.fill(0);
   }
 }
-export function createPasswordKeyEnvelope(
+export async function createPasswordKeyEnvelope(
   masterKey: Uint8Array,
   password: string,
   metadata: KeyEnvelopeMetadata,
   random: CryptographicRandomSource,
   provider: Argon2idProvider = nobleArgon2idProvider,
 ): Promise<Uint8Array> {
-  return create('password', masterKey, password, metadata, random, provider);
+  return (await create('password', masterKey, password, metadata, random, provider)).envelope;
 }
-export function createRecoveryKeyEnvelope(
+
+/** Reopens the serialized envelope immediately using the same operation's wrapping key. */
+export function createVerifiedPasswordKeyEnvelope(
+  masterKey: Uint8Array,
+  password: string,
+  metadata: KeyEnvelopeMetadata,
+  random: CryptographicRandomSource,
+  provider: Argon2idProvider,
+  credentialSalt?: Uint8Array,
+) {
+  return create('password', masterKey, password, metadata, random, provider, { credentialSalt });
+}
+
+export async function createRecoveryKeyEnvelope(
   masterKey: Uint8Array,
   recoveryKey: Uint8Array,
   metadata: KeyEnvelopeMetadata,
   random: CryptographicRandomSource,
 ): Promise<Uint8Array> {
-  return create('recovery', masterKey, recoveryKey, metadata, random);
+  return (await create('recovery', masterKey, recoveryKey, metadata, random)).envelope;
 }
 function validate(input: Uint8Array, access: Access): KeyEnvelopeValidation {
   try {
@@ -347,10 +343,10 @@ function validate(input: Uint8Array, access: Access): KeyEnvelopeValidation {
       return fail('INVALID_ENVELOPE');
     if (
       access === 'password' &&
-      (header.memoryKiB !== 65536 ||
-        header.passes !== 3 ||
-        header.parallelism !== 4 ||
-        header.kdfVersion !== 19)
+      (header.memoryKiB !== passwordParameters.memoryKiB ||
+        header.passes !== passwordParameters.passes ||
+        header.parallelism !== passwordParameters.parallelism ||
+        header.kdfVersion !== passwordParameters.kdfVersion)
     )
       return fail('INVALID_ENVELOPE');
     decode(header.salt, 16);
@@ -377,6 +373,19 @@ export const validatePasswordKeyEnvelope = (input: Uint8Array): KeyEnvelopeValid
   validate(input, 'password');
 export const validateRecoveryKeyEnvelope = (input: Uint8Array): KeyEnvelopeValidation =>
   validate(input, 'recovery');
+
+function decrypt({ header, ciphertext }: StructuralKeyEnvelope, key: Uint8Array): Uint8Array {
+  try {
+    return xchacha20poly1305(key, decode(header.nonce, 24), aad(header)).decrypt(
+      decode(ciphertext, 48),
+    );
+  } catch (error) {
+    // Version-pinned Noble 2.4.0 exposes no typed authentication failure.
+    if (error instanceof Error && error.message === 'invalid tag')
+      return fail('AUTHENTICATION_FAILED');
+    return fail('CRYPTO_UNAVAILABLE');
+  }
+}
 async function open(
   access: Access,
   input: Uint8Array,
@@ -390,7 +399,7 @@ async function open(
     const validation = validate(input, access);
     if (!validation.ok) return validation;
     const expected = snapshotKeyEnvelopeContext(expectedContext);
-    const { header, ciphertext } = validation.envelope;
+    const { header } = validation.envelope;
     if (expected.account !== header.account || expected.vaultId !== header.vaultId)
       return fail('CONTEXT_MISMATCH');
     secretBytes =
@@ -400,21 +409,9 @@ async function open(
     const salt = decode(header.salt, 16);
     key =
       access === 'password'
-        ? await passwordKey(secretBytes, salt, provider)
+        ? (await derivePasswordKeys(secretBytes, salt, provider)).wrappingKey
         : deriveRecoveryWrappingKey(secretBytes, salt);
-    try {
-      return {
-        ok: true,
-        masterKey: xchacha20poly1305(key, decode(header.nonce, 24), aad(header)).decrypt(
-          decode(ciphertext, 48),
-        ),
-      };
-    } catch (error) {
-      // Version-pinned Noble 2.4.0 exposes no typed authentication failure.
-      if (error instanceof Error && error.message === 'invalid tag')
-        return fail('AUTHENTICATION_FAILED');
-      return fail('CRYPTO_UNAVAILABLE');
-    }
+    return { ok: true, masterKey: decrypt(validation.envelope, key) };
   } catch (error) {
     return {
       ok: false,

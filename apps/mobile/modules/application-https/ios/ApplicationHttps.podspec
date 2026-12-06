@@ -17,7 +17,7 @@ Pod::Spec.new do |s|
   bundle = JSON.parse(File.read(File.join(mobile, 'app.json'))).dig('expo', 'ios', 'bundleIdentifier')
   entry = JSON.parse(File.read(File.join(mobile, 'package.json')))['main']
   qualification_bundle = bundle == 'fr.bunnytalks.mobile.httpsqualification.urlsession'
-  qualification_entry = entry == 'qualification/standard-json-entry.tsx'
+  qualification_entry = entry == 'qualification/https/standard-json-entry.tsx'
   if qualification_bundle != qualification_entry
     raise 'URLSession qualification requires its dedicated app identity and entry point.'
   end

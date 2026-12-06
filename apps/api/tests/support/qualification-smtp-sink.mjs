@@ -7,7 +7,7 @@ import { createSecureContext } from 'node:tls';
 import { pathToFileURL } from 'node:url';
 import { SMTPServer } from 'smtp-server';
 import { loadLocalEnv } from '../../scripts/local-env.mjs';
-import { assertQualificationServerFiles } from '../../src/qualification-tls-files.ts';
+import { assertQualificationServerFiles } from '../../src/shared/http/qualification-tls.ts';
 
 const host = '127.0.0.1';
 const smtpPort = 2465;

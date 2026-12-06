@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { LoginResponse, SessionDto, SessionIdentityDto } from '@bunny-talks/contracts';
+import type { SessionDto, SessionIssueReceipt } from '@bunny-talks/contracts';
 import { databaseRevisionSchema } from './vault-publication.schema.js';
 
 const accountId = z.string().regex(/^[!-~]{1,128}$/);
@@ -24,23 +24,54 @@ export const sessionDtoSchema = sessionIdentityDtoSchema.extend({
   credentialRevision: databaseRevisionSchema,
 }) satisfies z.ZodType<SessionDto>;
 
-export const sessionTokenSchema = z
-  .string()
-  .regex(
-    /^s1\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$/,
-  )
-  .refine((value) => 'AEIMQUYcgkosw048'.includes(value.at(-1)!));
-export const loginResponseSchema = z
-  .strictObject({ sessionToken: sessionTokenSchema, session: sessionIdentityDtoSchema })
-  .superRefine((response, context) => {
-    if (response.sessionToken.split('.')[1] !== response.session.sessionId) {
-      context.addIssue({
-        code: 'custom',
-        path: ['session', 'sessionId'],
-        message: 'Session token mismatch',
-      });
-    }
-  }) satisfies z.ZodType<LoginResponse>;
+const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
+function opaqueToken(version: string) {
+  return z
+    .string()
+    .length(83)
+    .regex(new RegExp(`^(?:${version})\\.${uuid}\\.[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$`));
+}
+export const sessionTokenSchema = opaqueToken('s1|s2');
+export const accessCandidateSchema = opaqueToken('s2');
+export const refreshTokenSchema = opaqueToken('f1');
+export const installationTokenSchema = opaqueToken('i1');
+const generation = z.number().int().min(1).max(2147483647);
+export const sessionCandidatesSchema = z
+  .strictObject({
+    access: accessCandidateSchema,
+    refresh: refreshTokenSchema,
+    preparedAt: z.number().int().min(0).max(8_640_000_000_000_000),
+  })
+  .refine(
+    (value) =>
+      value.access.split('.')[1] === value.refresh.split('.')[1] &&
+      value.access.slice(-43) !== value.refresh.slice(-43),
+  );
 
-export const sessionIdentityResponseSchema =
-  sessionIdentityDtoSchema satisfies z.ZodType<SessionIdentityDto>;
+export const installationSchema = z.strictObject({ installation: installationTokenSchema });
+export const sessionRotationProofSchema = installationSchema.extend({
+  refresh: refreshTokenSchema,
+  generation,
+});
+export const sessionRenewSchema = sessionRotationProofSchema.extend({
+  candidates: sessionCandidatesSchema,
+});
+export const sessionRecoverSchema = installationSchema.extend({
+  candidates: sessionCandidatesSchema,
+  previous: sessionRotationProofSchema.omit({ installation: true }).optional(),
+});
+export const sessionLogoutSchema = sessionRotationProofSchema.extend({ operationId: sessionId });
+export const sessionIssueReceiptSchema = z.strictObject({
+  operationId: sessionId,
+  generation,
+  session: sessionIdentityDtoSchema,
+}) satisfies z.ZodType<SessionIssueReceipt>;
+export const sessionRecoveryResponseSchema = z.discriminatedUnion('status', [
+  z.strictObject({ status: z.literal('committed'), receipt: sessionIssueReceiptSchema }),
+  z.strictObject({ status: z.literal('missing') }),
+  z.strictObject({ status: z.literal('candidates-expired') }),
+  z.strictObject({ status: z.literal('superseded') }),
+]);
+export const sessionLogoutResponseSchema = z.strictObject({
+  status: z.enum(['committed', 'missing']),
+});

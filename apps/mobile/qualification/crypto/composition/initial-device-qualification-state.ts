@@ -22,7 +22,7 @@ export type InitialDeviceQualificationState = {
   generatedKeyVisible: boolean;
 };
 
-export type InitialDeviceQualificationAction =
+type InitialDeviceQualificationAction =
   | { readonly type: 'email'; readonly value: string }
   | { readonly type: 'verification-token'; readonly value: string }
   | { readonly type: 'password'; readonly value: string }

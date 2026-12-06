@@ -2,6 +2,11 @@ import { Buffer } from 'node:buffer';
 import * as crypto from 'node:crypto';
 import { encodeEnvelopePassword } from '@bunny-talks/crypto-backup';
 import { diagnostics } from '../shared/observability/diagnostics.js';
+import {
+  recordAdmission,
+  recordKdfCallback,
+  recordKdfSubmission,
+} from '../shared/observability/http-diagnostics.js';
 
 type PasswordVerifierErrorCode =
   'INVALID_PASSWORD' | 'INVALID_VERIFIER' | 'CRYPTO_UNAVAILABLE' | 'BUSY';
@@ -20,6 +25,7 @@ let active = 0;
 const maxConcurrent = 2;
 
 type ParsedVerifier = { salt: Buffer; hash: Buffer };
+export type ReservePasswordStart = () => Promise<Date>;
 
 function parseVerifier(value: unknown): ParsedVerifier {
   if (typeof value !== 'string' || value.length > 128) {
@@ -61,7 +67,11 @@ export function passwordVerifierNeedsRehash(value: unknown): boolean {
   return false;
 }
 
-async function derive(password: string, salt: Buffer): Promise<Buffer> {
+async function derive(
+  password: string,
+  salt: Buffer,
+  reserve?: ReservePasswordStart,
+): Promise<Buffer> {
   let bytes: Uint8Array;
   try {
     bytes = encodeEnvelopePassword(password);
@@ -71,44 +81,63 @@ async function derive(password: string, salt: Buffer): Promise<Buffer> {
   if (active >= maxConcurrent) {
     bytes.fill(0);
     diagnostics.emit('WARN', { event: 'kdf.error', reason: 'busy' });
+    recordAdmission('kdf_busy');
     throw new PasswordVerifierError('BUSY');
   }
   active++;
   try {
-    return await new Promise<Buffer>((resolve, reject) => {
-      crypto.argon2(
-        'argon2id',
-        {
-          message: bytes,
-          nonce: salt,
-          parallelism: 1,
-          tagLength: 32,
-          memory: 19456,
-          passes: 2,
-        },
-        (error, result) => {
-          const output: unknown = result;
-          if (error || !Buffer.isBuffer(output) || output.length !== 32) {
-            if (ArrayBuffer.isView(output)) {
-              new Uint8Array(output.buffer, output.byteOffset, output.byteLength).fill(0);
-            } else if (output instanceof ArrayBuffer) {
-              new Uint8Array(output).fill(0);
-            }
-            reject(new Error('CRYPTO_UNAVAILABLE'));
-          } else resolve(output);
-        },
-      );
-    });
-  } catch {
-    diagnostics.emit('ERROR', { event: 'kdf.error', reason: 'unavailable' });
-    throw new PasswordVerifierError('CRYPTO_UNAVAILABLE');
+    const expiresAt = reserve ? await reserve() : undefined;
+    if (expiresAt) recordAdmission('kdf_reserved');
+    try {
+      return await new Promise<Buffer>((resolve, reject) => {
+        if (expiresAt && Date.now() >= expiresAt.getTime()) {
+          recordAdmission('kdf_lease_expired');
+          reject(new PasswordVerifierError('BUSY'));
+          return;
+        }
+        const submittedAt = performance.now();
+        crypto.argon2(
+          'argon2id',
+          {
+            message: bytes,
+            nonce: salt,
+            parallelism: 1,
+            tagLength: 32,
+            memory: 19456,
+            passes: 2,
+          },
+          (error, result) => {
+            recordKdfCallback((performance.now() - submittedAt) / 1000);
+            if (expiresAt && Date.now() >= expiresAt.getTime())
+              recordAdmission('kdf_lease_expired');
+            const output: unknown = result;
+            if (error || !Buffer.isBuffer(output) || output.length !== 32) {
+              if (ArrayBuffer.isView(output)) {
+                new Uint8Array(output.buffer, output.byteOffset, output.byteLength).fill(0);
+              } else if (output instanceof ArrayBuffer) {
+                new Uint8Array(output).fill(0);
+              }
+              reject(new Error('CRYPTO_UNAVAILABLE'));
+            } else resolve(output);
+          },
+        );
+        recordKdfSubmission();
+      });
+    } catch (error) {
+      if (error instanceof PasswordVerifierError) throw error;
+      diagnostics.emit('ERROR', { event: 'kdf.error', reason: 'unavailable' });
+      throw new PasswordVerifierError('CRYPTO_UNAVAILABLE');
+    }
   } finally {
     bytes.fill(0);
     active--;
   }
 }
 
-export async function createPasswordVerifier(password: string): Promise<string> {
+export async function createPasswordVerifier(
+  password: string,
+  reserve?: ReservePasswordStart,
+): Promise<string> {
   let salt: Buffer;
   try {
     salt = crypto.randomBytes(16);
@@ -117,7 +146,7 @@ export async function createPasswordVerifier(password: string): Promise<string> 
     throw new PasswordVerifierError('CRYPTO_UNAVAILABLE');
   }
   try {
-    const hash = await derive(password, salt);
+    const hash = await derive(password, salt, reserve);
     try {
       return `${prefix}${salt.toString('base64').replace(/=+$/, '')}$${hash.toString('base64').replace(/=+$/, '')}`;
     } finally {
@@ -128,10 +157,14 @@ export async function createPasswordVerifier(password: string): Promise<string> 
   }
 }
 
-export async function verifyPassword(password: string, verifier: unknown): Promise<boolean> {
+export async function verifyPassword(
+  password: string,
+  verifier: unknown,
+  reserve?: ReservePasswordStart,
+): Promise<boolean> {
   const { salt, hash } = parseVerifier(verifier);
   try {
-    const actual = await derive(password, salt);
+    const actual = await derive(password, salt, reserve);
     try {
       return crypto.timingSafeEqual(hash, actual);
     } finally {

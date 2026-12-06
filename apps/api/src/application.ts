@@ -20,7 +20,7 @@ export async function createHttpApplication(
     ...(httpsOptions ? { httpsOptions } : {}),
   });
   try {
-    configureHttpTransport(app);
+    configureHttpTransport(app, config.provenance);
     await app.init();
     // Startup checks connectivity; liveness deliberately makes no database query.
     try {

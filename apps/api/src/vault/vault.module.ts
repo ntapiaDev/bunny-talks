@@ -22,18 +22,19 @@ export class VaultModule implements NestModule {
         {
           provide: BootstrapHttpService,
           inject: [Database],
-          useFactory: (database: Database) =>
-            new BootstrapHttpService(
-              config
-                ? {
-                    bootstrap: new PostgresInitialDeviceBootstrap(
-                      database.client,
-                      new PostgresVaultRepository(database.client, config.keys),
-                    ),
-                    limits: new PostgresBootstrapLimits(database.client, config),
-                  }
-                : undefined,
-            ),
+          useFactory: (database: Database) => {
+            if (!config) return new BootstrapHttpService();
+            const limits = new PostgresBootstrapLimits(database.client, config);
+            return new BootstrapHttpService({
+              bootstrap: new PostgresInitialDeviceBootstrap(
+                database.client,
+                new PostgresVaultRepository(database.client, config.keys),
+                undefined,
+                limits,
+              ),
+              limits,
+            });
+          },
         },
       ],
       exports: [],
@@ -43,7 +44,7 @@ export class VaultModule implements NestModule {
   public configure(consumer: MiddlewareConsumer): void {
     for (const path of ['/v1/vault/bootstrap', '/v1/vault/bootstrap/receipt']) {
       consumer
-        .apply(jsonBodyPolicy(bootstrapMaxBodyBytes), exactJsonRoutePolicy(path, ['POST']))
+        .apply(jsonBodyPolicy(bootstrapMaxBodyBytes, 8), exactJsonRoutePolicy(path, ['POST']))
         .forRoutes({ path: path.slice(1), method: RequestMethod.ALL });
     }
   }

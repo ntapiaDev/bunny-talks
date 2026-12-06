@@ -39,12 +39,12 @@ describe('explicit Argon2 injection', () => {
       random,
       provider,
     );
-    expect(calls).toBe(2);
+    expect(calls).toBe(1);
     expect(new TextDecoder().decode(publication)).toBe(nativeVector.publication);
     const opened = await openAccountVaultWithPassword(publication, password, context, provider);
     expect(opened.ok).toBe(true);
     if (opened.ok) opened.plaintext.fill(0);
-    expect(calls).toBe(3);
+    expect(calls).toBe(2);
     const next = await rewrapAccountVaultPassword(
       publication,
       context,
@@ -53,7 +53,7 @@ describe('explicit Argon2 injection', () => {
       random,
       provider,
     );
-    expect(calls).toBe(6);
+    expect(calls).toBe(4);
     const final = await rewrapAccountVaultPassword(
       next,
       context,
@@ -62,7 +62,7 @@ describe('explicit Argon2 injection', () => {
       random,
       provider,
     );
-    expect(calls).toBe(8);
+    expect(calls).toBe(5);
     const before = JSON.parse(new TextDecoder().decode(publication));
     const after = JSON.parse(new TextDecoder().decode(final));
     expect(after.content).toBe(before.content);
@@ -71,7 +71,7 @@ describe('explicit Argon2 injection', () => {
     expect(restored.ok).toBe(true);
     if (restored.ok) restored.plaintext.fill(0);
   }, 120000);
-  it('returns no rewrapped candidate on a failed internal verification and preserves its input', async () => {
+  it('returns no rewrapped candidate on a failed new password derivation and preserves its input', async () => {
     const random = {
       async fill(bytes: Uint8Array) {
         randomFillSync(bytes);
@@ -94,7 +94,7 @@ describe('explicit Argon2 injection', () => {
     let calls = 0;
     const failing: Argon2idProvider = {
       async derive() {
-        if (++calls === 3) throw new Error('native allocation failure');
+        if (++calls === 2) throw new Error('native allocation failure');
         return new Uint8Array(32);
       },
     };
@@ -108,15 +108,15 @@ describe('explicit Argon2 injection', () => {
         failing,
       ),
     ).rejects.toMatchObject({ code: 'CRYPTO_UNAVAILABLE' });
-    expect(calls).toBe(3);
+    expect(calls).toBe(2);
     expect(publication).toEqual(before);
   });
-  it('fails closed if the injected provider fails during creation self-check; never returns a publication', async () => {
+  it('fails closed if the injected provider fails during creation; never returns a publication', async () => {
     let calls = 0;
     const provider: Argon2idProvider = {
       async derive() {
-        if (++calls === 2) throw new Error('secret detail');
-        return new Uint8Array(32);
+        calls++;
+        throw new Error('secret detail');
       },
     };
     await expect(
@@ -133,7 +133,7 @@ describe('explicit Argon2 injection', () => {
         provider,
       ),
     ).rejects.toMatchObject({ code: 'CRYPTO_UNAVAILABLE' });
-    expect(calls).toBe(2);
+    expect(calls).toBe(1);
     const failed = await openAccountVaultWithPassword(
       encoder.encode(vector.publication),
       vector.password,

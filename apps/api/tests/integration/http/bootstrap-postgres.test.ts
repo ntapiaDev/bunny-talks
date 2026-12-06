@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,9 +9,11 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sessionIssueReceiptSchema } from '@bunny-talks/validation';
 import type { PrismaClient } from '../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../scripts/local-env.mjs';
 import { createHttpApplication } from '../../../src/application.js';
+import { PostgresLoginLimits } from '../../../src/auth/login/postgres-login-limits.js';
 import * as passwords from '../../../src/auth/password-verifier.js';
 import { PostgresSessionRepository } from '../../../src/auth/sessions/postgres-session-repository.js';
 import { Database } from '../../../src/shared/database/database.js';
@@ -23,7 +25,11 @@ import { publicationDigest } from '../../../src/vault/publication-digest.js';
 import { bootstrapMaxBodyBytes } from '../../../src/vault/vault.module.js';
 import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { expectKnownLengthResponse } from '../../support/known-length-response.js';
-import { loginTestConfig, registeredLoginAccount } from '../../support/login-fixture.js';
+import {
+  installationCandidates,
+  loginTestConfig,
+  registeredLoginAccount,
+} from '../../support/login-fixture.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';
 import {
   bootstrapEnvironment,
@@ -90,6 +96,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
   }, 30000);
   beforeEach(async () => {
     await client.bootstrapBudget.deleteMany();
+    await client.receiptBudget.deleteMany();
     await client.bootstrapLease.deleteMany();
     await client.loginBudget.deleteMany();
     await client.loginLease.deleteMany();
@@ -114,19 +121,17 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     });
   }
   async function login(account: Awaited<ReturnType<typeof registeredLoginAccount>>, origin = base) {
+    const prepared = installationCandidates();
     const response = await fetch(`${origin}/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: account.email, password: account.password }),
+      body: JSON.stringify({ email: account.email, password: account.password, ...prepared }),
     });
     expect(response.status).toBe(201);
-    const result = (await response.json()) as {
-      sessionToken: string;
-      session: { sessionId: string; deviceId: string; deviceState: string };
-    };
+    const result = sessionIssueReceiptSchema.parse(await response.json());
     expect(result.session.deviceState).toBe('pending');
-    secrets.push(result.sessionToken);
-    return result;
+    secrets.push(prepared.installation, prepared.candidates.refresh, prepared.candidates.access);
+    return { ...result, ...prepared, sessionToken: prepared.candidates.access };
   }
   async function fixture(size = 32) {
     const account = await registeredLoginAccount(client);
@@ -156,7 +161,6 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
       operations: await client.vaultOperation.findMany({ where: { accountId } }),
       bindings: await client.initialBootstrapOperation.findMany({ where: { accountId } }),
       devices: await client.device.findMany({ where: { accountId }, orderBy: { id: 'asc' } }),
-      // The existing guard advances inactivity; bootstrap preserves every other field.
       sessions: await client.session.findMany({
         where: { accountId },
         orderBy: { id: 'asc' },
@@ -188,6 +192,77 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
       }),
     ).toEqual(committed);
     expect(await snapshot(f.account.accountId)).toEqual(after);
+  });
+  it('allows the original device to read its bootstrap receipt after access rotation without touching activity', async () => {
+    const account = await registeredLoginAccount(client);
+    const token = (version: string, id: string) =>
+      `${version}.${id}.${randomBytes(32).toString('base64url')}`;
+    const createCandidates = (id = randomUUID()) => ({
+      access: token('s2', id),
+      refresh: token('f1', id),
+      preparedAt: Date.now(),
+    });
+    const input = {
+      email: account.email,
+      password: account.password,
+      installation: token('i1', randomUUID()),
+      candidates: createCandidates(),
+    };
+    const credentials = await fetch(`${base}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    expect(credentials.status).toBe(201);
+    const original = sessionIssueReceiptSchema.parse(await credentials.json());
+    const sessionId = original.session.sessionId;
+    const body = await clientBootstrapInput(account.accountId, account.password, 32);
+    secrets.push(
+      input.installation,
+      input.candidates.access,
+      input.candidates.refresh,
+      body.password,
+    );
+    const before = await client.session.findUniqueOrThrow({ where: { id: sessionId } });
+    const committed = await result(await post(body, input.candidates.access), 200, {
+      status: 'committed',
+    });
+    const activated = await client.session.findUniqueOrThrow({ where: { id: sessionId } });
+    expect(activated.lastSeenAt.getTime()).toBeGreaterThan(before.lastSeenAt.getTime());
+    await client.session.update({
+      where: { id: sessionId },
+      data: { expiresAt: new Date(Date.now() + 30_000) },
+    });
+    const candidates = createCandidates();
+    secrets.push(candidates.access, candidates.refresh);
+    const rotation = await fetch(`${base}/v1/session/renew`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        installation: input.installation,
+        refresh: input.candidates.refresh,
+        generation: 1,
+        candidates,
+      }),
+    });
+    expect(rotation.status).toBe(200);
+    expect(sessionIssueReceiptSchema.parse(await rotation.json())).toMatchObject({
+      generation: 2,
+      session: { sessionId, deviceState: 'authorized' },
+    });
+    await failure(
+      await post(receipt(body), input.candidates.access, '/receipt'),
+      401,
+      'UNAUTHORIZED',
+    );
+    expect(
+      await result(await post(receipt(body), candidates.access, '/receipt'), 200, {
+        status: 'committed',
+      }),
+    ).toEqual(committed);
+    expect(
+      (await client.session.findUniqueOrThrow({ where: { id: sessionId } })).lastSeenAt,
+    ).toEqual(activated.lastSeenAt);
   });
   it('persists a business rejection without authorization and recovers it without a password or KDF', async () => {
     const f = await fixture();
@@ -683,13 +758,14 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
       await second.close();
     }
   });
-  it('bounds receipt admission and shared concurrency without losing existing receipts', async () => {
+  it('reserves receipt slots independently of activation without losing the receipt', async () => {
     const f = await fixture();
     await result(await post(f.body, f.sessionToken), 200, { status: 'committed' });
     await client.bootstrapBudget.deleteMany();
     const constrained = await application({
       ...bootstrapTestConfig(),
       requestsPerAccount: 1,
+      requestsGlobally: 1,
       concurrency: 1,
     });
     try {
@@ -698,21 +774,49 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
         concurrency: 1,
       });
       const lease = await limits.acquire();
+      const login = new PostgresLoginLimits(client, loginTestConfig());
+      const other = new PostgresLoginLimits(db.createClient(), loginTestConfig());
+      const loginSlots = await Promise.all([login.acquire(), other.acquire()]);
+      const origin = await constrained.getUrl();
+      try {
+        const activation = new PostgresBootstrapLimits(client, {
+          ...bootstrapTestConfig(),
+          requestsGlobally: 2,
+          requestsPerSource: 1,
+        });
+        await activation.admit('fixture-source', 'fixture-account', 'fixture-device', true);
+        for (let attempt = 0; attempt < 3; attempt++)
+          await expect(
+            activation.admit('fixture-source', 'fixture-account', 'fixture-device', true),
+          ).rejects.toThrow('RATE_LIMITED');
+        await activation.admit('other-source', 'other-account', 'other-device', true);
+        await expect(
+          activation.admit('last-source', 'last-account', 'last-device', true),
+        ).rejects.toThrow('RATE_LIMITED');
+        await result(await post(receipt(f.body), f.sessionToken, '/receipt', origin), 200, {
+          status: 'committed',
+        });
+        await client.receiptBudget.deleteMany();
+      } finally {
+        await lease.release();
+        await Promise.all(loginSlots.map((slot) => slot.release()));
+      }
+      const receipts = await Promise.all([limits.acquire('receipt'), limits.acquire('receipt')]);
       try {
         await failure(
-          await post(receipt(f.body), f.sessionToken, '/receipt', await constrained.getUrl()),
+          await post(receipt(f.body), f.sessionToken, '/receipt', origin),
           503,
           'SERVICE_UNAVAILABLE',
         );
       } finally {
-        await lease.release();
+        await Promise.all(receipts.map((held) => held.release()));
       }
       await failure(
         await post(receipt(f.body), f.sessionToken, '/receipt', await constrained.getUrl()),
         429,
         'TOO_MANY_REQUESTS',
       );
-      await client.bootstrapBudget.deleteMany();
+      await client.receiptBudget.deleteMany();
       await result(
         await post(receipt(f.body), f.sessionToken, '/receipt', await constrained.getUrl()),
         200,

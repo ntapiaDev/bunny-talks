@@ -14,6 +14,11 @@ const bootstrapDirectory = path.join(sourceRoot, 'vault', 'bootstrap');
 const bootstrapFacade = path.join(bootstrapDirectory, 'initial-device-application.ts');
 const bootstrapRuntime = path.join(bootstrapDirectory, 'expo-bootstrap-runtime.ts');
 const localInitializer = path.join(bootstrapDirectory, 'local-crypto-initialization.ts');
+const vaultNativeProvider = path.join(sourceRoot, 'shared/crypto/vault-native-provider.ts');
+const nativeAdmissionProbe = path.join(
+  qualification,
+  'crypto/diagnostics/native-argon2-diagnostics.ts',
+);
 const engineSource = path.join(packages, 'crypto', 'engine', 'src');
 const independentEngineSources = ['index.ts', 'identity-key-pairs.ts'].map((name) =>
   path.join(engineSource, name),
@@ -180,6 +185,54 @@ describe('mobile architecture boundaries', () => {
       for (const specifier of imports(file)) localTarget(file, specifier);
     }
   });
+  it('reserves native Argon2id for the shared provider and synthetic admission probe', () => {
+    expect(workspaceFiles.has(vaultNativeProvider), 'shared native provider').toBe(true);
+    expect(qualificationFiles.has(nativeAdmissionProbe), 'synthetic native admission probe').toBe(
+      true,
+    );
+    const costlyFunctions = new Map([
+      ['createAccountVault', 6],
+      ['createAccountVaultWithCredential', 7],
+      ['createPasswordKeyEnvelope', 5],
+      ['derivePasswordWrappingKey', 3],
+      ['openAccountVaultWithPassword', 4],
+      ['openPasswordKeyEnvelope', 4],
+      ['rewrapAccountVaultPassword', 6],
+    ]);
+    for (const file of [...sourceFiles, ...qualificationFiles]) {
+      imports(file, false, true, (specifier, declaration) => {
+        expect(specifier, file).not.toMatch(/^@noble\/hashes\/argon2(?:\.js)?$/u);
+        if (specifier === '@sonnetstationsolutions/expo-argon2') {
+          expect([vaultNativeProvider, nativeAdmissionProbe], file).toContain(file);
+        }
+        if (!/^@bunny-talks\/crypto-backup(?:\/experimental)?$/u.test(specifier)) return;
+        expect(ts.isImportDeclaration(declaration), file).toBe(true);
+        const bindings = declaration.importClause?.namedBindings;
+        expect(bindings && ts.isNamedImports(bindings), file).toBe(true);
+        for (const binding of bindings.elements) {
+          const imported = (binding.propertyName ?? binding.name).text;
+          expect(imported, file).not.toBe('nobleArgon2idProvider');
+          const arity = costlyFunctions.get(imported);
+          if (arity === undefined) continue;
+          function check(node) {
+            if (
+              ts.isIdentifier(node) &&
+              node.text === binding.name.text &&
+              node !== binding.name &&
+              !ts.isTypeQueryNode(node.parent)
+            ) {
+              const call = node.parent;
+              expect(ts.isCallExpression(call) && call.expression === node, file).toBe(true);
+              expect(call.arguments.length, file).toBeGreaterThanOrEqual(arity);
+              expect(call.arguments[arity - 1].getText(), file).not.toBe('undefined');
+            }
+            ts.forEachChild(node, check);
+          }
+          check(declaration.getSourceFile());
+        }
+      });
+    }
+  });
   it('keeps shared and session code independent of the bootstrap domain and product composition', () => {
     const shared = path.join(sourceRoot, 'shared');
     const auth = path.join(sourceRoot, 'auth');
@@ -245,7 +298,7 @@ describe('mobile architecture boundaries', () => {
     for (const forbidden of [
       localInitializer,
       path.join(bootstrapDirectory, 'restricted-signal-store.ts'),
-      path.join(sourceRoot, 'vault', 'vault-native-provider.ts'),
+      vaultNativeProvider,
     ]) {
       expect(destinations, `${bootstrapFacade} → ${forbidden}`).not.toContain(forbidden);
     }
@@ -313,6 +366,7 @@ describe('mobile architecture boundaries', () => {
       'account-vault-v1.json',
       'key-envelope-recovery.json',
       'native-vault-v1.json',
+      'password-derivation-v1.json',
     ];
     const visited = new Set();
     function visitProduct(file) {

@@ -42,9 +42,11 @@ pnpm dev:metro:initialization
 
 ## Validation générale et PostgreSQL
 
+Les suites ciblées servent à vérifier les changements du quotidien. Les workflows Quality et PostgreSQL portent les campagnes générales quand leurs résultats couvrent la preuve attendue. Les conditions d’un passage exhaustif local figurent dans les [règles de vérification](../../AGENTS.md#tests-preuves-et-performances).
+
 `pnpm check all` installe le monorepo hors ligne dans une copie privée sur le disque Linux WSL. Prévoir un store pnpm déjà alimenté, le moteur Prisma compatible et environ 1 Gio pour la copie préparée, plus les sorties et fichiers temporaires du passage. La commande génère Prisma, compile les packages, lance les contrôles statiques et les suites du monorepo, puis compile et vérifie l’API ESM. Elle s’arrête au premier échec et indique les étapes omises.
 
-`pnpm check postgres` exécute séparément les suites de persistance et HTTP sur un PostgreSQL jetable, avec sa propre copie et ses propres sorties compilées. Attendre la fin de chaque commande avant d’entamer la suivante. Pour une campagne 6B, consigner le même état des sources pour les deux commandes et les recettes spécialisées. [Prérequis PostgreSQL](postgresql-prisma-foundation.md#campagne-automatisée-postgresql) · [Matrice 6B](mobile-structural-audit.md#matrice-proposée-pour-le-lot-6b)
+`pnpm check postgres` exécute séparément les suites de persistance et HTTP sur un PostgreSQL jetable, avec sa propre copie et ses propres sorties compilées. Attendre la fin de chaque commande avant d’entamer la suivante. Pour une campagne 6B, consigner le même état des sources pour les deux commandes et les recettes spécialisées. [Prérequis PostgreSQL](postgresql-prisma-foundation.md#campagne-automatisée-postgresql) · [Matrice 6B](../audits/mobile-structural-audit.md#matrice-proposée-pour-le-lot-6b)
 
 ## Supervision du profil standard
 
@@ -72,7 +74,7 @@ BUNNY_FIXTURE_WORK="$(mktemp -d /tmp/bunny-tls-fixture.XXXXXXXX)"
 pnpm dev:tls negative "$BUNNY_FIXTURE_WORK/certs"
 cd apps/mobile
 BUNNY_HTTPS_STANDARD_JSON=1 FIXTURE_HOST=127.0.0.1 FIXTURE_PORT=29443 \
-  node --experimental-strip-types qualification/server.ts "$BUNNY_FIXTURE_WORK/certs"
+  node --experimental-strip-types qualification/https/server.ts "$BUNNY_FIXTURE_WORK/certs"
 ```
 
 Consigner les résultats assainis et supprimer le répertoire temporaire après les essais. Les certificats de la fixture ne servent qu’aux essais pour lesquels ils ont été émis.
@@ -93,6 +95,8 @@ pnpm android:build initialization-https --ca /chemin/absolu/ca-publique.pem
 ```
 
 Gradle utilise deux workers par défaut et un daemon à usage unique si son lancement est nécessaire. Sur cet environnement WSL, privilégier `BUNNY_ANDROID_WORKERS=1 pnpm android:build initialization-https` lorsque les ressources sont contraintes. Le script affiche les sorties Expo et Gradle en direct. Le stage privé exclut l’injection d’`.env`. Le pilote inspecte le manifeste, les ressources, le ZIP et la signature avec les Build Tools. Pour HTTPS, il contrôle aussi Hermes, l’export `--dev false`, la politique réseau compilée et la CA publique incorporée. Il affiche le SHA-256 et les chemins de l’APK et du relevé. Les builds laissent l’installation et le lancement des services à l’utilisateur.
+
+Le pilote crée son répertoire de travail privé sous `$HOME/.cache/bunny-talks/android` sur le disque Linux WSL et le retire en fin d’exécution. Avant la copie, le staging vérifie l’espace disponible pour les entrées retenues. Prévoir aussi de l’espace pour les sorties Gradle. Les dépendances sont copiées et les projets générés `apps/mobile/android` et `apps/mobile/ios` sont exclus. En mode autonome, `stage-android.sh` utilise le même emplacement par défaut et accepte un `TMPDIR` privé sur disque Linux. Le script rend le chemin du stage à l’appelant, qui en assure le nettoyage après usage.
 
 Le relevé `$HOME/.cache/bunny-talks/android/<profil>.apk.json` désigne l’APK inspecté par son nom relatif et son SHA-256. Le pilote alterne deux emplacements par profil et publie le relevé par renommage après l’APK correspondant. L’ancien relevé reste utilisable jusqu’au remplacement. Le chemin historique `<profil>.apk` reste disponible comme lien physique mis à jour en dernier. Après une interruption, se fier au relevé et à son SHA-256 pour identifier la candidate courante. Après un build réussi, deux APK au plus occupent de l’espace par profil, soit environ 150 Mio pour deux APK de 75 Mio. Le lien historique partage l’inode de la candidate courante et ne consomme pas une troisième copie. Pendant la publication, une copie de travail s’ajoute à ces deux emplacements. Ceux-ci sont réutilisés et ne constituent pas une archive. Conserver séparément les candidates de référence qui doivent survivre à la rotation.
 
@@ -155,7 +159,7 @@ Les appels natifs courts, dont la résolution WSL et les sondes ADB, disposent d
 
 Les lanceurs WSL vérifient que Metro écoute sur `127.0.0.1`. Côté Android, la redirection `tcp:<port>` sans adresse peut écouter sur toutes les interfaces de l’AVD selon AOSP. Le serveur ADB rejoint ensuite le port sur sa propre boucle locale. Le nom de l’AVD et l’identifiant du transport sélectionnent la cible ADB. Ils ne filtrent pas les clients capables d’atteindre cet écouteur Android. La joignabilité effective depuis un autre appareil dépend du réseau de l’émulateur. [Écoute AOSP](https://android.googlesource.com/platform/packages/modules/adb/+/f4965b77c694689c08855076eaf983c8e88646f9/socket_spec.cpp#343) · [Connexion AOSP](https://android.googlesource.com/platform/packages/modules/adb/+/f4965b77c694689c08855076eaf983c8e88646f9/socket_spec.cpp#190)
 
-Cette limite est acceptée sur l’AVD de développement dédié sans données réelles. Elle sera réexaminée avant une utilisation sur un appareil physique ou un réseau non maîtrisé. [Clôture WSL](mobile-structural-audit.md#clôture-définitive-de-létape-wsl)
+Cette limite est acceptée sur l’AVD de développement dédié sans données réelles. Elle sera réexaminée avant une utilisation sur un appareil physique ou un réseau non maîtrisé. [Clôture WSL](../audits/mobile-structural-audit.md#clôture-définitive-de-létape-wsl)
 
 En mode `Launcher`, Android doit confirmer `MainActivity`. Pour `initialization-https`, l’activité exacte `expo.modules.devlauncher.launcher.DevLauncherActivity` du même paquet confirme l’ouverture du lanceur Expo. Si l’outil indique **Load embedded bundle**, sélectionner cette action sur l’AVD et confirmer visuellement le chargement avant les mesures métier. En mode Metro, Android doit confirmer une activité du paquet attendu. `-Restart` exige dans les deux modes un changement de PID confirmé. Les APK historiques sans relevé gardent leur procédure manuelle. [Metro Initialization](mobile-qualification-prerequisites.md#essai-visuel-metro-avec-lapk-existant)
 
@@ -175,6 +179,20 @@ bunny-android sample -Profile initialization-https -Kind Frames
 ```
 
 Vérifier l’activité, le PID et les compteurs relevés. Confirmer dans l’application le bundle Hermes effectivement chargé. Pour le parcours Metro autorisé, vérifier que le reverse prévu est créé ou réutilisé sans toucher aux autres mappings, puis confirmer le chargement visuel. Les compteurs graphiques sont cumulés et un changement de PID invalide le relevé. Un éventuel redémarrage exige l’autorisation, le témoin et le moment d’arrêt prévus par le scénario. Les confirmations cryptographiques restent manuelles.
+
+## Développer sur un simulateur iOS
+
+Sur macOS avec Xcode, un simulateur et CocoaPods, préparer les dépendances verrouillées puis les packages consommés par le mobile. Construire le profil de développement standard depuis un environnement sans sélecteur de qualification. [Prérequis de la chaîne mobile](mobile-qualification-prerequisites.md) · [Compilation locale Expo](https://docs.expo.dev/guides/local-app-development/)
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter '@bunny-talks/mobile^...' --if-present build
+pnpm --filter @bunny-talks/mobile exec expo run:ios
+```
+
+Pour les changements TypeScript ou JavaScript, conserver le binaire du simulateur et relancer Metro avec `pnpm --filter @bunny-talks/mobile start` au besoin. Réutiliser le projet iOS généré, les Pods et les sorties Xcode dans le même espace de développement quand leurs entrées restent compatibles. Régénérer le projet selon les changements de configuration Expo, de plugins ou de dépendances natives. Xcode permet de relancer le débogage depuis le workspace généré. Conserver les journaux natifs des échecs. Ce parcours de développement reste à exercer sur un Mac. [Réutilisation du projet natif avec Expo](https://docs.expo.dev/develop/development-builds/introduction/)
+
+Pour obtenir une preuve fonctionnelle, suivre l’autorisation Apple après vérification de Quality sur le SHA revu. Choisir le profil `standard` pour le démarrage ou `crypto-synthetic` pour les quatre phases du coffre avec le même build Release. Réserver la qualification instrumentée à une propriété native qui exige des repères dédiés et une cible jetable. [Autorisation et préflight Apple](native-https-foundation.md#préparer-et-déclencher-une-campagne-apple-approuvée) · [Campagnes iOS et périmètre des preuves](native-argon2-qualification.md#qualification-ios-approfondie-réussie)
 
 ## Reproduire une preuve
 

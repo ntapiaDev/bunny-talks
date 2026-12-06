@@ -1,138 +1,110 @@
-import { describe, expect, it } from 'vitest';
-import type { LoginResponse } from '@bunny-talks/contracts';
-import {
-  createSessionPersistence,
-  SessionPersistenceError,
-} from '../../../src/auth/sessions/session-persistence';
+import { describe, expect, it, vi } from 'vitest';
+import { createExpoSessionPersistence } from '../../../src/auth/sessions/expo-session-storage';
+import { createSessionPersistence } from '../../../src/auth/sessions/session-persistence';
 
-const identity = {
-  accountId: 'account-fixture',
-  sessionId: 'cbbbf3b9-b6e3-41a2-8c6c-bbe37186625f',
-  deviceId: 'd8c49125-e0fb-4a9e-bdc2-09c57ad4382a',
-  deviceState: 'pending' as const,
-  expiresAt: '2026-12-16T12:00:00.000Z',
-};
-const login: LoginResponse = {
-  sessionToken: `s1.${identity.sessionId}.${'A'.repeat(43)}`,
-  session: identity,
-};
+const native = vi.hoisted(() => ({
+  entries: new Map<string, string>(),
+  marker: false,
+  read: vi.fn(async (key: string) => native.entries.get(key) ?? null),
+  write: vi.fn(async (key: string, value: string) => {
+    native.entries.set(key, value);
+  }),
+}));
 
-function stores(options: { secret?: string | null; metadata?: string | null } = {}) {
-  const values = { secret: options.secret ?? null, metadata: options.metadata ?? null };
-  return {
-    values,
-    secret: {
-      async read() {
-        return values.secret;
-      },
-      async write(value: string) {
-        values.secret = value;
-      },
-    },
-    metadata: {
-      async read() {
-        return values.metadata;
-      },
-      async write(value: string) {
-        values.metadata = value;
-      },
-    },
-  };
-}
+vi.mock('expo-secure-store', () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
+  getItemAsync: native.read,
+  setItemAsync: native.write,
+}));
 
-describe('durable session split storage', () => {
-  it('stores the bearer separately and persists the validated credential revision', async () => {
-    const storage = stores();
+vi.mock('expo-file-system', () => ({
+  Paths: { document: 'fixture' },
+  File: class {
+    info() {
+      return { exists: native.marker };
+    }
+    create() {
+      native.marker = true;
+    }
+  },
+}));
+
+const origin = 'https://session-fixture.invalid';
+const empty = { state: 'signed-out' as const };
+
+describe('session journal persistence', () => {
+  it('confirms writes that report failure after persisting the exact record', async () => {
+    let raw: string | null = null;
     const persistence = createSessionPersistence({
-      ...storage,
-      now: () => Date.parse('2026-11-28T00:00:00.000Z'),
+      origin,
+      async read() {
+        return raw;
+      },
+      async write(value) {
+        raw = value;
+        throw new Error('Uncertain storage response');
+      },
     });
-    await persistence.saveLogin(login);
-    expect(storage.values.secret).toBe(login.sessionToken);
-    expect(storage.values.metadata).not.toContain(login.sessionToken);
-    expect(storage.values.metadata).not.toContain('password');
-    expect(await persistence.read()).toMatchObject({
-      status: 'needs-validation',
-      session: identity,
-    });
-
-    const validated = { ...identity, credentialRevision: '9007199254740993' };
-    await persistence.acceptValidatedSession(validated);
-    expect(await persistence.read()).toEqual({
-      status: 'active',
-      sessionToken: login.sessionToken,
-      session: validated,
-    });
-    expect(storage.values.metadata).not.toContain(login.sessionToken);
+    await expect(persistence.replaceInstallation(null, empty)).resolves.toBeUndefined();
+    await expect(persistence.readInstallation()).resolves.toEqual(empty);
   });
 
-  it('does not replace an existing session on another login', async () => {
-    const storage = stores({ secret: login.sessionToken });
-    const persistence = createSessionPersistence(storage);
-    await expect(persistence.saveLogin(login)).rejects.toThrow(SessionPersistenceError);
-    expect(storage.values.secret).toBe(login.sessionToken);
-    expect(storage.values.metadata).toBeNull();
-  });
-
-  it('reports a partial secret/metadata write and preserves the original bearer', async () => {
-    const storage = stores();
-    storage.metadata.write = async () => {
-      throw new Error('fixture write failure');
-    };
-    const persistence = createSessionPersistence(storage);
-    await expect(persistence.saveLogin(login)).rejects.toThrow(SessionPersistenceError);
-    expect(storage.values.secret).toBe(login.sessionToken);
-    expect(await persistence.read()).toEqual({ status: 'partial' });
+  it('serializes competing writes and compares the entire journal before replacing it', async () => {
+    let raw: string | null = null;
+    const write = vi.fn(async (value: string) => {
+      raw = value;
+    });
+    const persistence = createSessionPersistence({ origin, read: async () => raw, write });
+    const first = persistence.replaceInstallation(null, empty);
+    const second = persistence.replaceInstallation(null, empty);
+    await expect(first).resolves.toBeUndefined();
+    await expect(second).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(write).toHaveBeenCalledOnce();
   });
 
   it.each([
-    ['missing metadata', { secret: login.sessionToken }],
-    [
-      'missing bearer',
-      { metadata: JSON.stringify({ version: 1, state: 'needs-validation', session: identity }) },
-    ],
-  ])('does not use partial storage: %s', async (_label, state) => {
-    const persistence = createSessionPersistence(stores(state));
-    expect(await persistence.read()).toEqual({ status: 'partial' });
+    '{"version":2',
+    JSON.stringify({ version: 2, origin, journal: { state: 'installation' } }),
+    JSON.stringify({ version: 2, origin: 'https://other.invalid', journal: empty }),
+    'x'.repeat(1801),
+  ])('refuses partial, divergent or oversized stored data %#', async (raw) => {
+    const write = vi.fn();
+    const persistence = createSessionPersistence({ origin, read: async () => raw, write });
+    await expect(persistence.readInstallation()).rejects.toMatchObject({ code: 'PARTIAL_STATE' });
+    await expect(persistence.replaceInstallation(null, empty)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(write).not.toHaveBeenCalled();
   });
 
-  it('distinguishes local expiration and suspends after 401 without deleting the secret', async () => {
-    const storage = stores();
+  it('distinguishes an unreadable store from a verified absent journal', async () => {
+    const write = vi.fn();
     const persistence = createSessionPersistence({
-      ...storage,
-      now: () => Date.parse('2026-11-28T00:00:00.000Z'),
+      origin,
+      read: async () => {
+        throw new Error('Store unavailable');
+      },
+      write,
     });
-    await persistence.saveLogin(login);
-    await persistence.suspendAfterUnauthorized();
-    expect(await persistence.read()).toEqual({ status: 'invalid', session: identity });
-    expect(storage.values.secret).toBe(login.sessionToken);
-
-    const expired = createSessionPersistence({
-      ...storage,
-      now: () => Date.parse('2026-12-17T00:00:00.000Z'),
-    });
-    expect(await expired.read()).toEqual({ status: 'invalid', session: identity });
+    await expect(persistence.read()).rejects.toThrow('Store unavailable');
+    expect(write).not.toHaveBeenCalled();
   });
+});
 
-  it('marks a locally expired unvalidated session without returning its bearer', async () => {
-    const storage = stores();
-    const persistence = createSessionPersistence({
-      ...storage,
-      now: () => Date.parse('2026-12-17T00:00:00.000Z'),
-    });
-    await persistence.saveLogin(login);
-    expect(await persistence.read()).toEqual({ status: 'expired', session: identity });
-  });
-
-  it('rejects token/session mismatches and keeps the data unavailable', async () => {
-    const storage = stores({
-      secret: `s1.${identity.deviceId}.${'A'.repeat(43)}`,
-      metadata: JSON.stringify({ version: 1, state: 'needs-validation', session: identity }),
-    });
-    const persistence = createSessionPersistence(storage);
-    expect(await persistence.read()).toEqual({ status: 'partial' });
-    await expect(
-      persistence.acceptValidatedSession({ ...identity, credentialRevision: '1' }),
-    ).rejects.toThrow(SessionPersistenceError);
-  });
+it('opens the new journal independently of historical entries and detects later SecureStore loss', async () => {
+  const historical = {
+    'bunny-talks.session.bearer.v1': 'fixture-historical-bearer',
+    'bunny-talks.session.metadata.v1': '{"state":"invalid"}',
+  };
+  Object.entries(historical).forEach(([key, value]) => native.entries.set(key, value));
+  const persistence = createExpoSessionPersistence(origin);
+  await expect(persistence.read()).resolves.toEqual({ status: 'none' });
+  await persistence.replaceInstallation(null, empty);
+  expect(Object.fromEntries(native.entries)).toMatchObject(historical);
+  expect(new Set(native.read.mock.calls.map(([key]) => key))).toEqual(
+    new Set(['bunny-talks.session.installation.v2']),
+  );
+  expect(native.marker).toBe(true);
+  native.entries.delete('bunny-talks.session.installation.v2');
+  await expect(persistence.read()).rejects.toMatchObject({ code: 'PARTIAL_STATE' });
 });

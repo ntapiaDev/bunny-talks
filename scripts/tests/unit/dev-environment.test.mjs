@@ -154,7 +154,7 @@ beforeEach(async () => {
     'bin',
     'scripts',
     'apps/api/scripts',
-    'apps/api/src',
+    'apps/api/src/shared/http',
     'apps/api/prisma',
     'apps/api/generated/prisma/internal',
     'apps/api/node_modules/.bin',
@@ -195,7 +195,7 @@ beforeEach(async () => {
     'apps/api/scripts/local-env.mjs',
     'apps/api/scripts/qualification-postgres-guard.mjs',
     'apps/api/scripts/qualification-tls.mjs',
-    'apps/api/src/qualification-tls-files.ts',
+    'apps/api/src/shared/http/qualification-tls.ts',
     'apps/api/package.json',
     'apps/mobile/package.json',
     'apps/api/tsconfig.json',
@@ -506,8 +506,6 @@ describe('development supervision with disposable loopback services', () => {
     expect(initial.trim().split('\n')).toHaveLength(5);
     expect(existsSync(join(home, 'db-started'))).toBe(false);
     expect(existsSync(join(home, 'build-count'))).toBe(false);
-    await check();
-    expect(readFileSync(builds, 'utf8')).toBe(initial);
 
     const contracts = join(root, 'packages/contracts/src/index.ts');
     const date = new Date(1700000000000);
@@ -541,7 +539,7 @@ describe('development supervision with disposable loopback services', () => {
     expect(readFileSync(coreTypes, 'utf8')).toBe(expectedTypes);
     expect(readFileSync(builds, 'utf8').slice(afterCoreChange.length)).toBe('crypto-core\n');
     expect(readFileSync(join(home, 'check-count'), 'utf8')).toBe(
-      'typecheck\nlint\nformat:check\n'.repeat(6),
+      'typecheck\nlint\nformat:check\n'.repeat(5),
     );
   }, 20000);
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createInitializationHttpsDiagnostic } from '../../../qualification/crypto/diagnostics/initialization-https-diagnostics';
-import { prefix, probes } from '../../../qualification/standard-json-scenarios';
+import { prefix, probes } from '../../../qualification/https/standard-json-scenarios';
 import type { HttpTransport } from '../../../src/shared/http/application-http';
 
 const success = {

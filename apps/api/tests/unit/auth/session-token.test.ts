@@ -1,28 +1,29 @@
 import { Buffer } from 'node:buffer';
 import { describe, expect, it, vi } from 'vitest';
 import { sessionIsActive } from '../../../src/auth/sessions/postgres-session-repository.js';
-import {
-  generateSessionToken,
-  parseSessionToken,
-} from '../../../src/auth/sessions/session-token.js';
+import { parseOpaqueToken, parseSessionToken } from '../../../src/auth/sessions/session-token.js';
 
 describe('opaque session tokens', () => {
-  it('uses independent identifiers and secrets and parses canonical encoding', () => {
-    const first = generateSessionToken();
-    const second = generateSessionToken();
-    expect(first.id).not.toBe(second.id);
-    expect(first.token.split('.')[2]).not.toBe(second.token.split('.')[2]);
-    expect(parseSessionToken(first.token).hash).toEqual(first.hash);
+  it('parses canonical historical access and domain-separates rotating secrets', () => {
+    const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const secret = 'A'.repeat(43);
+    const historical = `s1.${id}.${secret}`;
+    const access = parseSessionToken(`s2.${id}.${secret}`);
+    const refresh = `f1.${id}.${secret}`;
+    expect(parseSessionToken(historical)).toMatchObject({ id, version: 's1' });
+    expect(access).toMatchObject({ id, version: 's2' });
+    expect(access.hash).not.toEqual(parseOpaqueToken(refresh, 'f1').hash);
+    expect(() => parseSessionToken(refresh)).toThrow('INVALID_SESSION');
     for (const token of [
-      first.id,
-      first.token + '=',
-      first.token.toUpperCase(),
+      id,
+      historical + '=',
+      historical.toUpperCase(),
       '',
       null,
-      first.token.slice(0, -1) + '!',
+      historical.slice(0, -1) + '!',
     ])
       expect(() => parseSessionToken(token)).toThrow('INVALID_SESSION');
-    const noncanonical = `s1.${first.id}.${Buffer.alloc(32).toString('base64url').slice(0, -1)}B`;
+    const noncanonical = `s1.${id}.${Buffer.alloc(32).toString('base64url').slice(0, -1)}B`;
     expect(() => parseSessionToken(noncanonical)).toThrow('INVALID_SESSION');
   });
   it('enforces exact absolute and idle boundaries', () => {
@@ -49,7 +50,7 @@ describe('opaque session tokens', () => {
     }));
     try {
       const module = await import('../../../src/auth/sessions/session-token.js');
-      expect(() => module.generateSessionToken()).toThrow('UNAVAILABLE');
+      expect(() => module.generateOpaqueToken('r1')).toThrow('UNAVAILABLE');
     } finally {
       vi.doUnmock('node:crypto');
       vi.resetModules();

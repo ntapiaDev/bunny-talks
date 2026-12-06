@@ -1,6 +1,8 @@
 # Connexion HTTP — Jalon 4.4C2B
 
-Cette page décrit la connexion historique avec mot de passe et le plafond cumulatif actuel. Le contrat J1 prévoit le secret d’authentification dérivé, de nouvelles admissions et la session logique durable. [Contrat cible J1](../security/authentication-j1.md)
+Le login J1-D réutilise la vérification du mot de passe et l’admission distribuée de J1-C. Le corps strict contient `email`, `password`, `installation` et `candidates`. L’unique émission renvoie le reçu d’une session logique. Les Bearers `s1` déjà émis continuent de suivre leurs échéances et leurs droits historiques. Les fenêtres J1-C et huit appareils `s2` en attente bornent les créations actives. Une preuve exacte permet le retour sur un appareil déjà reconnu, selon son autorisation et son état. [Contrat HTTP J1-D](http-sessions.md#session-logique-j1-d) · [Contrat cible J1](../security/authentication-j1.md)
+
+Les sections suivantes conservent le contrat et les résultats du lot historique dans leur périmètre d’origine.
 
 Ce rapport décrit l’ajout de la connexion HTTP en 4.4C2B. La connexion est désactivée par défaut et son activation est refusée en mode production. L’[amorçage du premier appareil par HTTP](http-initial-device-bootstrap.md) a été ajouté séparément en 4.4C3. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts.
 
@@ -102,17 +104,13 @@ Clé dédiée `LOGIN_HMAC_KEY`, différente de `REGISTRATION_HMAC_KEY`, partagé
 | `LOGIN_CONCURRENCY`                 | 2             | 1 à 2                                                    |
 | `LOGIN_MAXIMUM_RECORDS_PER_ACCOUNT` | 1 000         | 10 à 10 000                                              |
 
-Ordre atomique : global, source, adresse canonique, calcul global ; les consommations partielles restent acquises si une étape refuse. La première limite borne la cardinalité des nouvelles clés. Le budget de calcul est une borne conservatrice des démarrages : une requête admise qui échoue ensuite à obtenir un bail consomme aussi ce budget. Les adresses absentes consomment les mêmes budgets. Fenêtres temporaires ancrées au premier événement, réouverture à expiration sans verrouillage du compte par les échecs.
+La route dispose de huit places HTTP par instance et d’un plafond de connexions partagé. PostgreSQL traite les compteurs source puis adresse canonique. Les tentatives effectivement arrivées à un filtre local restent imputées à ce filtre. Les contrôles locaux réussis ouvrent l’accès au budget commun de lecture de vérificateur, plafonné à cinq fois le budget de calcul et à `LOGIN_REQUESTS_GLOBALLY`. L’allocation de clés est bornée séparément. Les adresses absentes suivent les mêmes admissions, y compris le calcul sur vérificateur factice.
 
-Le compteur utilise `INSERT ... ON CONFLICT ... DO UPDATE ... WHERE ... RETURNING`. Les baux sont admis sous un verrou consultatif transactionnel fixe, distinct de l’inscription. Aucune transaction n’est conservée pendant le calcul. Transactions de quotas bornées : verrou 500 ms, instruction 1 s, acquisition 500 ms, transaction 1,5 s. Une panne ferme l’accès sans repli mémoire.
+La place physique du fournisseur précède la réservation du calcul. Le débit Argon2id et le bail de login partagent une transaction courte, après contrôle de la capacité inter-parcours et de la capacité du login. La session exige un bail encore valide au point de décision de la transaction métier. Le remplacement d’un propriétaire expiré dépend du bail PostgreSQL. La mémoire d’un calcul déjà engagé reste liée à la fin de son appel natif.
 
-La source est `request.socket.remoteAddress`. `X-Forwarded-For` n’est pas une autorité et `trust proxy` reste désactivé. NAT et proxy concentrent les utilisateurs ; IPv6 et rotation d’IP permettent de répartir les essais. Ces quotas ne remplacent pas les limites d’entrée de l’hébergement ; les corps malformés sont bornés par le transport mais ne consomment pas les budgets applicatifs.
+L’API obtient l’adresse normalisée de la politique de provenance J1-C. Le mode direct utilise le pair TCP. Le mode proxy exige un pair exact déclaré et l’en-tête interne unique `X-Bunny-Client-IP`. Express conserve `trust proxy` désactivé. NAT et adresses partagées concentrent les utilisateurs sous la même limite. [Politique et preuves J1-C](j1-c-availability.md)
 
-### Expiration et limite physique
-
-Un bail expire pour récupérer un propriétaire mort et sa libération est tentée dans `finally`, sans transformer une réussite commitée en échec. Les baux expirés sont nettoyés par lots. Un processus suspendu au-delà du délai peut toutefois reprendre un calcul natif alors qu’un autre occupe sa place : **le plafond physique absolu des calculs actifs n’est pas garanti**. Le propriétaire expiré ne peut plus créer de session, mais cela n’annule pas le calcul natif déjà engagé. Le plafond concerne le login, pas les autres parcours cryptographiques entre instances.
-
-En conséquence, `readLoginConfig` et la composition `AppModule` refusent le login activé en `production`, y compris si une configuration typée est construite directement. Avant production : qualification des pauses et charges, isolation ou arrêt garanti d’un propriétaire ayant perdu son bail, ou mécanisme d’exécution renforcé approuvé. Aucun heartbeat ou délai arbitraire n’est présenté comme une preuve de cette garantie.
+Le lancement en production reste bloqué par `readLoginConfig` et `AppModule`. Les conditions de qualification de l’hébergement figurent au [rapport J1-C](j1-c-availability.md#limites-de-la-qualification).
 
 ## Appareils, conservation et réponse perdue
 

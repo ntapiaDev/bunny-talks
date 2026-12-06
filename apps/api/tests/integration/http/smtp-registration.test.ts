@@ -10,10 +10,16 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { SMTPServer } from 'smtp-server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadLocalEnv } from '../../../scripts/local-env.mjs';
+import {
+  PostgresEmailRegistration,
+  SmtpNotSubmittedError,
+} from '../../../src/auth/registration/postgres-email-registration.js';
+import { PostgresRegistrationLimits } from '../../../src/auth/registration/postgres-registration-limits.js';
 import { SmtpRegistrationEmail } from '../../../src/auth/registration/smtp-registration-email.js';
 import { generateOpaqueToken } from '../../../src/auth/sessions/session-token.js';
 import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';
+import { registrationTestConfig } from '../../support/registration-fixture.js';
 
 loadLocalEnv();
 
@@ -56,7 +62,13 @@ describe('real SMTP adapter protocol over verified TLS', () => {
   });
   async function fixture(
     secure: boolean,
-    options: { rejectData?: boolean; hangData?: boolean; disableStartTls?: boolean } = {},
+    options: {
+      rejectData?: boolean;
+      hangData?: boolean;
+      disableStartTls?: boolean;
+      rejectRecipient?: boolean;
+      timeoutMs?: number;
+    } = {},
   ) {
     const received: { from: string; to: string[]; data: string }[] = [];
     let authentications = 0;
@@ -74,6 +86,13 @@ describe('real SMTP adapter protocol over verified TLS', () => {
             ? null
             : new Error('Invalid auth'),
           { user: 'fixture' },
+        );
+      },
+      onRcptTo(_address, _session, callback) {
+        callback(
+          options.rejectRecipient
+            ? Object.assign(new Error('Fixture rejection'), { responseCode: 550 })
+            : undefined,
         );
       },
       onData(stream, session, callback) {
@@ -104,7 +123,7 @@ describe('real SMTP adapter protocol over verified TLS', () => {
       user: 'fixture',
       password: 'fixture-only',
       from: 'security@example.com',
-      timeoutMs: 2000,
+      timeoutMs: options.timeoutMs ?? 2000,
     });
     return {
       adapter,
@@ -114,6 +133,73 @@ describe('real SMTP adapter protocol over verified TLS', () => {
       authentications: () => authentications,
     };
   }
+  it('distinguishes rejection before DATA from an uncertain submission in real SMTP and PostgreSQL', async () => {
+    const db = await createTestDatabase();
+    const rejected = await fixture(true, { rejectRecipient: true });
+    const interrupted = await fixture(true, { hangData: true, timeoutMs: 1000 });
+    try {
+      const client = db.createClient();
+      const other = db.createClient();
+      const config = registrationTestConfig();
+      const first = new PostgresEmailRegistration(
+        client,
+        rejected.adapter,
+        undefined,
+        undefined,
+        new PostgresRegistrationLimits(client, config),
+      );
+      const limits = new PostgresRegistrationLimits(other, {
+        ...config,
+        limits: { ...config.limits, hashesPerMinute: 1 },
+      });
+      const second = new PostgresEmailRegistration(
+        other,
+        interrupted.adapter,
+        {
+          async isBlocked() {
+            return false;
+          },
+        },
+        undefined,
+        limits,
+      );
+      const refused = 'definite-rejection@example.com';
+      const uncertain = 'uncertain-result@example.com';
+      await expect(first.requestVerification(refused)).rejects.toBeInstanceOf(
+        SmtpNotSubmittedError,
+      );
+      await expect(second.requestVerification(uncertain)).rejects.toThrow('DELIVERY_UNAVAILABLE');
+      expect(rejected.received).toHaveLength(0);
+      expect(interrupted.received).toHaveLength(1);
+      await second.requestVerification(uncertain);
+      expect(interrupted.received).toHaveLength(1);
+      const states = await client.emailRegistration.findMany({
+        orderBy: { canonical: 'asc' },
+        select: { submissionState: true },
+      });
+      expect(states.map(({ submissionState }) => submissionState)).toEqual([
+        'not_submitted',
+        'uncertain',
+      ]);
+      expect(
+        await client.registrationBudget.count({
+          where: { expiresAt: { gt: new Date(Date.now() + 1800000) } },
+        }),
+      ).toBe(3);
+      const token = interrupted.received[0]!.data.replace(/=\r\n/g, '').match(
+        /e1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/,
+      )?.[0];
+      expect(token).toBeDefined();
+      const input = { email: uncertain, token, password: 'synthetic smtp test password' };
+      const result = await second.finalize(input, 'fixture-source');
+      expect(result.status).toBe('account-created');
+      await expect(limits.acquire('complete')).rejects.toThrow('RATE_LIMITED');
+      await expect(second.finalize(input, 'fixture-source')).resolves.toEqual(result);
+      expect(await client.account.count()).toBe(1);
+    } finally {
+      await Promise.all([db.dispose(), rejected.close(), interrupted.close()]);
+    }
+  });
   it.each([true, false])(
     'authenticates and submits the exact recipient with implicit TLS=%s',
     async (secure) => {

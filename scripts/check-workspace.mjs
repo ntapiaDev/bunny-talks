@@ -25,6 +25,7 @@ const rootFiles = [
   'package.json',
   'pnpm-workspace.yaml',
   'pnpm-lock.yaml',
+  'patches',
   'compose.yaml',
   'tsconfig.base.json',
   'tsconfig.node.json',
@@ -210,11 +211,11 @@ export async function prepareCheckWorkspace(root, signal, scope) {
   const directory = mkdtempSync(join(parent, '.bunny-check-'));
   const cwd = join(directory, 'source');
   const home = join(directory, 'home');
-  mkdirSync(cwd);
-  mkdirSync(home);
   const env = { HOME: home, PATH: developmentEnv.PATH, LANG: developmentEnv.LANG, CI: 'true' };
   let guard;
   try {
+    mkdirSync(cwd);
+    mkdirSync(home);
     copyCheckSources(
       root,
       cwd,
@@ -241,12 +242,8 @@ export async function prepareCheckWorkspace(root, signal, scope) {
     const engine = await copySchemaEngine(root, cwd, env);
     // The guard still owns the group, including child processes of pnpm and Prisma.
     const workspaceEnv = { ...env, PRISMA_SCHEMA_ENGINE_BINARY: engine };
-    const space = execFileSync('du', ['-sk', directory], {
-      encoding: 'utf8',
-      timeout: 10000,
-    }).split(/\s/)[0];
     process.stdout.write(
-      `Private workspace prepared in ${((performance.now() - begin) / 1000).toFixed(2)} s (offline install ${installation.toFixed(2)} s, ${space} KiB).\n`,
+      `Private workspace prepared in ${((performance.now() - begin) / 1000).toFixed(2)} s (offline install ${installation.toFixed(2)} s).\n`,
     );
     return {
       cwd,

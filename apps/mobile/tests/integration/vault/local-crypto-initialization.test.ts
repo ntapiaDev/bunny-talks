@@ -247,7 +247,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       expect(ready.client.address().deviceId).toBe(1);
       await expect(fixture.openExistingStore()).rejects.toMatchObject({ code: 'INVALID_STATE' });
       expect(await startFixtureProcess(directory, 'busy')).toEqual([0, null]);
-      expect(argon2.derive).toHaveBeenCalledTimes(2);
+      expect(argon2.derive).toHaveBeenCalledTimes(1);
       const publication = new TextDecoder().decode(ready.publication);
       expect(publication === fields(reserved ?? null).publication).toBe(true);
       const opened = await openAccountVaultWithPassword(
@@ -1060,7 +1060,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
     });
     const refused = expect(proof).rejects.toMatchObject({ code: 'UNAVAILABLE' });
     try {
-      await vi.waitFor(() => expect(derive).toHaveBeenCalledTimes(3));
+      await vi.waitFor(() => expect(derive).toHaveBeenCalledTimes(2));
       const closing = ready.close();
       await expect(ready.bootstrap.bootstrapOperationMetadata.read()).rejects.toMatchObject({
         code: 'UNAVAILABLE',

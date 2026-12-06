@@ -8,9 +8,10 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { sessionTokenSchema } from '@bunny-talks/validation';
+import { runHttpWork } from '../../shared/http/http-policy.js';
 import type { SessionState } from './postgres-session-repository.js';
 import { SessionHttpService } from './session-http.service.js';
-import { parseSessionToken } from './session-token.js';
 
 const publicRouteKey = Symbol('publicRoute');
 export const PublicRoute = () => SetMetadata(publicRouteKey, true);
@@ -37,12 +38,7 @@ export function parseBearer(rawHeaders: readonly string[]): string {
   const match = /^Bearer ([A-Za-z0-9_.-]+)$/i.exec(values[0]!);
   if (!match) throw new UnauthorizedException();
   const token = match[1]!;
-  try {
-    const parsed = parseSessionToken(token);
-    parsed.hash.fill(0);
-  } catch {
-    throw new UnauthorizedException();
-  }
+  if (!sessionTokenSchema.safeParse(token).success) throw new UnauthorizedException();
   return token;
 }
 
@@ -62,7 +58,7 @@ export class SessionGuard implements CanActivate {
       return true;
     const request = context.switchToHttp().getRequest<Request>();
     const token = parseBearer(request.rawHeaders);
-    const session = await this.sessions.authenticate(token);
+    const session = await runHttpWork(request, () => this.sessions.authenticate(token));
     contexts.set(request, { token, session });
     return true;
   }

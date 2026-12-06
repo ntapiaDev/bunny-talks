@@ -32,7 +32,7 @@ gradle.beforeProject { project ->
       android.sourceSets.getByName('debug').res.srcDirs(new File(qualification, 'android/res'), generated)
 
       def react = project.extensions.getByName('react')
-      react.entryFile.set(new File(qualification, 'standard-json-entry.tsx'))
+      react.entryFile.set(new File(qualification, 'https/standard-json-entry.tsx'))
       react.debuggableVariants.set([])
       // The alternate JS entry is for the fixture APK only.
       project.tasks.matching { it.name != 'createBundleDebugJsAndAssets' && it.name ==~ /createBundle.*JsAndAssets/ }.configureEach {

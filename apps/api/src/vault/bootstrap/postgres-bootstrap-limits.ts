@@ -1,8 +1,22 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../../../generated/prisma/client.js';
 import { AuthenticationError } from '../../auth/authentication-error.js';
-import { takePostgresBudget } from '../../shared/database/postgres-budget.js';
+import {
+  admissionTransaction,
+  cooperativeCleanup,
+} from '../../shared/database/postgres-admission.js';
+import {
+  admitPostgresBudgets,
+  cleanupExpiredBudgets,
+  takePostgresBudget,
+} from '../../shared/database/postgres-budget.js';
+import { hasKdfCapacity } from '../../shared/database/postgres-kdf-capacity.js';
+import {
+  cleanupExpiredLeases,
+  reservePostgresLease,
+} from '../../shared/database/postgres-lease.js';
 import { diagnostics, recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
+import { recordAdmission } from '../../shared/observability/http-diagnostics.js';
 import type { BootstrapConfig } from './bootstrap-config.js';
 
 /** Independent admission tables; never touches vault receipts, sessions or authorization. */
@@ -12,19 +26,23 @@ export class PostgresBootstrapLimits {
     private readonly config: BootstrapConfig,
   ) {}
 
+  private key(scope: string, value = '') {
+    return createHmac('sha256', this.config.quotaKey)
+      .update(`vault-bootstrap-v1\0${scope}\0${value}`)
+      .digest('hex');
+  }
+
   private async transaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     try {
-      return await this.client.$transaction(
-        async (tx) => {
-          await tx.$queryRaw`SELECT set_config('lock_timeout', '500ms', true), set_config('statement_timeout', '1000ms', true)`;
-          return work(tx);
-        },
-        { maxWait: 500, timeout: 1500 },
-      );
+      return await admissionTransaction(this.client, work);
     } catch (error) {
-      recordDatabaseFailure(error);
-      throw new AuthenticationError('UNAVAILABLE');
+      this.unavailable(error);
     }
+  }
+
+  private unavailable(error: unknown): never {
+    recordDatabaseFailure(error);
+    throw new AuthenticationError('UNAVAILABLE');
   }
 
   public async admit(
@@ -33,58 +51,65 @@ export class PostgresBootstrapLimits {
     device: string,
     activation: boolean,
   ): Promise<void> {
-    const accepted = await this.transaction(async (tx) => {
-      // Global admission bounds key allocation; partial consumption survives a later denial.
-      const scopes: [string, string, number][] = [
-        ['requests-global', '', this.config.requestsGlobally],
-        ['source', source, this.config.requestsPerSource],
-        ['account', account, this.config.requestsPerAccount],
-        ['device', device, this.config.requestsPerDevice],
-      ];
-      if (activation) scopes.push(['hash-global', '', this.config.hashesPerWindow]);
-      for (const [scope, value, limit] of scopes) {
-        const key = createHmac('sha256', this.config.quotaKey)
-          .update(`vault-bootstrap-v1\0${scope}\0${value}`)
-          .digest('hex');
-        if (!(await takePostgresBudget(tx, 'BootstrapBudget', key, this.config.windowMs, limit)))
-          return false;
-      }
-      return true;
-    });
-    if (!accepted) throw new AuthenticationError('RATE_LIMITED');
+    const table = activation ? 'BootstrapBudget' : 'ReceiptBudget';
+    const { windowMs, requestsPerSource, requestsPerAccount, requestsPerDevice, requestsGlobally } =
+      this.config;
+    const accepted = await admitPostgresBudgets(
+      this.client,
+      table,
+      this.key('allocation'),
+      [
+        { key: this.key('source', source), windowMs, limit: requestsPerSource },
+        { key: this.key('account', account), windowMs, limit: requestsPerAccount },
+        { key: this.key('device', device), windowMs, limit: requestsPerDevice },
+      ],
+      activation
+        ? { key: this.key('requests-global'), windowMs, limit: requestsGlobally }
+        : undefined,
+    ).catch((error: unknown) => this.unavailable(error));
+    recordAdmission(accepted);
+    if (accepted !== 'admitted') throw new AuthenticationError('RATE_LIMITED');
   }
 
-  public async acquire(): Promise<{ release: () => Promise<void> }> {
-    const id = randomUUID();
+  public async acquire(kind: 'activation' | 'receipt' = 'activation'): Promise<{
+    id: string;
+    expiresAt: Date;
+    release: () => Promise<void>;
+  }> {
     const accepted = await this.transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(44043, 3)::text`;
-      const rows = await tx.$queryRaw<
-        { count: bigint }[]
-      >`SELECT count(*) FROM "BootstrapLease" WHERE "expiresAt" > clock_timestamp()`;
-      if (rows[0]!.count >= BigInt(this.config.concurrency)) return false;
-      await tx.$executeRaw`INSERT INTO "BootstrapLease" ("id", "expiresAt") VALUES (${id}::uuid, clock_timestamp() + ${this.config.leaseMs} * interval '1 millisecond')`;
-      return true;
+      if (kind === 'activation' && !(await hasKdfCapacity(tx))) return 'busy';
+      if (kind === 'receipt') await tx.$queryRaw`SELECT pg_advisory_xact_lock(44043, 4)::text`;
+      const { concurrency, leaseMs, windowMs, hashesPerWindow, requestsGlobally } = this.config;
+      return reservePostgresLease(
+        tx,
+        this.client,
+        { table: 'BootstrapLease', kind },
+        kind === 'activation' ? concurrency : 2,
+        leaseMs,
+        () =>
+          takePostgresBudget(
+            tx,
+            kind === 'activation' ? 'BootstrapBudget' : 'ReceiptBudget',
+            this.key(kind === 'activation' ? 'hash-global' : 'receipt-work'),
+            windowMs,
+            kind === 'activation' ? hashesPerWindow : requestsGlobally,
+          ),
+      );
     });
-    if (!accepted) {
+    if (accepted === 'rate') throw new AuthenticationError('RATE_LIMITED');
+    if (accepted === 'busy') {
       diagnostics.emit('WARN', { event: 'admission.refused', reason: 'busy' });
+      if (kind === 'activation') recordAdmission('kdf_busy');
       throw new AuthenticationError('BUSY');
     }
-    return {
-      release: async () => {
-        try {
-          await this.client.bootstrapLease.deleteMany({ where: { id } });
-        } catch (error) {
-          recordDatabaseFailure(error);
-          /* Lease expiry recovers release failure without hiding a durable result. */
-        }
-      },
-    };
+    return accepted;
   }
 
-  public async cleanup(): Promise<void> {
-    await this.transaction(async (tx) => {
-      await tx.$executeRaw`DELETE FROM "BootstrapBudget" WHERE "key" IN (SELECT "key" FROM "BootstrapBudget" WHERE "expiresAt" < clock_timestamp() - interval '1 hour' LIMIT 100 FOR UPDATE SKIP LOCKED)`;
-      await tx.$executeRaw`DELETE FROM "BootstrapLease" WHERE "id" IN (SELECT "id" FROM "BootstrapLease" WHERE "expiresAt" <= clock_timestamp() LIMIT 100 FOR UPDATE SKIP LOCKED)`;
-    });
-  }
+  public readonly cleanup = cooperativeCleanup(() =>
+    this.transaction(async (tx) => {
+      await cleanupExpiredBudgets(tx, 'BootstrapBudget');
+      await cleanupExpiredBudgets(tx, 'ReceiptBudget');
+      await cleanupExpiredLeases(tx, 'BootstrapLease');
+    }),
+  );
 }

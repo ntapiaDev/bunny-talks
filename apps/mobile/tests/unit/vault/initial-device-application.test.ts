@@ -57,7 +57,6 @@ vi.mock('../../../src/auth/sessions/expo-session-storage.js', () => ({
 }));
 vi.mock('../../../src/auth/sessions/session-workflow.js', async (importOriginal) => ({
   ...(await importOriginal<typeof sessionComposition>()),
-  createSessionService: () => ({}),
   createSessionWorkflow: () => ({
     login: fixture.login,
     validateCurrent: fixture.validateCurrent,
@@ -83,10 +82,7 @@ vi.mock('../../../src/vault/bootstrap/expo-local-store.js', () => ({
   openFreshStore: fixture.openFreshStore,
   openExistingStore: fixture.openExistingStore,
 }));
-vi.mock('../../../src/shared/crypto/argon2-coordinator.js', () => ({
-  createArgon2Coordinator: () => ({ run: vi.fn() }),
-}));
-vi.mock('../../../src/vault/vault-native-provider.js', () => ({
+vi.mock('../../../src/shared/crypto/vault-native-provider.js', () => ({
   createVaultNativeProvider: fixture.createProvider,
 }));
 

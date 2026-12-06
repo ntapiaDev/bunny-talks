@@ -17,7 +17,7 @@ export interface BootstrapOperationMetadataStore {
   ): Promise<{ readonly acquired: boolean | undefined; readonly observed: string | null }>;
 }
 
-export interface ExistingBootstrapAttempt {
+interface ExistingBootstrapAttempt {
   readonly publicationBytes: Uint8Array;
   readonly operationMetadata: string | null;
 }

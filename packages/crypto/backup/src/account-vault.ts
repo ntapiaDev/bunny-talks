@@ -26,8 +26,8 @@ import { nobleArgon2idProvider } from './argon2-provider.js';
 import { encodeBase64Url } from './base64url.js';
 import type { KeyEnvelopeContext } from './key-envelopes.js';
 import {
-  createPasswordKeyEnvelope,
   createRecoveryKeyEnvelope,
+  createVerifiedPasswordKeyEnvelope,
   encodeEnvelopePassword,
   fillRandomBytes,
   generateMasterKey,
@@ -35,6 +35,7 @@ import {
   openRecoveryKeyEnvelope,
   snapshotKeyEnvelopeContext,
 } from './key-envelopes.js';
+import { credentialSaltV1 } from './password-derivation.js';
 import type { CryptographicRandomSource } from './random-source.js';
 
 export type AccountVaultAccess =
@@ -162,20 +163,22 @@ function increment(value: number): number {
   if (value >= Number.MAX_SAFE_INTEGER) return rejectVault('LIMIT_EXCEEDED');
   return value + 1;
 }
-/** Returns a complete candidate publication; no persistence or account activation is performed. */
-export async function createAccountVault(
+async function create(
   context: KeyEnvelopeContext,
   password: string,
   recoveryKey: Uint8Array,
   plaintext: Uint8Array,
   random: CryptographicRandomSource,
-  provider: Argon2idProvider = nobleArgon2idProvider,
-): Promise<Uint8Array> {
+  provider: Argon2idProvider,
+  credential?: { descriptor: string },
+): Promise<{ publication: Uint8Array; credentialSecret: Uint8Array | undefined }> {
   let master: Uint8Array | undefined;
   let recovery: AccountVaultAccess | undefined;
   let payload: Uint8Array | undefined;
   let contentKey: Uint8Array | undefined;
+  let credentialSecret: Uint8Array | undefined;
   try {
+    const salt = credential && credentialSaltV1(credential.descriptor);
     const expected = snapshotKeyEnvelopeContext(context);
     encodeEnvelopePassword(password).fill(0);
     recovery = snapshotAccess({ type: 'recovery', recoveryKey });
@@ -185,30 +188,32 @@ export async function createAccountVault(
     payload = Uint8Array.from(plaintext);
     master = await generateMasterKey(random);
     const metadata = { ...expected, revision: 1 };
-    const passwordEnvelope = await createPasswordKeyEnvelope(
+    const wrapped = await createVerifiedPasswordKeyEnvelope(
       master,
       password,
       metadata,
       random,
       provider,
+      salt,
     );
+    credentialSecret = wrapped.credentialSecret;
     const recoveryEnvelope = await createRecoveryKeyEnvelope(
       master,
       recovery.recoveryKey,
       metadata,
       random,
     );
-    // Verify both actual access paths; authenticated inclusion alone is insufficient.
-    const checks: Awaited<ReturnType<typeof openPasswordKeyEnvelope>>[] = [];
+    // The password envelope was already reopened. Exercise the independent recovery path too.
+    const recovered = await openRecoveryKeyEnvelope(
+      recoveryEnvelope,
+      recovery.recoveryKey,
+      expected,
+    );
+    if (!recovered.ok) return rejectVault(recovered.code);
     try {
-      checks.push(await openPasswordKeyEnvelope(passwordEnvelope, password, expected, provider));
-      checks.push(await openRecoveryKeyEnvelope(recoveryEnvelope, recovery.recoveryKey, expected));
-      for (const check of checks) {
-        if (!check.ok) return rejectVault(check.code);
-        if (!equalBytes(check.masterKey, master)) return rejectVault('AUTHENTICATION_FAILED');
-      }
+      if (!equalBytes(recovered.masterKey, master)) return rejectVault('AUTHENTICATION_FAILED');
     } finally {
-      for (const check of checks) if (check.ok) check.masterKey.fill(0);
+      recovered.masterKey.fill(0);
     }
     const nonce = await fillRandomBytes(24, random);
     let content: VaultContent = {
@@ -220,7 +225,7 @@ export async function createAccountVault(
     let publication: VaultPublication = {
       header: { ...expected, format: 'bunny-account-vault', version: 1, suite: VAULT_SUITE },
       content: '',
-      passwordEnvelope: new TextDecoder().decode(passwordEnvelope),
+      passwordEnvelope: new TextDecoder().decode(wrapped.envelope),
       recoveryEnvelope: new TextDecoder().decode(recoveryEnvelope),
       manifest: { version: 1, generation: 1, mac: '' },
     };
@@ -239,8 +244,9 @@ export async function createAccountVault(
     } finally {
       verified.fill(0);
     }
-    return output;
+    return { publication: output, credentialSecret };
   } catch (error) {
+    credentialSecret?.fill(0);
     throw new AccountVaultError(vaultFailure(error));
   } finally {
     master?.fill(0);
@@ -248,6 +254,41 @@ export async function createAccountVault(
     payload?.fill(0);
     contentKey?.fill(0);
   }
+}
+
+/** Returns a complete candidate publication; no persistence or account activation is performed. */
+export async function createAccountVault(
+  context: KeyEnvelopeContext,
+  password: string,
+  recoveryKey: Uint8Array,
+  plaintext: Uint8Array,
+  random: CryptographicRandomSource,
+  provider: Argon2idProvider = nobleArgon2idProvider,
+): Promise<Uint8Array> {
+  return (await create(context, password, recoveryKey, plaintext, random, provider)).publication;
+}
+
+/** Both results belong to the caller. Wipe the credential secret when finished. */
+export async function createAccountVaultWithCredential(
+  context: KeyEnvelopeContext,
+  password: string,
+  descriptor: string,
+  recoveryKey: Uint8Array,
+  plaintext: Uint8Array,
+  random: CryptographicRandomSource,
+  provider: Argon2idProvider,
+): Promise<{ publication: Uint8Array; credentialSecret: Uint8Array }> {
+  const { publication, credentialSecret } = await create(
+    context,
+    password,
+    recoveryKey,
+    plaintext,
+    random,
+    provider,
+    { descriptor },
+  );
+  if (!credentialSecret) return rejectVault('CRYPTO_UNAVAILABLE');
+  return { publication, credentialSecret };
 }
 async function open(
   input: Uint8Array,
@@ -305,20 +346,13 @@ export async function rewrapAccountVaultPassword(
     saved = snapshotAccess(access);
     master = await unlock(parsed, saved, expected, provider);
     authenticate(parsed, master).fill(0);
-    const envelope = await createPasswordKeyEnvelope(
+    const { envelope } = await createVerifiedPasswordKeyEnvelope(
       master,
       newPassword,
       { ...expected, revision },
       random,
       provider,
     );
-    const verified = await openPasswordKeyEnvelope(envelope, newPassword, expected, provider);
-    if (!verified.ok) return rejectVault(verified.code);
-    try {
-      if (!equalBytes(verified.masterKey, master)) return rejectVault('AUTHENTICATION_FAILED');
-    } finally {
-      verified.masterKey.fill(0);
-    }
     const next = sign(
       {
         ...parsed.publication,

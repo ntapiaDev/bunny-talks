@@ -5,7 +5,7 @@ import type {
   SessionState,
 } from './postgres-session-repository.js';
 
-export function sessionIdentityDto(session: SessionState): SessionIdentityDto {
+function sessionIdentityDto(session: SessionState): SessionIdentityDto {
   return {
     accountId: session.accountId,
     sessionId: session.id,
@@ -27,11 +27,11 @@ export class SessionHttpService {
   public constructor(
     private readonly repository: Pick<
       PostgresSessionRepository,
-      'validate' | 'readWithCredentialRevision' | 'revokeCurrent'
+      'read' | 'readWithCredentialRevision' | 'revokeCurrent'
     >,
   ) {}
   public async authenticate(token: string): Promise<SessionState> {
-    return this.repository.validate(token);
+    return this.repository.read(token);
   }
   public async read(token: string): Promise<SessionDto> {
     return sessionDto(await this.repository.readWithCredentialRevision(token));

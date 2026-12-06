@@ -1,0 +1,373 @@
+diff --git a/android/src/main/java/expo/modules/argon2/ExpoArgon2Module.kt b/android/src/main/java/expo/modules/argon2/ExpoArgon2Module.kt
+--- a/android/src/main/java/expo/modules/argon2/ExpoArgon2Module.kt
++++ b/android/src/main/java/expo/modules/argon2/ExpoArgon2Module.kt
+@@ -4,11 +4,16 @@
+ import com.lambdapioneer.argon2kt.Argon2Kt
+ import com.lambdapioneer.argon2kt.Argon2Mode
+ import com.lambdapioneer.argon2kt.Argon2Version
++import expo.modules.kotlin.Promise
+ import expo.modules.kotlin.exception.CodedException
+ import expo.modules.kotlin.modules.Module
+ import expo.modules.kotlin.modules.ModuleDefinition
+ import expo.modules.kotlin.records.Field
+ import expo.modules.kotlin.records.Record
++import java.util.concurrent.RejectedExecutionException
++import java.util.concurrent.atomic.AtomicReference
++import kotlin.coroutines.EmptyCoroutineContext
++import kotlinx.coroutines.Dispatchers
+ 
+ class Argon2Args : Record {
+   @Field var passwordBase64: String = ""
+@@ -24,74 +29,87 @@
+ private class InvalidParamsException(message: String) :
+   CodedException("ERR_ARGON2_INVALID_PARAMS", message, null)
+ 
+-private class UnsupportedTypeException(message: String) :
+-  CodedException("ERR_ARGON2_UNSUPPORTED_TYPE", message, null)
+-
+-private class UnsupportedVersionException(message: String) :
+-  CodedException("ERR_ARGON2_UNSUPPORTED_VERSION", message, null)
+-
+-private class HashFailedException(message: String, cause: Throwable?) :
+-  CodedException("ERR_ARGON2_HASH_FAILED", message, cause)
++private enum class Admission { IDLE, RUNNING, UNCERTAIN }
++private val admission = AtomicReference(Admission.IDLE)
+ 
+ class ExpoArgon2Module : Module() {
+   override fun definition() = ModuleDefinition {
+     Name("ExpoArgon2")
+ 
+-    // AsyncFunction dispatches off the JS thread on a module coroutine, so the
+-    // memory-hard hash never blocks the UI or the JS interpreter.
+-    AsyncFunction("hashRaw") { args: Argon2Args ->
+-      hashRaw(args)
++    // Expo's queue runs admission only. Work must outlive the AppContext that submitted it.
++    AsyncFunction("hashRaw") { args: Argon2Args, promise: Promise ->
++      if (args.type != 2 || args.version != 0x13 || args.memory != 65536 ||
++        args.iterations != 3 || args.parallelism != 4 || args.hashLength != 32 ||
++        args.passwordBase64.length !in 4..1368 || args.saltBase64.length != 24
++      ) {
++        promise.reject(InvalidParamsException("Invalid Argon2id V1 input"))
++      } else if (!admission.compareAndSet(Admission.IDLE, Admission.RUNNING)) {
++        val code = if (admission.get() == Admission.UNCERTAIN) {
++          "ERR_ARGON2_UNCERTAIN"
++        } else {
++          "ERR_ARGON2_BUSY"
++        }
++        promise.reject(code, "Argon2id unavailable", null)
++      } else {
++        try {
++          Dispatchers.Default.dispatch(EmptyCoroutineContext) { hashRaw(args, promise) }
++        } catch (_: RejectedExecutionException) {
++          admission.set(Admission.IDLE)
++          promise.reject("ERR_ARGON2_HASH_FAILED", "Argon2id could not start", null)
++        }
++      }
+     }
+   }
+ 
+-  private fun hashRaw(args: Argon2Args): String {
+-    val mode = when (args.type) {
+-      0 -> Argon2Mode.ARGON2_D
+-      1 -> Argon2Mode.ARGON2_I
+-      2 -> Argon2Mode.ARGON2_ID
+-      else -> throw UnsupportedTypeException("unsupported Argon2 type: ${args.type}")
++  private fun hashRaw(args: Argon2Args, promise: Promise) {
++    var reusable = true
++    val result = runCatching {
++      val password = decodeBase64(args.passwordBase64, "password")
++      try {
++        val salt = decodeBase64(args.saltBase64, "salt")
++        try {
++          if (password.size !in 1..1024 || salt.size != 16) {
++            throw InvalidParamsException("Invalid Argon2id V1 input")
++          }
++          val engine = Argon2Kt()
++          // The backend can fail after allocating its workspace without freeing it.
++          reusable = false
++          val hash = engine.hash(
++            mode = Argon2Mode.ARGON2_ID,
++            password = password,
++            salt = salt,
++            tCostInIterations = 3,
++            mCostInKibibyte = 65536,
++            parallelism = 4,
++            hashLengthInBytes = 32,
++            version = Argon2Version.V13,
++          )
++          reusable = true
++          val raw = hash.rawHashAsByteArray()
++          try {
++            Base64.encodeToString(raw, Base64.NO_WRAP)
++          } finally {
++            raw.fill(0)
++          }
++        } finally {
++          salt.fill(0)
++        }
++      } finally {
++        password.fill(0)
++      }
+     }
+-
+-    val version = when (args.version) {
+-      0x10 -> Argon2Version.V10
+-      0x13 -> Argon2Version.V13
+-      else -> throw UnsupportedVersionException(
+-        "unsupported Argon2 version: ${args.version} (expected 0x10 or 0x13)",
+-      )
+-    }
+-
+-    val password = decodeBase64(args.passwordBase64, "password")
+-    val salt = decodeBase64(args.saltBase64, "salt")
+-
+-    if (salt.size < 8) throw InvalidParamsException("salt must be at least 8 bytes")
+-    if (args.hashLength < 4) throw InvalidParamsException("hashLength must be >= 4")
+-    if (args.memory <= 0) throw InvalidParamsException("memory must be > 0")
+-    if (args.iterations <= 0) throw InvalidParamsException("iterations must be > 0")
+-    if (args.parallelism <= 0) throw InvalidParamsException("parallelism must be > 0")
+-
+-    try {
+-      val result = Argon2Kt().hash(
+-        mode = mode,
+-        password = password,
+-        salt = salt,
+-        tCostInIterations = args.iterations,
+-        mCostInKibibyte = args.memory,
+-        parallelism = args.parallelism,
+-        hashLengthInBytes = args.hashLength,
+-        version = version,
+-      )
+-      val raw = result.rawHashAsByteArray()
+-      val encoded = Base64.encodeToString(raw, Base64.NO_WRAP)
+-      raw.fill(0)
+-      return encoded
+-    } catch (e: CodedException) {
+-      throw e
+-    } catch (e: Throwable) {
+-      throw HashFailedException("Argon2 hashing failed: ${e.message}", e)
+-    } finally {
+-      password.fill(0)
+-      salt.fill(0)
+-    }
++    admission.set(if (reusable) Admission.IDLE else Admission.UNCERTAIN)
++    result.fold(
++      onSuccess = { promise.resolve(it) },
++      onFailure = {
++        val code = when {
++          !reusable -> "ERR_ARGON2_UNCERTAIN"
++          it is InvalidParamsException -> it.code
++          else -> "ERR_ARGON2_HASH_FAILED"
++        }
++        promise.reject(code, "Argon2id failed", null)
++      },
++    )
+   }
+ 
+   private fun decodeBase64(value: String, field: String): ByteArray {
+diff --git a/build/ExpoArgon2.types.d.ts b/build/ExpoArgon2.types.d.ts
+--- a/build/ExpoArgon2.types.d.ts
++++ b/build/ExpoArgon2.types.d.ts
+@@ -27,7 +27,7 @@
+     /** Argon2 version number. Defaults to 0x13 (19). Only 0x10 and 0x13 are supported. */
+     version?: number;
+ }
+-export type Argon2ErrorCode = 'ERR_ARGON2_INVALID_PARAMS' | 'ERR_ARGON2_UNSUPPORTED_TYPE' | 'ERR_ARGON2_UNSUPPORTED_VERSION' | 'ERR_ARGON2_UNSUPPORTED_PLATFORM' | 'ERR_ARGON2_HASH_FAILED';
++export type Argon2ErrorCode = 'ERR_ARGON2_INVALID_PARAMS' | 'ERR_ARGON2_UNSUPPORTED_TYPE' | 'ERR_ARGON2_UNSUPPORTED_VERSION' | 'ERR_ARGON2_UNSUPPORTED_PLATFORM' | 'ERR_ARGON2_BUSY' | 'ERR_ARGON2_UNCERTAIN' | 'ERR_ARGON2_HASH_FAILED';
+ /** Error thrown by every code path in this module. `code` is stable and safe to branch on. */
+ export declare class Argon2Error extends Error {
+     readonly code: Argon2ErrorCode;
+diff --git a/build/index.js b/build/index.js
+--- a/build/index.js
++++ b/build/index.js
+@@ -63,6 +63,8 @@
+         if (code === 'ERR_ARGON2_INVALID_PARAMS' ||
+             code === 'ERR_ARGON2_UNSUPPORTED_TYPE' ||
+             code === 'ERR_ARGON2_UNSUPPORTED_VERSION' ||
++            code === 'ERR_ARGON2_BUSY' ||
++            code === 'ERR_ARGON2_UNCERTAIN' ||
+             code === 'ERR_ARGON2_HASH_FAILED') {
+             throw new Argon2Error(code, message);
+         }
+diff --git a/ios/ExpoArgon2Module.swift b/ios/ExpoArgon2Module.swift
+--- a/ios/ExpoArgon2Module.swift
++++ b/ios/ExpoArgon2Module.swift
+@@ -1,6 +1,7 @@
+ import Argon2Swift
+ import ExpoModulesCore
+ import Foundation
++import os
+ 
+ struct Argon2Args: Record {
+   @Field var passwordBase64: String = ""
+@@ -13,80 +14,81 @@
+   @Field var version: Int = 0x13
+ }
+ 
+-private final class InvalidParamsException: GenericException<String> {
+-  override var code: String { "ERR_ARGON2_INVALID_PARAMS" }
+-  override var reason: String { param }
+-}
+-
+-private final class UnsupportedTypeException: GenericException<Int> {
+-  override var code: String { "ERR_ARGON2_UNSUPPORTED_TYPE" }
+-  override var reason: String { "unsupported Argon2 type: \(param)" }
+-}
+-
+-private final class UnsupportedVersionException: GenericException<Int> {
+-  override var code: String { "ERR_ARGON2_UNSUPPORTED_VERSION" }
+-  override var reason: String { "unsupported Argon2 version: \(param) (expected 0x10 or 0x13)" }
+-}
+-
+-private final class HashFailedException: GenericException<String> {
+-  override var code: String { "ERR_ARGON2_HASH_FAILED" }
+-  override var reason: String { "Argon2 hashing failed: \(param)" }
+-}
++private enum Admission: Sendable { case idle, running, uncertain }
+ 
+ public class ExpoArgon2Module: Module {
++  private static let admission = OSAllocatedUnfairLock(initialState: Admission.idle)
++
+   public func definition() -> ModuleDefinition {
+     Name("ExpoArgon2")
+ 
+-    // AsyncFunction runs on a module queue off the JS thread, so the
+-    // memory-hard hash never blocks the UI or the JS interpreter.
+-    AsyncFunction("hashRaw") { (args: Argon2Args) -> String in
+-      try ExpoArgon2Module.hashRaw(args)
++    // Expo's queue runs admission only. Work must outlive the AppContext that submitted it.
++    AsyncFunction("hashRaw") { (args: Argon2Args, promise: Promise) in
++      let password = args.passwordBase64
++      let salt = args.saltBase64
++      guard args.type == 2, args.version == 0x13, args.memory == 65536,
++        args.iterations == 3, args.parallelism == 4, args.hashLength == 32,
++        (4...1368).contains(password.utf8.count), salt.utf8.count == 24
++      else {
++        promise.reject("ERR_ARGON2_INVALID_PARAMS", "Invalid Argon2id V1 input")
++        return
++      }
++      let previous = Self.admission.withLock { state in
++        let previous = state
++        if state == .idle { state = .running }
++        return previous
++      }
++      guard previous == .idle else {
++        let code = previous == .uncertain ? "ERR_ARGON2_UNCERTAIN" : "ERR_ARGON2_BUSY"
++        promise.reject(code, "Argon2id unavailable")
++        return
++      }
++      DispatchQueue.global(qos: .userInitiated).async {
++        Self.hashRaw(password, salt, promise)
++      }
+     }
+   }
+ 
+-  private static func hashRaw(_ args: Argon2Args) throws -> String {
+-    let type: Argon2Type
+-    switch args.type {
+-    case 0: type = .d
+-    case 1: type = .i
+-    case 2: type = .id
+-    default: throw UnsupportedTypeException(args.type)
++  private static func hashRaw(_ password: String, _ salt: String, _ promise: Promise) {
++    var reusable = true
++    let result = autoreleasepool {
++      Result {
++        guard var passwordData = Data(base64Encoded: password) else { throw InvalidInput() }
++        defer { passwordData.resetBytes(in: 0..<passwordData.count) }
++        guard var saltData = Data(base64Encoded: salt) else { throw InvalidInput() }
++        defer { saltData.resetBytes(in: 0..<saltData.count) }
++        guard (1...1024).contains(passwordData.count), saltData.count == 16 else {
++          throw InvalidInput()
++        }
++
++        // A backend exception does not establish that the workspace was freed.
++        reusable = false
++        let hash = try Argon2Swift.hashPasswordBytes(
++          password: passwordData,
++          salt: Salt(bytes: saltData),
++          iterations: 3,
++          memory: 65536,
++          parallelism: 4,
++          length: 32,
++          type: .id,
++          version: .V13
++        )
++        reusable = true
++        var raw = hash.hashData()
++        defer { raw.resetBytes(in: 0..<raw.count) }
++        return raw.base64EncodedString()
++      }
+     }
+-
+-    let version: Argon2Version
+-    switch args.version {
+-    case 0x10: version = .V10
+-    case 0x13: version = .V13
+-    default: throw UnsupportedVersionException(args.version)
+-    }
+-
+-    guard let passwordData = Data(base64Encoded: args.passwordBase64) else {
+-      throw InvalidParamsException("password is not valid base64")
+-    }
+-    guard let saltData = Data(base64Encoded: args.saltBase64) else {
+-      throw InvalidParamsException("salt is not valid base64")
+-    }
+-
+-    if saltData.count < 8 { throw InvalidParamsException("salt must be at least 8 bytes") }
+-    if args.hashLength < 4 { throw InvalidParamsException("hashLength must be >= 4") }
+-    if args.memory <= 0 { throw InvalidParamsException("memory must be > 0") }
+-    if args.iterations <= 0 { throw InvalidParamsException("iterations must be > 0") }
+-    if args.parallelism <= 0 { throw InvalidParamsException("parallelism must be > 0") }
+-
+-    do {
+-      let result = try Argon2Swift.hashPasswordBytes(
+-        password: passwordData,
+-        salt: Salt(bytes: saltData),
+-        iterations: args.iterations,
+-        memory: args.memory,
+-        parallelism: args.parallelism,
+-        length: args.hashLength,
+-        type: type,
+-        version: version
+-      )
+-      return result.hashData().base64EncodedString()
+-    } catch {
+-      throw HashFailedException(error.localizedDescription)
++    admission.withLock { $0 = reusable ? .idle : .uncertain }
++    switch result {
++    case .success(let output):
++      promise.resolve(output)
++    case .failure(let error):
++      let code = !reusable ? "ERR_ARGON2_UNCERTAIN"
++        : error is InvalidInput ? "ERR_ARGON2_INVALID_PARAMS" : "ERR_ARGON2_HASH_FAILED"
++      promise.reject(code, "Argon2id failed")
+     }
+   }
++
++  private struct InvalidInput: Error {}
+ }
+diff --git a/src/ExpoArgon2.types.ts b/src/ExpoArgon2.types.ts
+--- a/src/ExpoArgon2.types.ts
++++ b/src/ExpoArgon2.types.ts
+@@ -34,6 +34,8 @@
+   | 'ERR_ARGON2_UNSUPPORTED_TYPE'
+   | 'ERR_ARGON2_UNSUPPORTED_VERSION'
+   | 'ERR_ARGON2_UNSUPPORTED_PLATFORM'
++  | 'ERR_ARGON2_BUSY'
++  | 'ERR_ARGON2_UNCERTAIN'
+   | 'ERR_ARGON2_HASH_FAILED';
+ 
+ /** Error thrown by every code path in this module. `code` is stable and safe to branch on. */
+diff --git a/src/index.ts b/src/index.ts
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -82,6 +82,8 @@
+       code === 'ERR_ARGON2_INVALID_PARAMS' ||
+       code === 'ERR_ARGON2_UNSUPPORTED_TYPE' ||
+       code === 'ERR_ARGON2_UNSUPPORTED_VERSION' ||
++      code === 'ERR_ARGON2_BUSY' ||
++      code === 'ERR_ARGON2_UNCERTAIN' ||
+       code === 'ERR_ARGON2_HASH_FAILED'
+     ) {
+       throw new Argon2Error(code, message);

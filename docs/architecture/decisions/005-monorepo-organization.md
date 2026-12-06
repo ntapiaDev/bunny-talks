@@ -1,6 +1,6 @@
 # ADR-005 — Organisation commune de l’API et du mobile
 
-**Accepté le 2 décembre 2026 après revue du lot 3.** Les domaines se trouvent directement sous `src`. Le développeur a accepté la mise en œuvre du lot 4A après revue du commit `4380e56`. [Suivi de l’audit](../../development/mobile-structural-audit.md#revue-finale-du-lot-4a)
+**Accepté le 2 décembre 2026 après revue du lot 3.** Les domaines se trouvent directement sous `src`. Le développeur a accepté la mise en œuvre du lot 4A après revue du commit `4380e56`. [Suivi de l’audit](../../audits/mobile-structural-audit.md#revue-finale-du-lot-4a)
 
 ## Organisation observée
 
@@ -138,4 +138,4 @@ apps/mobile/
 | Fichiers partagés par responsabilité                          | Aléa Expo, coordination de calcul et client HTTP sont transversaux. Le fournisseur natif du coffre reste dans `vault`. L’ancien fournisseur de vecteurs courts est consommé par la qualification et ses tests.                                                                                        |
 | Contrôles de graphe conservés localement                      | L’API contrôle les accès des contrôleurs, le graphe workspace et les sélections des suites. Le mobile distingue les arêtes d’exécution du graphe utilisé pour les cycles et suit l’entrée produit jusqu’aux entrées workspace. Les exports Metro vérifient la résolution réellement utilisée.         |
 
-Le regroupement réduit les recherches de fichiers sans changer les contrats ni ajouter de couches. Le code de transaction PostgreSQL, les entrées publiques des packages et les capacités brutes d’écriture conservent leurs frontières. Une évolution qui généraliserait le store, déplacerait des exports ou modifierait les échanges privilégiés demande une preuve de compatibilité et une décision distincte. [Inventaire et validations](../../development/mobile-structural-audit.md#suivi-du-lot-4a--harmonisation-effective)
+Le regroupement réduit les recherches de fichiers sans changer les contrats ni ajouter de couches. Le code de transaction PostgreSQL, les entrées publiques des packages et les capacités brutes d’écriture conservent leurs frontières. Une évolution qui généraliserait le store, déplacerait des exports ou modifierait les échanges privilégiés demande une preuve de compatibilité et une décision distincte. [Inventaire et validations](../../audits/mobile-structural-audit.md#suivi-du-lot-4a--harmonisation-effective)

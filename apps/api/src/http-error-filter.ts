@@ -75,6 +75,8 @@ export function classifyHttpError(error: unknown): { status: number; code: strin
   }
   let status = 500;
   if (error instanceof SessionError) {
+    if (error.code === 'OUTCOME_UNKNOWN') return { status: 503, code: 'OUTCOME_UNKNOWN' };
+    if (error.code === 'CONFLICT') return { status: 409, code: 'CONFLICT' };
     status = error.code === 'INVALID_SESSION' ? 401 : error.code === 'INVALID_INPUT' ? 400 : 503;
   } else if (error instanceof HttpException) status = error.getStatus();
   // Only recognize the parser's fixed error types, never driver messages or arbitrary statuses.

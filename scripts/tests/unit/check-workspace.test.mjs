@@ -16,6 +16,7 @@ const included = [
   'package.json',
   'pnpm-workspace.yaml',
   'pnpm-lock.yaml',
+  'patches/expo-argon2@0.1.1.patch',
   'compose.yaml',
   'observability/postgres-observer.sql',
   'tsconfig.base.json',

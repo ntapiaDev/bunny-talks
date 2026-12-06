@@ -2,10 +2,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createSessionPersistence } from '../../../src/auth/sessions/session-persistence';
-import {
-  createSessionService,
-  createSessionWorkflow,
-} from '../../../src/auth/sessions/session-workflow';
+import { createSessionWorkflow } from '../../../src/auth/sessions/session-workflow';
 import { ApplicationHttpError } from '../../../src/shared/http/application-http';
 import type { BootstrapHttpClient } from '../../../src/vault/bootstrap/initial-device-bootstrap-workflow';
 import { createInitialDeviceBootstrapWorkflow } from '../../../src/vault/bootstrap/initial-device-bootstrap-workflow';
@@ -17,7 +14,7 @@ const context = {
   vaultId: 'AQEBAQEBAQEBAQEBAQEBAQ',
   sessionId: 'cbbbf3b9-b6e3-41a2-8c6c-bbe37186625f',
 };
-const sessionToken = `s1.${context.sessionId}.${'A'.repeat(43)}`;
+const sessionToken = `s2.${context.sessionId}.${'A'.repeat(43)}`;
 const session = {
   accountId: context.account,
   sessionId: context.sessionId,
@@ -34,7 +31,7 @@ async function fixture(
     status: number;
     body: unknown;
   }>,
-  options: { failSuspension?: boolean; operationMetadata?: string } = {},
+  options: { operationMetadata?: string } = {},
 ) {
   let raw: string | null = options.operationMetadata ?? null;
   const storage = {
@@ -51,28 +48,16 @@ async function fixture(
   const sent: { body: unknown; path: string; bearerToken: string }[] = [];
   let uuidCalls = 0;
   let passwordVerificationCalls = 0;
-  let token: string | null = null;
-  let metadata: string | null = null;
+  let bearerJournal: string | null = null;
   let denySession = false;
   let credentialRevision = session.credentialRevision;
   const persistence = createSessionPersistence({
-    secret: {
-      async read() {
-        return token;
-      },
-      async write(value) {
-        token = value;
-      },
+    origin: 'https://api.fixture.invalid',
+    async read() {
+      return bearerJournal;
     },
-    metadata: {
-      async read() {
-        return metadata;
-      },
-      async write(value) {
-        if (options.failSuspension && JSON.parse(value).state === 'invalid')
-          throw new Error('fixture suspension failure');
-        metadata = value;
-      },
+    async write(value) {
+      bearerJournal = value;
     },
   });
   const identity = {
@@ -82,15 +67,32 @@ async function fixture(
     deviceState: session.deviceState,
     expiresAt: session.expiresAt,
   };
-  const request = vi.fn(async ({ path, bearerToken }: { path: string; bearerToken?: string }) => {
-    if (path === '/v1/auth/login') return { sessionToken, session: identity };
-    expect(path).toBe('/v1/session');
-    expect(bearerToken).toBe(sessionToken);
-    if (denySession) throw new ApplicationHttpError('status', 401);
-    return { ...session, credentialRevision };
-  });
-  const service = createSessionService(request);
-  const owner = createSessionWorkflow(service, persistence);
+  const request = vi.fn(
+    async ({ path, bearerToken, body }: { path: string; bearerToken?: string; body?: unknown }) => {
+      if (path === '/v1/auth/login') {
+        expect(body).toMatchObject({ candidates: { access: sessionToken } });
+        return { operationId: context.sessionId, generation: 1, session: identity };
+      }
+      if (path === '/v1/session/renew' && denySession)
+        throw new ApplicationHttpError('status', 401);
+      expect(path).toBe('/v1/session');
+      expect(bearerToken).toBe(sessionToken);
+      if (denySession) throw new ApplicationHttpError('status', 401);
+      return { ...session, credentialRevision };
+    },
+  );
+  let randomCalls = 0;
+  let selectors = 0;
+  const randomness = {
+    uuid: () =>
+      ++selectors === 2
+        ? context.sessionId
+        : `aaaaaaaa-aaaa-4aaa-8aaa-${selectors.toString().padStart(12, '0')}`,
+    random(bytes: Uint8Array) {
+      bytes.fill(++randomCalls === 2 ? 0 : randomCalls);
+    },
+  };
+  const owner = createSessionWorkflow(request, persistence, randomness);
   await owner.login({ email: 'user@example.com', password: 'fixture-password' });
   await owner.validateCurrent();
   const authority = createBootstrapCapabilityAuthority();
@@ -154,7 +156,7 @@ async function fixture(
   return {
     workflow,
     owner,
-    service,
+    randomness,
     persistence,
     request,
     dependencies,
@@ -163,7 +165,7 @@ async function fixture(
       denySession = true;
     },
     replacePersistedBearer(value: string) {
-      token = value;
+      bearerJournal = bearerJournal!.replace(sessionToken, value);
     },
     setCredentialRevision(value: string) {
       credentialRevision = value;
@@ -389,8 +391,8 @@ describe('first-device bootstrap workflow', () => {
     await expect(run.workflow.activate(input)).resolves.toEqual({
       status: 'activation-auth-refused',
     });
-    run.replacePersistedBearer(`s1.${context.sessionId}.${'B'.repeat(42)}A`);
-    await expect(run.owner.validateCurrent()).rejects.toMatchObject({ code: 'SESSION_MISMATCH' });
+    run.replacePersistedBearer(`s2.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.${'A'.repeat(43)}`);
+    await expect(run.owner.validateCurrent()).rejects.toMatchObject({ code: 'PARTIAL_STATE' });
     expect(run.request).toHaveBeenCalledTimes(2);
     await expect(run.workflow.replayActivation(input)).rejects.toMatchObject({
       code: 'SESSION_VALIDATION_REQUIRED',
@@ -398,13 +400,10 @@ describe('first-device bootstrap workflow', () => {
     expect(run.sent).toHaveLength(1);
   });
 
-  it('shares the invalid guard with both workflows when session GET confirms 401 and suspension fails', async () => {
-    const run = await fixture(
-      async () => {
-        throw new ApplicationHttpError('status', 401);
-      },
-      { failSuspension: true },
-    );
+  it('shares the invalid guard with both workflows when access and renewal are refused', async () => {
+    const run = await fixture(async () => {
+      throw new ApplicationHttpError('status', 401);
+    });
     const second = createInitialDeviceBootstrapWorkflow(run.dependencies);
     const input = {
       context,
@@ -417,17 +416,17 @@ describe('first-device bootstrap workflow', () => {
     });
     run.denySession();
     await expect(run.owner.validateCurrent()).resolves.toMatchObject({ status: 'invalid' });
-    await expect(run.persistence.read()).resolves.toMatchObject({ status: 'active' });
+    await expect(run.persistence.read()).resolves.toMatchObject({ status: 'needs-validation' });
     await expect(run.workflow.replayActivation(input)).rejects.toMatchObject({
       code: 'SESSION_INVALID',
     });
     await expect(second.recoverReceipt(input)).rejects.toMatchObject({ code: 'SESSION_INVALID' });
     await expect(run.owner.validateCurrent()).resolves.toMatchObject({ status: 'invalid' });
-    expect(() => createSessionWorkflow(run.service, run.persistence)).toThrow(
+    expect(() => createSessionWorkflow(run.request, run.persistence, run.randomness)).toThrow(
       'SESSION_OWNER_EXISTS',
     );
     expect(run.sent).toHaveLength(1);
-    expect(run.request).toHaveBeenCalledTimes(3);
+    expect(run.request).toHaveBeenCalledTimes(4);
   });
 
   it.each([401, 403, 503])(

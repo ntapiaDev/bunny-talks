@@ -26,9 +26,9 @@ export class BootstrapHttpService {
       throw new InitialBootstrapError('INVALID_AUTHENTICATION');
     const { bootstrap, limits } = this.dependencies;
     const activation = 'password' in input;
-    await limits.admit(source, context.session.accountId, context.session.deviceId, activation);
     await limits.cleanup();
-    const lease = await limits.acquire();
+    await limits.admit(source, context.session.accountId, context.session.deviceId, activation);
+    const lease = activation ? undefined : await limits.acquire('receipt');
     try {
       const result = activation
         ? await bootstrap.activate(
@@ -42,7 +42,7 @@ export class BootstrapHttpService {
       if (!parsed.success) throw new InitialBootstrapError('OUTCOME_UNKNOWN');
       return parsed.data;
     } finally {
-      await lease.release();
+      await lease?.release();
     }
   }
 }

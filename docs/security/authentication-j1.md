@@ -2,6 +2,8 @@
 
 **Contrat cible définitivement accepté à la clôture de J1-A.** Les parcours actuels d’inscription, de connexion, de réauthentification et d’amorçage utilisent encore le mot de passe original. Ce document fixe le contrat à réaliser en J1-E/F, avec les limites d’admission et le cycle de session de J1-C/D. Les références existantes décrivent les formats du coffre et les preuves acquises. [Vérificateur actuel](server-password-verifiers.md) · [Enveloppes V1](key-envelopes-v1.md) · [Contrats du coffre](../development/vault-publication-contracts.md) · [Fondations J1](../development/j1-foundations.md)
 
+La réalisation J1-D livre les générations de jetons, la preuve d’installation et la frontière d’époque pour ce login expérimental. La liaison à l’inscription, le nouveau secret d’authentification dérivé et le reset restent dans leurs lots dédiés. [Contrat livré des sessions](../development/http-sessions.md#session-logique-j1-d)
+
 ## 1. Représentation du mot de passe et politique locale
 
 Deux validations indépendantes s’appliquent.

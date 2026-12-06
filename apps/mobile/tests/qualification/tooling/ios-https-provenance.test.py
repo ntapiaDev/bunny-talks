@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-PROVENANCE_PATH = Path(__file__).resolve().parents[3] / "scripts/ios-https-provenance.py"
+PROVENANCE_PATH = Path(__file__).resolve().parents[3] / "scripts/ios/ios-https-provenance.py"
 spec = importlib.util.spec_from_file_location("ios_https_provenance", PROVENANCE_PATH)
 provenance = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(provenance)
@@ -117,7 +117,7 @@ class ProvenanceTests(unittest.TestCase):
 
             @staticmethod
             def run_command(args, **kwargs):
-                calls.append((args, kwargs["env"]))
+                calls.append((args, kwargs["env"], kwargs["diagnostics"]))
                 return Mock(exit_code=0, output="")
 
         class Qualification(provenance.HostedQualification):
@@ -134,8 +134,10 @@ class ProvenanceTests(unittest.TestCase):
         qualification.command(("pnpm", "--version"))
         qualification.command(("gh", "api", "repos/ntapiaDev/bunny-talks/tarball/" + "a" * 40), github=True)
         self.assertNotIn("GH_TOKEN", calls[0][1])
+        self.assertEqual(calls[0][2], qualification.report_path.with_name("diagnostics.txt"))
         self.assertEqual(calls[1][0][:2], ("gh", "api"))
         self.assertEqual(calls[1][1]["GH_TOKEN"], "fixture-token")
+        self.assertIsNone(calls[1][2])
 
     def test_interruption_preserves_verdict_and_runs_cleanup(self):
         class Runtime:

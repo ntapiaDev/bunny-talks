@@ -45,8 +45,9 @@ export async function createTestDatabase(url: string | undefined = process.env.T
     url: parsed.toString(),
     admin,
     dispose,
-    createClient(name: string = randomUUID()) {
+    createClient(name: string = randomUUID(), observeQuery?: (query: string) => void) {
       const client = new PrismaClient({
+        log: observeQuery ? [{ emit: 'event', level: 'query' }] : [],
         adapter: new PrismaPg(
           {
             connectionString: parsed.toString(),
@@ -58,6 +59,7 @@ export async function createTestDatabase(url: string | undefined = process.env.T
           { schema },
         ),
       });
+      if (observeQuery) client.$on('query', ({ query }) => observeQuery(query));
       clients.push(client);
       return client;
     },

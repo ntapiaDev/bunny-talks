@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { createHttpApplication } from '../../src/application.js';
 import type { LoginConfig } from '../../src/auth/login/login-config.js';
@@ -47,4 +47,18 @@ export async function loginApplication(url: string, config = loginTestConfig()) 
     await app.close();
     throw error;
   }
+}
+
+export function installationCandidates() {
+  const operation = randomUUID();
+  const token = (version: string, id: string) =>
+    `${version}.${id}.${randomBytes(32).toString('base64url')}`;
+  return {
+    installation: token('i1', randomUUID()),
+    candidates: {
+      access: token('s2', operation),
+      refresh: token('f1', operation),
+      preparedAt: Date.now(),
+    },
+  };
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { loginEmailSchema } from './email.schema.js';
+import { installationSchema, sessionCandidatesSchema } from './session.schema.js';
 
 export const loginSchema = z.strictObject({
   email: loginEmailSchema,
@@ -19,3 +20,7 @@ export const loginSchema = z.strictObject({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const installationLoginSchema = loginSchema.merge(installationSchema).extend({
+  candidates: sessionCandidatesSchema,
+});

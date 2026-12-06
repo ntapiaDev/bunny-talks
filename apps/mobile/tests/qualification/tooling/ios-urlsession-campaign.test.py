@@ -5,12 +5,13 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-path = Path(__file__).resolve().parents[3] / 'scripts/run-ios-urlsession-campaign.py'
+path = Path(__file__).resolve().parents[3] / 'scripts/ios/run-ios-urlsession-campaign.py'
 spec = importlib.util.spec_from_file_location('urlsession_campaign', path)
 worker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(worker)
@@ -46,29 +47,30 @@ class CampaignTests(unittest.TestCase):
 
     def test_build_selects_project_pnpm_and_shares_corepack_environment(self):
         with tempfile.TemporaryDirectory(dir='/tmp') as temporary:
-            scratch = Path(temporary)
+            proof = Path(temporary)
+            scratch = proof / 'scratch'
             root = scratch / 'staged'
             mobile = root / 'apps/mobile'
             ios = mobile / 'ios'
             (ios / 'Candidate.xcworkspace').mkdir(parents=True)
             (root / 'package.json').write_text('{"packageManager":"pnpm@10.34.9"}')
-            campaign = worker.Campaign(scratch / 'report.json', {})
+            campaign = worker.Campaign(proof / 'report.json', {'GH_TOKEN': 'fixture-token'})
             campaign.scratch = scratch
             campaign.staged = root
-            campaign.runner = worker.c1.RuntimeRun(
-                scratch, campaign.report_path, {}, command=campaign.isolated_command,
-            )
+            with patch.object(worker.c1.RuntimeRun, 'verify_toolchain'), patch.object(worker.c1.RuntimeRun, 'find_runtime'):
+                campaign.toolchain()
             calls = []
 
             def command(args, *, cwd, env, **kwargs):
+                self.assertNotIn('GH_TOKEN', env)
                 calls.append((args, cwd, env['COREPACK_HOME']))
                 if args == ('pnpm', '--version'):
                     manifest = json.loads((cwd / 'package.json').read_text())
                     return worker.c1.CommandResult(0, manifest['packageManager'].removeprefix('pnpm@'))
                 return worker.c1.CommandResult(0)
 
-            with patch.object(worker.c1, 'run_command', side_effect=command), \
-                    patch.object(worker.c1, 'EXECUTABLE'):
+            campaign.runner.command = command
+            with patch.object(worker.c1, 'EXECUTABLE'):
                 campaign.build()
             self.assertEqual(
                 [(args[:2], cwd) for args, cwd, _ in calls],
@@ -79,6 +81,38 @@ class CampaignTests(unittest.TestCase):
             )
             self.assertIn('--frozen-lockfile', calls[2][0])
             self.assertEqual({home for _, _, home in calls}, {str(scratch / 'corepack')})
+
+    def test_build_failure_preserves_the_native_transcript_after_cleanup(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scratch = root / 'scratch'
+            staged = scratch / 'staged'
+            (staged / 'apps/mobile/ios/Candidate.xcworkspace').mkdir(parents=True)
+            campaign = worker.Campaign(root / 'report.json', {'GH_TOKEN': 'fixture-token'})
+            campaign.scratch, campaign.staged = scratch, staged
+            with patch.object(worker.c1.RuntimeRun, 'verify_toolchain'), patch.object(worker.c1.RuntimeRun, 'find_runtime'):
+                campaign.toolchain()
+            campaign.prepare_dependencies = Mock()
+
+            def command(args, **kwargs):
+                if args[:2] != ('xcodebuild', 'build'):
+                    return worker.c1.CommandResult(0)
+                return worker.c1.run_command((sys.executable, '-c',
+                    "import os, sys; assert 'GH_TOKEN' not in os.environ; "
+                    "print('candidate linker failure', file=sys.stderr); sys.exit(65)"), **kwargs)
+
+            campaign.runner.command = command
+            with patch.object(worker.c1, 'EXECUTABLE'), self.assertRaises(worker.StageError):
+                campaign.stage('build', campaign.build)
+            self.assertEqual(campaign.report['stages']['build'], {
+                'verdict': 'FAIL', 'code': 'xcodebuild-failed', 'exitCode': 65,
+            })
+            campaign.stage('cleanup', campaign.cleanup)
+            self.assertEqual(campaign.report['stages']['cleanup']['verdict'], 'PASS')
+            self.assertFalse(scratch.exists())
+            diagnostics = (root / 'diagnostics.txt').read_text()
+            self.assertIn('candidate linker failure', diagnostics)
+            self.assertNotIn('fixture-token', diagnostics)
 
     def test_build_reports_version_mismatch_without_exposing_arbitrary_output(self):
         campaign = worker.Campaign(Path('/tmp/unused-report.json'), {})
@@ -116,7 +150,8 @@ class CampaignTests(unittest.TestCase):
             campaign.command = Mock(return_value=str(root))
             result = campaign.staging()
             self.assertEqual(len(result['nativeSources']), 3)
-            self.assertEqual(Path(campaign.command.call_args.args[0][-1]).name, 'stage-ios-urlsession-campaign.sh')
+            self.assertEqual(Path(campaign.command.call_args.args[0][-1]),
+                             root / 'source/apps/mobile/qualification/https/stage-ios-urlsession-campaign.sh')
             (native / 'vendor').mkdir()
             with self.assertRaises(worker.StageError):
                 campaign.staging()
@@ -132,13 +167,60 @@ class CampaignTests(unittest.TestCase):
                 campaign.cleanup()
             campaign.runner.cleanup_device.assert_called_once()
             self.assertEqual(caught.exception.record['simulatorRemoved'], 'FAIL')
+            self.assertEqual(caught.exception.record['appStop']['code'], 'stop-failed')
+            self.assertEqual(caught.exception.record['simulatorCleanup']['code'], 'cleanup-failed')
             self.assertTrue(Path(temporary).exists())
+
+    def test_fixture_exit_and_simulator_shutdown_errors_survive_cleanup(self):
+        with tempfile.TemporaryDirectory(dir='/tmp') as temporary:
+            root = Path(temporary)
+            campaign = worker.Campaign(root / 'report.json', {'GH_TOKEN': 'synthetic-token'})
+            campaign.scratch = root / 'scratch'
+            campaign.scratch.mkdir()
+            campaign.staged = root / 'staged'
+            campaign.staged.mkdir()
+            campaign.prepare_certificates = Mock(return_value=campaign.scratch / 'certificates')
+            campaign.runner = Mock(pid=None)
+            campaign.runner.cleanup_device.return_value = worker.StageError('simulator-shutdown-failed', exit_code=6)
+
+            def start(*args, stdout, stderr, env, **kwargs):
+                self.assertEqual(stderr, subprocess.STDOUT)
+                self.assertNotIn('GH_TOKEN', env)
+                stdout.write(b'native candidate fixture failure\n')
+                return Mock(poll=Mock(return_value=17), returncode=17)
+
+            campaign.steps = lambda: (('fixture', campaign.start_fixture),)
+            with patch.object(worker.subprocess, 'Popen', side_effect=start):
+                self.assertEqual(campaign.run(), 1)
+            stages = campaign.report['stages']
+            self.assertEqual(stages['fixture'], {'verdict': 'FAIL', 'code': 'fixture-exited', 'exitCode': 17})
+            self.assertEqual(stages['cleanup']['simulatorRemoved'], 'PASS')
+            self.assertEqual(stages['cleanup']['simulatorShutdown'], {
+                'verdict': 'FAIL', 'code': 'simulator-shutdown-failed', 'exitCode': 6,
+            })
+            self.assertFalse(campaign.scratch.exists())
+            self.assertFalse(campaign.staged.exists())
+            self.assertIn('native candidate fixture failure', (root / 'diagnostics.txt').read_text())
+
+    def test_unexpected_runtime_error_survives_cleanup_failure(self):
+        with tempfile.TemporaryDirectory(dir='/tmp') as temporary:
+            root = Path(temporary)
+            campaign = worker.Campaign(root / 'report.json', {})
+            campaign.steps = lambda: (('runtime', Mock(side_effect=RuntimeError('invalid oracle output'))),)
+            campaign.cleanup = Mock(side_effect=worker.StageError('cleanup-unconfirmed'))
+            self.assertEqual(campaign.run(), 1)
+            self.assertEqual(campaign.report['stages']['runtime'], {'verdict': 'FAIL', 'code': 'runtime-unavailable'})
+            self.assertEqual(campaign.report['stages']['cleanup']['code'], 'cleanup-unconfirmed')
+            self.assertIn('RuntimeError: invalid oracle output', (root / 'diagnostics.txt').read_text())
 
     def test_runtime_preserves_filtered_partial_report_after_collection_timeout(self):
         with tempfile.TemporaryDirectory(dir='/tmp') as temporary:
-            scratch = Path(temporary)
-            campaign = worker.Campaign(scratch / 'report.json', {})
-            campaign.scratch = campaign.staged = scratch
+            root = Path(temporary)
+            campaign = worker.Campaign(root / 'report.json', {})
+            scratch = campaign.scratch = root / 'scratch'
+            scratch.mkdir()
+            campaign.staged = root / 'staged'
+            campaign.staged.mkdir()
             campaign.app = scratch / 'Candidate.app'
             campaign.hashes = {'executableSha256': 'fixture'}
             runner = campaign.runner = Mock(device_set=scratch, device='simulator')
@@ -176,6 +258,14 @@ class CampaignTests(unittest.TestCase):
             self.assertEqual(campaign.report['qualification'], qualification)
             runner.launch_pid.assert_called_once()
             runner.call.assert_called_once()
+            campaign.reader.poll.return_value = 0
+            runner.pid = None
+            runner.cleanup_device.return_value = None
+            campaign.cleanup()
+            self.assertFalse(scratch.exists())
+            diagnostics = (root / 'diagnostics.txt').read_text()
+            self.assertIn(markers[0], diagnostics)
+            self.assertNotIn('app-filtered.log', diagnostics)
 
 
 if __name__ == '__main__':

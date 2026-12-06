@@ -415,9 +415,9 @@ export async function checkPostgres(root, signal) {
       const dev = { DATABASE_URL: urls.dev };
       const test = { TEST_DATABASE_URL: urls.test };
       const checks = { ...base, ...dev, ...test, BUNNY_POSTGRES_ADMIN_URL: urls.admin };
-      const phase = async (label, command, env, quiet = true) => {
+      const phase = async (label, command, env) => {
         await verify();
-        await step(label, () => workspace.run(label, command, env, { quiet }));
+        await step(label, () => workspace.run(label, command, env));
       };
       const suites = { ...prisma, ...test };
       await phase('Read-only preflight', sql('preflight'), checks);
@@ -427,13 +427,8 @@ export async function checkPostgres(root, signal) {
       });
       await phase('SQL qualifier', sql('qualify'), base);
       await phase('Permissions after qualifier', sql('ready'), checks);
-      await phase('Persistence suites', postgresSuiteCommand('test:persistence'), suites, false);
-      await phase(
-        'HTTP suites and API compilation',
-        postgresSuiteCommand('test:http'),
-        suites,
-        false,
-      );
+      await phase('Persistence suites', postgresSuiteCommand('test:persistence'), suites);
+      await phase('HTTP suites and API compilation', postgresSuiteCommand('test:http'), suites);
       await phase('Final SQL checks', sql('final'), checks);
     });
   } finally {

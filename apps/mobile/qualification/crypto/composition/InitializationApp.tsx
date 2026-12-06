@@ -1,13 +1,16 @@
-import { requireNativeModule } from 'expo';
+import { reloadAppAsync, requireNativeModule } from 'expo';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import type { HostComponent, ViewProps } from 'react-native';
 import { Button, Platform } from 'react-native';
 // @ts-expect-error React Native's Android inset view ships without declarations.
 import NativeSafeAreaView from 'react-native/src/private/specs_DEPRECATED/components/RCTSafeAreaViewNativeComponent';
+import { createVaultNativeProvider } from '../../../src/shared/crypto/vault-native-provider';
 import { createNativeHttpsTransport } from '../../../src/shared/http/native-https-transport';
 import { DiagnosticsScreen } from '../diagnostics/DiagnosticsScreen';
 import { initializationActions } from '../diagnostics/initialization-diagnostics';
 import { createInitializationHttpsDiagnostic } from '../diagnostics/initialization-https-diagnostics';
+import { observeNativeLifecycle } from '../diagnostics/native-argon2-diagnostics';
+import { createNativeVaultDiagnostics } from '../diagnostics/native-vault-diagnostics';
 import { initialDeviceQualificationHost } from './initial-device-qualification-host';
 import InitialDeviceQualificationApp from './InitialDeviceQualificationApp';
 
@@ -22,6 +25,7 @@ const runInitializationHttpsDiagnostic = createInitializationHttpsDiagnostic({
   transport: createNativeHttpsTransport(() => requireNativeModule('ApplicationHttps')),
 });
 const readHostActivity = () => initialDeviceQualificationHost.operationInProgress;
+const createNativeDiagnostic = () => createNativeVaultDiagnostics(createVaultNativeProvider());
 
 export default function InitializationApp() {
   const [showBootstrap, setShowBootstrap] = useState(true);
@@ -56,6 +60,9 @@ export default function InitializationApp() {
       ) : (
         <DiagnosticsScreen
           initializationActions={initializationActions}
+          createNativeVaultDiagnostics={createNativeDiagnostic}
+          observeNativeLifecycle={observeNativeLifecycle}
+          reloadNativeLifecycle={reloadAppAsync}
           canStart={() =>
             !bootstrapPanelRef.current && !initialDeviceQualificationHost.operationInProgress
           }

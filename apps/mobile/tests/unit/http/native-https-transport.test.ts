@@ -1,6 +1,6 @@
 import { requireNativeModule } from 'expo';
 import { describe, expect, it, vi } from 'vitest';
-import { qualify } from '../../../qualification/standard-json-entry';
+import { qualify } from '../../../qualification/https/standard-json-entry';
 import {
   fixtureByteValues,
   fixturePost,
@@ -8,7 +8,7 @@ import {
   invalidUtf8ByteValues,
   limit,
   prefix,
-} from '../../../qualification/standard-json-scenarios';
+} from '../../../qualification/https/standard-json-scenarios';
 import type { HttpTransport } from '../../../src/shared/http/application-http';
 import * as applicationHttp from '../../../src/shared/http/application-http';
 import { createApplicationHttpClient } from '../../../src/shared/http/application-http';

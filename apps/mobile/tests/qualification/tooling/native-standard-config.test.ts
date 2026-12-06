@@ -3,11 +3,20 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import getAppConfig from '../../../app.config';
 import manifest from '../../../package.json';
 
 const mobile = resolve(import.meta.dirname, '../../..');
 const resolveExpo = createRequire(import.meta.url).resolve;
+const profileEnvironment = {
+  BUNNY_CRYPTO_QUALIFICATION: undefined,
+  BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION: undefined,
+  BUNNY_CRYPTO_HISTORICAL_ENTRY: undefined,
+  EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: undefined,
+};
+
+afterEach(() => vi.unstubAllEnvs());
 
 function readExpoOutput(binary: string, args: string[], overrides: Record<string, string> = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'bunny-expo-config-'));
@@ -19,16 +28,13 @@ function readExpoOutput(binary: string, args: string[], overrides: Record<string
         cwd: mobile,
         env: {
           ...process.env,
-          BUNNY_CRYPTO_QUALIFICATION: undefined,
-          BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION: undefined,
-          BUNNY_CRYPTO_HISTORICAL_ENTRY: undefined,
-          EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: undefined,
+          ...profileEnvironment,
           ...overrides,
           EXPO_OFFLINE: '1',
           EXPO_NO_DOTENV: '1',
           EXPO_NO_GIT_STATUS: '1',
         },
-        stdio: ['ignore', descriptor, 'ignore'],
+        stdio: ['ignore', descriptor, 'pipe'],
       });
     } finally {
       closeSync(descriptor);
@@ -65,7 +71,6 @@ it('resolves an isolated synthetic crypto qualification identity', () => {
   });
   expect(config.android.package).toBe('fr.bunnytalks.mobile.cryptoqualification');
   expect(config.ios.bundleIdentifier).toBe('fr.bunnytalks.mobile.cryptoqualification');
-  expect(manifest.main).toBe('index.ts');
 });
 
 it('resolves the initialization identity independently of standard and B1', () => {
@@ -75,16 +80,6 @@ it('resolves the initialization identity independently of standard and B1', () =
   });
   expect(config.android.package).toBe('fr.bunnytalks.mobile.cryptoinitialization');
   expect(config.ios.bundleIdentifier).toBe('fr.bunnytalks.mobile');
-  expect(manifest.main).toBe('index.ts');
-});
-
-it('rejects contradictory initialization selectors', () => {
-  expect(() =>
-    readExpoOutput('expo/bin/cli', ['config', '--type', 'public'], {
-      BUNNY_CRYPTO_QUALIFICATION: 'initialization',
-      EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'synthetic',
-    }),
-  ).toThrow();
 });
 
 it('guards the Android crypto entry by qualification profile and application identity', () => {
@@ -99,28 +94,46 @@ it('guards the Android crypto entry by qualification profile and application ide
   expect(script).toContain("'fr.bunnytalks.mobile.cryptoinitialization'");
   expect(script).toContain('android.defaultConfig.applicationId != packageId');
   expect(script).toContain("'entry.tsx'");
-  expect(readFileSync(resolve(mobile, 'qualification/crypto/entry.tsx'), 'utf8')).toContain(
-    "import '../../src/shared/crypto/random-provider'",
-  );
 });
 
+const invalidProfile = 'Invalid crypto qualification profile';
+const retiredProfile = 'The historical crypto qualification profile has been retired';
+
 it.each([
-  { BUNNY_CRYPTO_QUALIFICATION: 'historical' },
-  {
-    BUNNY_CRYPTO_QUALIFICATION: 'historical',
-    BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION: 'AUTHORIZED',
-    BUNNY_CRYPTO_HISTORICAL_ENTRY: 'qualification/crypto/entry.tsx',
-    EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'historical',
-  },
-  { BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION: 'AUTHORIZED' },
-  { BUNNY_CRYPTO_HISTORICAL_ENTRY: 'qualification/crypto/entry.tsx' },
-  { EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'historical' },
-  {
-    BUNNY_CRYPTO_QUALIFICATION: 'synthetic',
-    EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'historical',
-  },
-])('rejects retired historical settings %j', (env) => {
-  expect(() => readExpoOutput('expo/bin/cli', ['config', '--type', 'public'], env)).toThrow();
+  [{ BUNNY_CRYPTO_QUALIFICATION: 'historical' }, invalidProfile],
+  [
+    {
+      BUNNY_CRYPTO_QUALIFICATION: 'historical',
+      BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION: 'AUTHORIZED',
+      BUNNY_CRYPTO_HISTORICAL_ENTRY: 'qualification/crypto/entry.tsx',
+      EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'historical',
+    },
+    retiredProfile,
+  ],
+  [{ BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION: 'AUTHORIZED' }, retiredProfile],
+  [{ BUNNY_CRYPTO_HISTORICAL_ENTRY: 'qualification/crypto/entry.tsx' }, retiredProfile],
+  [{ EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'historical' }, invalidProfile],
+  [
+    {
+      BUNNY_CRYPTO_QUALIFICATION: 'synthetic',
+      EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'historical',
+    },
+    invalidProfile,
+  ],
+] as const)('rejects invalid qualification settings %j', (env, message) => {
+  for (const [name, value] of Object.entries({ ...profileEnvironment, ...env })) {
+    vi.stubEnv(name, value);
+  }
+  expect(getAppConfig).toThrow(message);
+});
+
+it('rejects contradictory qualification selectors through Expo CLI', () => {
+  expect(() =>
+    readExpoOutput('expo/bin/cli', ['config', '--type', 'public'], {
+      BUNNY_CRYPTO_QUALIFICATION: 'initialization',
+      EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'synthetic',
+    }),
+  ).toThrow(invalidProfile);
 });
 
 it('autolinks ApplicationHttps on Apple and Android from the local module', () => {

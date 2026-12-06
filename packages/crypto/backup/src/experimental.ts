@@ -15,3 +15,6 @@ export type {
   RecoveryPayloadV1,
   SerializeRecoveryPayloadResult,
 } from './recovery-payload-v1.js';
+
+// Public synthetic qualification of J1-E's combined derivation.
+export { createAccountVaultWithCredential } from './account-vault.js';

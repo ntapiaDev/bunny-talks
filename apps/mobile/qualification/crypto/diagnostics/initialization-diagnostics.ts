@@ -12,6 +12,8 @@ import { inMemoryStore } from '@open-e2ee/signal-protocol-sdk/local/store/memory
 import { Directory, File } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { defaultDatabaseDirectory, openDatabaseAsync } from 'expo-sqlite';
+import { expoCryptographicRandomSource } from '../../../src/shared/crypto/random-provider';
+import { createVaultNativeProvider } from '../../../src/shared/crypto/vault-native-provider';
 import { initializationMetadataKey } from '../../../src/vault/bootstrap/bootstrap-metadata-keys';
 import {
   ExpoLocalStoreError,
@@ -23,8 +25,8 @@ import {
   initializeLocalCryptoForQualification,
   LocalCryptoInitializationError,
 } from '../../../src/vault/bootstrap/local-crypto-initialization';
-import { applicationVaultArgon2Provider } from '../composition/crypto-composition';
 import type { DiagnosticEntry } from './diagnostic-entry';
+import { observeNativeAdmission } from './native-argon2-diagnostics';
 
 type Report = (entry: DiagnosticEntry) => void;
 type Boundary = 'reservation' | 'identity' | 'ready';
@@ -40,6 +42,7 @@ const password = 'Public synthetic first-device qualification password';
 const keyOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 const processToken = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
 const encoder = new TextEncoder();
+const argon2 = createVaultNativeProvider();
 
 function assert(condition: unknown): asserts condition {
   if (!condition) throw new Error('Initialization qualification assertion failed');
@@ -108,9 +111,9 @@ function metrics(report: Report) {
       }
     },
     argon2: {
-      derive(...args: Parameters<typeof applicationVaultArgon2Provider.derive>) {
+      derive(...args: Parameters<typeof argon2.derive>) {
         kdf++;
-        return applicationVaultArgon2Provider.derive(...args);
+        return argon2.derive(...args);
       },
     },
     derivations: () => kdf,
@@ -212,13 +215,7 @@ function dependencies(
   }
   return {
     argon2: measure.argon2,
-    random: {
-      async fill(bytes: Uint8Array) {
-        const sampled = crypto.getRandomValues(new Uint8Array(bytes.byteLength));
-        bytes.set(sampled);
-        sampled.fill(0);
-      },
-    },
+    random: expoCryptographicRandomSource,
     openFreshStore: (context: ReturnType<typeof contextFor>) => open(context, true),
     openExistingStore: (context: ReturnType<typeof contextFor>) => open(context, false),
   };
@@ -391,7 +388,7 @@ async function nominal(report: Report, measure: Metrics) {
         operations.reservation.completed === 1 &&
         operations.identity.completed === 1 &&
         operations.ready.completed === 1 &&
-        measure.derivations() === 2,
+        measure.derivations() === 1,
     );
     await expectOpenRefusal(() => openExistingStore(contextFor('nominal')));
     await proveProtectedStore(ready);
@@ -639,6 +636,7 @@ function action(label: string, run: (report: Report, measure: Metrics) => Promis
 }
 
 export const initializationActions = [
+  { label: 'Sonder l’admission Argon2id native', run: observeNativeAdmission },
   action('Création concurrente, reprise et échange', nominal),
   action('Transfert de garde et contention SQLite native', nativeCoordination),
   ...(['reservation', 'identity', 'ready'] as const).flatMap((boundary) => [

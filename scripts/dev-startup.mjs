@@ -145,9 +145,9 @@ export function startStartupGuard(address, { cwd, env, signal }) {
   }
   return {
     ready: receive(),
-    async run(name, [executable, ...args], jobEnv = env, { quiet = false, cwd, timeout } = {}) {
+    async run(name, [executable, ...args], jobEnv = env, { cwd, timeout } = {}) {
       signal.throwIfAborted();
-      child.send({ executable, args, env: jobEnv, quiet, cwd, timeout }, (error) => {
+      child.send({ executable, args, env: jobEnv, cwd, timeout }, (error) => {
         if (error) disconnect();
       });
       if (!(await receive())) throw new Error(`${name} failed.`);
@@ -177,13 +177,13 @@ function groupHasLiveProcesses(group) {
   });
 }
 
-async function runJob({ executable, args, env, quiet, cwd, timeout = 180000 }, lifetime) {
+async function runJob({ executable, args, env, cwd, timeout = 180000 }, lifetime) {
   if (lifetime.aborted) return false;
   const child = spawn(executable, args, {
     env,
     cwd,
     detached: true,
-    stdio: ['ignore', quiet ? 'ignore' : 'inherit', quiet ? 'ignore' : 'inherit'],
+    stdio: ['ignore', 'inherit', 'inherit'],
   });
   const result = new Promise((resolve) => {
     child.once('error', () => resolve(false));

@@ -6,9 +6,30 @@ import {
 } from '@nestjs/common';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { json } from 'express';
+import { recordAdmission } from '../observability/http-diagnostics.js';
 import { acceptHttpInput } from './http-input.guard.js';
 
 const maxBodyBytes = 8192;
+type RequestSlot = { working: boolean; closed: boolean; release: () => void };
+const requestSlots = new WeakMap<Request, RequestSlot>();
+
+function finishHttpWork(slot: RequestSlot): void {
+  if (slot.working && slot.closed) slot.release();
+  slot.working = false;
+}
+
+/** The session lookup and the route handler run sequentially under the parser's slot. */
+export async function runHttpWork<T>(request: Request, work: () => Promise<T>): Promise<T> {
+  const slot = requestSlots.get(request);
+  if (!slot) return work();
+  if (slot.closed) throw new HttpException('', 503);
+  slot.working = true;
+  try {
+    return await work();
+  } finally {
+    finishHttpWork(slot);
+  }
+}
 
 /** Global transport protections run before any route-specific parsing. */
 export function httpPolicy(request: Request, response: Response, next: NextFunction): void {
@@ -38,9 +59,10 @@ export function httpPolicy(request: Request, response: Response, next: NextFunct
 }
 
 /** Bounds both declared and streamed JSON; does not validate a business schema. */
-export function jsonBodyPolicy(limit = maxBodyBytes): RequestHandler {
+export function jsonBodyPolicy(limit = maxBodyBytes, concurrent?: number): RequestHandler {
   if (!Number.isSafeInteger(limit) || limit <= 0) throw new Error('Invalid HTTP body limit');
   const parse = json({ limit, inflate: false, strict: true });
+  let active = 0;
   return (request, response, next) => {
     const type = request.headers['content-type'];
     const hasBody =
@@ -60,7 +82,31 @@ export function jsonBodyPolicy(limit = maxBodyBytes): RequestHandler {
       next(new UnsupportedMediaTypeException());
       return;
     }
-    parse(request, response, next);
+    if (concurrent === undefined) {
+      parse(request, response, next);
+      return;
+    }
+    if (active >= concurrent) {
+      recordAdmission('physical_refused');
+      next(new HttpException('', 503));
+      return;
+    }
+    active++;
+    const slot = { working: true, closed: false, release: () => active-- };
+    requestSlots.set(request, slot);
+    response.once('close', () => {
+      slot.closed = true;
+      if (!slot.working) slot.release();
+    });
+    try {
+      parse(request, response, (error?: unknown) => {
+        finishHttpWork(slot);
+        if (!slot.closed) next(error);
+      });
+    } catch (error) {
+      finishHttpWork(slot);
+      throw error;
+    }
   };
 }
 

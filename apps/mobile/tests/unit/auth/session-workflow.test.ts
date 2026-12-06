@@ -1,10 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createSessionPersistence } from '../../../src/auth/sessions/session-persistence';
 import {
-  createSessionService,
   createSessionWorkflow,
   SessionValidationProgress,
-  SessionWorkflowError,
 } from '../../../src/auth/sessions/session-workflow';
 import { ApplicationHttpError } from '../../../src/shared/http/application-http';
 
@@ -15,466 +13,308 @@ const identity = {
   deviceState: 'pending' as const,
   expiresAt: '2026-12-16T12:00:00.000Z',
 };
-const token = `s1.${identity.sessionId}.${'A'.repeat(43)}`;
 
-describe('mobile session composition', () => {
-  it('validates and preserves the existing login response contract', async () => {
-    const request = vi.fn().mockResolvedValue({ sessionToken: token, session: identity });
-    const service = createSessionService(request);
-    await expect(
-      service.login({ email: 'user@example.com', password: 'fixture-password' }),
-    ).resolves.toEqual({ sessionToken: token, session: identity });
-    expect(request).toHaveBeenCalledWith({
-      path: '/v1/auth/login',
-      method: 'POST',
-      body: { email: 'user@example.com', password: 'fixture-password' },
-      expectedStatuses: [201],
-    });
-  });
+describe('installation credentials and durable issuance journal', () => {
+  const credentials = { email: 'user@example.com', password: 'synthetic-password' };
+  const origin = 'https://session-fixture.invalid';
 
-  it('rejects invalid inputs and inconsistent login token identity before persistence', async () => {
-    const request = vi.fn().mockResolvedValue({
-      sessionToken: `s1.${identity.deviceId}.${'A'.repeat(43)}`,
-      session: identity,
+  function fixture() {
+    const values: { journal: string | null } = { journal: null };
+    let now = Date.parse('2026-12-01T10:00:00Z');
+    let counter = 0;
+    const get = vi.fn(async () => values.journal);
+    const set = vi.fn(async (value: string) => {
+      values.journal = value;
     });
-    const service = createSessionService(request);
-    await expect(service.login({ email: 'bad', password: 'x' })).rejects.toThrow(
-      SessionWorkflowError,
-    );
-    await expect(service.login({ email: 'user@example.com', password: 'x' })).rejects.toThrow(
-      SessionWorkflowError,
-    );
-    expect(request).toHaveBeenCalledTimes(1);
-  });
-
-  it('reads the same original session and accepts an exact credential revision string', async () => {
-    const dto = { ...identity, credentialRevision: '9007199254740993' };
-    const request = vi.fn().mockResolvedValue(dto);
-    const service = createSessionService(request);
-    await expect(service.read(token, identity)).resolves.toEqual(dto);
-    expect(request).toHaveBeenCalledWith({
-      path: '/v1/session',
-      method: 'GET',
-      bearerToken: token,
-      expectedStatuses: [200],
+    const post = vi.fn<(path: string, body: unknown, status: 200 | 201) => Promise<unknown>>();
+    const read = vi.fn(async (input: { readonly path: string }) => {
+      expect(input.path).toBe('/v1/session');
+      return { ...identity, credentialRevision: '1' };
     });
-  });
-
-  it('revalidates a persisted active session twice and stores the newest credential revision', async () => {
-    const values: { secret: string | null; metadata: string | null } = {
-      secret: null,
-      metadata: null,
-    };
-    let credentialRevision = '1';
-    const request = vi.fn(async (input: { path: string }) => {
-      if (input.path === '/v1/auth/login') return { sessionToken: token, session: identity };
-      return { ...identity, credentialRevision };
-    });
-    const service = createSessionService(request);
-    const readBearer = vi.fn(async () => values.secret);
-    const readMetadata = vi.fn(async () => values.metadata);
-    const writeBearer = vi.fn(async (value: string) => {
-      values.secret = value;
-    });
-    const writeMetadata = vi.fn(async (value: string) => {
-      values.metadata = value;
-    });
-    const persistence = createSessionPersistence({
-      secret: { read: readBearer, write: writeBearer },
-      metadata: { read: readMetadata, write: writeMetadata },
-      now: () => Date.parse('2026-11-28T00:00:00.000Z'),
-    });
-    const workflow = createSessionWorkflow(service, persistence);
-
-    await workflow.login({ email: 'user@example.com', password: 'fixture-password' });
-    const storageCalls = [readBearer, readMetadata, writeBearer, writeMetadata];
-    storageCalls.forEach((spy) => spy.mockClear());
-    await expect(workflow.validateCurrent()).resolves.toMatchObject({
-      status: 'active',
-      session: { credentialRevision: '1' },
-    });
-    expect(storageCalls.map((spy) => spy.mock.calls.length)).toEqual([3, 4, 0, 1]);
-    storageCalls.forEach((spy) => spy.mockClear());
-    credentialRevision = '9007199254740993';
-    const progress = new SessionValidationProgress();
-    await expect(workflow.validateCurrent(progress)).resolves.toMatchObject({
-      status: 'active',
-      session: { credentialRevision: '9007199254740993' },
-    });
-    expect(progress.step).toBe('persistence-confirmation');
-    expect(storageCalls.map((spy) => spy.mock.calls.length)).toEqual([3, 4, 0, 1]);
-    expect(request.mock.calls.map(([input]) => input.path)).toEqual([
-      '/v1/auth/login',
-      '/v1/session',
-      '/v1/session',
-    ]);
-    expect(await persistence.read()).toMatchObject({ session: { credentialRevision } });
-  });
-
-  it.each([
-    'persistence-read',
-    'authenticated-request',
-    'session-dto',
-    'persistence-confirmation',
-  ] as const)('reports failure at %s without changing session guards or retrying', async (step) => {
-    let bearer: string | null = null;
-    let metadata: string | null = null;
-    const failure = new Error('Synthetic persistence error');
-    const httpFailure = new ApplicationHttpError('network');
-    const persistence = createSessionPersistence({
-      secret: {
-        read: async () => bearer,
-        write: async (value) => {
-          bearer = value;
+    function create(server = origin) {
+      const persistence = createSessionPersistence({ origin: server, read: get, write: set });
+      return createSessionWorkflow(
+        (input) =>
+          input.method === 'POST'
+            ? post(input.path, input.body, input.expectedStatuses[0] as 200 | 201)
+            : read(input),
+        persistence,
+        {
+          now: () => now,
+          uuid: () => `aaaaaaaa-aaaa-4aaa-8aaa-${(++counter).toString().padStart(12, '0')}`,
+          random: (bytes) => {
+            bytes.fill(++counter);
+          },
         },
-      },
-      metadata: {
-        read: async () => metadata,
-        write: async (value) => {
-          metadata = value;
-        },
-      },
-      now: () => Date.parse('2026-11-28T00:00:00.000Z'),
-    });
-    await persistence.saveLogin({ sessionToken: token, session: identity });
-    const dto = { ...identity, credentialRevision: '1' };
-    const request = vi.fn(async () => {
-      if (step === 'authenticated-request') throw httpFailure;
-      return step === 'session-dto' ? { ...dto, accountId: 'other-account' } : dto;
-    });
-    if (step === 'persistence-read') vi.spyOn(persistence, 'read').mockRejectedValueOnce(failure);
-    if (step === 'persistence-confirmation') {
-      vi.spyOn(persistence, 'acceptValidatedSession').mockRejectedValueOnce(failure);
-    }
-
-    const workflow = createSessionWorkflow(createSessionService(request), persistence);
-    const progress = new SessionValidationProgress();
-    const validation = workflow.validateCurrent(progress);
-    if (step === 'session-dto') {
-      await expect(validation).rejects.toMatchObject({ code: 'SESSION_MISMATCH' });
-    } else {
-      await expect(validation).rejects.toBe(
-        step === 'authenticated-request' ? httpFailure : failure,
       );
     }
-    expect(progress.step).toBe(step);
-    expect(request).toHaveBeenCalledTimes(step === 'persistence-read' ? 0 : 1);
-    await expect(workflow.bootstrapSession.withValidatedSession(vi.fn())).rejects.toMatchObject({
-      code: 'SESSION_VALIDATION_REQUIRED',
+    return {
+      create,
+      get,
+      set,
+      post,
+      read,
+      values,
+      advance: (ms: number) => {
+        now += ms;
+      },
+      expireAccess: () => {
+        now = Date.parse(identity.expiresAt);
+      },
+    };
+  }
+
+  type Sent = {
+    candidates: { access: string; refresh: string; preparedAt: number };
+    installation: string;
+  };
+
+  function receipt(body: unknown, generation = 1, expiresAt = identity.expiresAt) {
+    const { candidates } = body as Sent;
+    return {
+      operationId: candidates.access.split('.')[1],
+      generation,
+      session: { ...identity, expiresAt },
+    };
+  }
+  const offline = new ApplicationHttpError('network');
+
+  it('confirms the journal before the first send and adopts a committed response after process restart', async () => {
+    const f = fixture();
+    let committed: unknown;
+    f.post.mockImplementationOnce(async (_path, body) => {
+      const { installation, candidates } = body as Sent;
+      expect(f.values.journal).toContain(installation);
+      expect(f.values.journal).toContain(candidates.refresh);
+      expect(f.values.journal).toContain(candidates.access);
+      expect(f.values.journal).not.toContain(credentials.password);
+      committed = receipt(body);
+      throw offline;
     });
+    await expect(f.create().login(credentials)).rejects.toBe(offline);
+    f.post.mockResolvedValueOnce({ status: 'committed', receipt: committed });
+    const next = f.create();
+    await expect(next.validateCurrent()).resolves.toMatchObject({
+      status: 'active',
+      session: identity,
+    });
+    expect(f.post.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/auth/login',
+      '/v1/session/recover',
+    ]);
+    expect(f.read).toHaveBeenCalledOnce();
+    expect(f.set).toHaveBeenCalledTimes(2);
+    expect(f.values.journal).not.toContain(credentials.email);
+    expect(f.values.journal!.length).toBeLessThan(1800);
   });
 
-  it.each(['needs-validation', 'active', 'invalid', 'expired', 'partial'] as const)(
-    'does not issue login when existing persistence is %s',
-    async (state) => {
-      const values: { secret: string | null; metadata: string | null } = {
-        secret: null,
-        metadata: null,
-      };
-      let now = Date.parse('2026-11-28T00:00:00.000Z');
-      const persistence = createSessionPersistence({
-        secret: {
-          async read() {
-            return values.secret;
-          },
-          async write(value) {
-            values.secret = value;
-          },
-        },
-        metadata: {
-          async read() {
-            return values.metadata;
-          },
-          async write(value) {
-            values.metadata = value;
-          },
-        },
-        now: () => now,
-      });
-      if (state === 'partial') {
-        values.secret = token;
-      } else {
-        await persistence.saveLogin({ sessionToken: token, session: identity });
-        if (state === 'active')
-          await persistence.acceptValidatedSession({ ...identity, credentialRevision: '1' });
-        if (state === 'invalid') await persistence.suspendAfterUnauthorized();
-        if (state === 'expired') now = Date.parse('2026-12-17T00:00:00.000Z');
+  it('replays a rotation only explicitly after verifying absence, with the original candidates', async () => {
+    const f = fixture();
+    f.post.mockImplementationOnce(async (_path, body) => receipt(body));
+    const first = f.create();
+    await first.login(credentials);
+    f.expireAccess();
+    f.post.mockRejectedValueOnce(offline);
+    await expect(first.validateCurrent()).rejects.toBe(offline);
+    const before = f.post.mock.calls[1]![1] as Sent;
+    const restarted = f.create();
+    const unfinished = f.values.journal;
+    f.post.mockRejectedValueOnce(new ApplicationHttpError('status', 503));
+    await expect(restarted.validateCurrent()).rejects.toMatchObject({ status: 503 });
+    expect(f.values.journal).toBe(unfinished);
+    expect(f.post.mock.calls.at(-1)?.[0]).toBe('/v1/session/recover');
+    f.post.mockResolvedValueOnce({ status: 'missing' });
+    await expect(restarted.validateCurrent()).resolves.toEqual({ status: 'issuance-pending' });
+    expect(f.post).toHaveBeenCalledTimes(4);
+    f.post.mockResolvedValueOnce({ status: 'missing' });
+    f.post.mockImplementationOnce(async (_path, body) =>
+      receipt(body, 2, '2026-12-16T12:10:00.000Z'),
+    );
+    const retry = restarted.retryPendingSession();
+    await expect(restarted.validateCurrent()).rejects.toThrow('OPERATION_BUSY');
+    await expect(retry).resolves.toMatchObject({ status: 'needs-validation' });
+    expect(f.post.mock.calls.at(-1)?.[1]).toEqual(before);
+    expect(f.set).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['validate', 'retry'] as const)(
+    'keeps the previous generation when recovery during %s confirms expired candidates',
+    async (action) => {
+      const f = fixture();
+      const owner = f.create();
+      f.post.mockImplementationOnce(async (_path, body) => receipt(body));
+      await owner.login(credentials);
+      const initial = f.post.mock.calls[0]![1] as Sent;
+      f.expireAccess();
+      f.post.mockRejectedValueOnce(offline);
+      await expect(owner.validateCurrent()).rejects.toBe(offline);
+      const expired = (f.post.mock.calls[1]![1] as Sent).candidates;
+
+      f.advance(16 * 60_000);
+      const restarted = f.create();
+      f.post.mockResolvedValueOnce({ status: 'candidates-expired' });
+      if (action === 'retry') {
+        await expect(restarted.retryPendingSession()).resolves.toEqual({
+          status: 'needs-validation',
+          session: identity,
+        });
+        expect(f.post).toHaveBeenCalledTimes(3);
       }
-      const request = vi.fn().mockResolvedValue({ sessionToken: token, session: identity });
-      const workflow = createSessionWorkflow(createSessionService(request), persistence);
-      await expect(
-        workflow.login({ email: 'user@example.com', password: 'fixture-password' }),
-      ).rejects.toMatchObject({
-        code: 'SESSION_EXISTS',
+      const expiresAt = '2026-12-16T12:26:00.000Z';
+      f.post.mockImplementationOnce(async (path, body) => {
+        expect(path).toBe('/v1/session/renew');
+        expect(body).toMatchObject({
+          installation: initial.installation,
+          refresh: initial.candidates.refresh,
+          generation: 1,
+        });
+        const fresh = (body as Sent).candidates;
+        expect(fresh.access).not.toBe(expired.access);
+        expect(fresh.refresh).not.toBe(expired.refresh);
+        expect(fresh.preparedAt).toBeGreaterThan(expired.preparedAt);
+        expect(f.values.journal).toContain(initial.candidates.refresh);
+        expect(f.values.journal).toContain(fresh.refresh);
+        expect(f.values.journal).not.toContain(expired.refresh);
+        return receipt(body, 2, expiresAt);
       });
-      expect(request).not.toHaveBeenCalled();
+      f.read.mockResolvedValueOnce({ ...identity, expiresAt, credentialRevision: '1' });
+      await expect(restarted.validateCurrent()).resolves.toMatchObject({ status: 'active' });
+      expect(f.post.mock.calls.map(([path]) => path)).toEqual([
+        '/v1/auth/login',
+        '/v1/session/renew',
+        '/v1/session/recover',
+        '/v1/session/renew',
+      ]);
     },
   );
 
-  it('refuses concurrent logins and emits only one request', async () => {
-    let release!: (value: { sessionToken: string; session: typeof identity }) => void;
-    const request = vi.fn(
-      () =>
-        new Promise<{ sessionToken: string; session: typeof identity }>((resolve) => {
-          release = resolve;
-        }),
+  it('never sends with an unreadable or partially written journal or a different origin', async () => {
+    const f = fixture();
+    f.set.mockImplementationOnce(async () => {
+      f.values.journal = '{"version":2';
+    });
+    await expect(f.create().login(credentials)).rejects.toThrow('OUTCOME_UNKNOWN');
+    await expect(f.create().validateCurrent()).rejects.toThrow('PARTIAL_STATE');
+    expect(f.post).not.toHaveBeenCalled();
+
+    const successful = fixture();
+    successful.post.mockImplementationOnce(async (_path, body) => receipt(body));
+    await successful.create().login(credentials);
+    await expect(successful.create('https://different.invalid').validateCurrent()).rejects.toThrow(
+      'PARTIAL_STATE',
     );
-    const values: { secret: string | null; metadata: string | null } = {
-      secret: null,
-      metadata: null,
-    };
-    const persistence = createSessionPersistence({
-      secret: {
-        async read() {
-          return values.secret;
-        },
-        async write(value) {
-          values.secret = value;
-        },
-      },
-      metadata: {
-        async read() {
-          return values.metadata;
-        },
-        async write(value) {
-          values.metadata = value;
-        },
-      },
-      now: () => Date.parse('2026-11-28T00:00:00.000Z'),
-    });
-    const workflow = createSessionWorkflow(createSessionService(request), persistence);
-    const first = workflow.login({ email: 'user@example.com', password: 'fixture-password' });
-    await expect(
-      workflow.login({ email: 'user@example.com', password: 'fixture-password' }),
-    ).rejects.toMatchObject({ code: 'OPERATION_BUSY' });
-    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
-    release({ sessionToken: token, session: identity });
-    await expect(first).resolves.toEqual({ status: 'needs-validation', session: identity });
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(successful.post).toHaveBeenCalledOnce();
   });
 
-  it('refuses another login after an uncertain session metadata write', async () => {
-    const values: { secret: string | null; metadata: string | null } = {
-      secret: null,
-      metadata: null,
-    };
-    const metadata = {
-      writes: 0,
-      async read() {
-        return values.metadata;
-      },
-      async write(value: string) {
-        this.writes++;
-        if (this.writes === 1) throw new Error('fixture uncertain write');
-        values.metadata = value;
-      },
-    };
-    const persistence = createSessionPersistence({
-      secret: {
-        async read() {
-          return values.secret;
-        },
-        async write(value) {
-          values.secret = value;
-        },
-      },
-      metadata,
+  it('keeps logout inaccessible locally and confirms it by reading the same operation after restart', async () => {
+    const f = fixture();
+    f.post.mockImplementationOnce(async (_path, body) => receipt(body));
+    const current = f.create();
+    await current.login(credentials);
+    const original = f.post.mock.calls[0]![1] as Sent;
+    await expect(current.logout({ confirmed: true, defer: true })).resolves.toEqual({
+      status: 'logout-pending',
     });
-    const request = vi.fn().mockResolvedValue({ sessionToken: token, session: identity });
-    const workflow = createSessionWorkflow(createSessionService(request), persistence);
-    await expect(
-      workflow.login({ email: 'user@example.com', password: 'fixture-password' }),
-    ).rejects.toThrow();
-    await expect(
-      workflow.login({ email: 'user@example.com', password: 'fixture-password' }),
-    ).rejects.toMatchObject({
-      code: 'SESSION_EXISTS',
-    });
-    expect(await persistence.read()).toEqual({ status: 'partial' });
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(f.post).toHaveBeenCalledOnce();
+    expect(f.values.journal).not.toContain(original.candidates.access);
+    const restart = f.create();
+    f.post.mockResolvedValueOnce({ status: 'missing' }).mockRejectedValueOnce(offline);
+    await expect(restart.retryLogout()).rejects.toBe(offline);
+    const logout = f.post.mock.calls.at(-1)![1];
+    f.post.mockResolvedValueOnce({ status: 'committed' });
+    await expect(f.create().validateCurrent()).resolves.toEqual({ status: 'signed-out' });
+    expect(f.post.mock.calls.at(-1)).toEqual(['/v1/session/logout-receipt', logout, 200]);
+    expect(f.values.journal).not.toContain(original.candidates.refresh);
+    expect(f.read).not.toHaveBeenCalled();
   });
 
-  function loginPersistence() {
-    let token: string | null = null;
-    let metadata: string | null = null;
-    return createSessionPersistence({
-      secret: {
-        async read() {
-          return token;
-        },
-        async write(value) {
-          token = value;
-        },
-      },
-      metadata: {
-        async read() {
-          return metadata;
-        },
-        async write(value) {
-          metadata = value;
-        },
-      },
-      now: () => Date.parse('2026-11-28T00:00:00.000Z'),
-    });
-  }
-
-  it.each([
-    new ApplicationHttpError('status', 401),
-    new ApplicationHttpError('status', 429),
-    new ApplicationHttpError('request'),
-  ])('allows a new explicit login after a certain refusal (%s)', async (refusal) => {
-    const persistence = loginPersistence();
-    const request = vi
-      .fn()
-      .mockRejectedValueOnce(refusal)
-      .mockImplementation(async ({ body }) => {
-        expect(body.password).toBe('correct-fixture-password');
-        return { sessionToken: token, session: identity };
-      });
-    const workflow = createSessionWorkflow(createSessionService(request), persistence);
-    await expect(
-      workflow.login({ email: 'user@example.com', password: 'wrong-fixture-password' }),
-    ).rejects.toBe(refusal);
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(await persistence.read()).toEqual({ status: 'none' });
-    await expect(
-      workflow.login({ email: 'user@example.com', password: 'correct-fixture-password' }),
-    ).resolves.toEqual({ status: 'needs-validation', session: identity });
-    expect(request).toHaveBeenCalledTimes(2);
+  it('preserves an installation when the server reports a superseded generation', async () => {
+    const f = fixture();
+    f.post.mockRejectedValueOnce(offline);
+    await expect(f.create().login(credentials)).rejects.toBe(offline);
+    const initial = f.post.mock.calls[0]![1] as Sent;
+    f.post.mockResolvedValueOnce({ status: 'superseded' });
+    await expect(f.create().validateCurrent()).rejects.toThrow('SESSION_SUPERSEDED');
+    expect(f.values.journal).toContain(initial.installation);
+    expect(f.values.journal).not.toContain(initial.candidates.refresh);
+    expect(f.post).toHaveBeenCalledTimes(2);
   });
 
-  it.each([
-    new ApplicationHttpError('timeout'),
-    new ApplicationHttpError('cancelled'),
-    new ApplicationHttpError('network'),
-    new ApplicationHttpError('status', 503),
-    undefined,
-  ])('blocks another login after an unknown outcome (%s)', async (failure) => {
-    const persistence = loginPersistence();
-    const request = failure
-      ? vi.fn().mockRejectedValue(failure)
-      : vi.fn().mockResolvedValue({ malformed: true });
-    const workflow = createSessionWorkflow(createSessionService(request), persistence);
-    const credentials = { email: 'user@example.com', password: 'fixture-password' };
-    await expect(workflow.login(credentials)).rejects.toThrow();
-    await expect(workflow.login(credentials)).rejects.toMatchObject({
-      code: 'LOGIN_OUTCOME_UNKNOWN',
-    });
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(await persistence.read()).toEqual({ status: 'none' });
-  });
-
-  it('requires explicit GET validation even if storage already reports active', async () => {
-    const persistence = loginPersistence();
-    const dto = { ...identity, credentialRevision: '1', expiresAt: '2099-12-16T12:00:00.000Z' };
-    await persistence.saveLogin({
-      sessionToken: token,
-      session: { ...identity, expiresAt: dto.expiresAt },
-    });
-    await persistence.acceptValidatedSession(dto);
-    const request = vi.fn().mockResolvedValue(dto);
-    const workflow = createSessionWorkflow(createSessionService(request), persistence);
-    const operation = vi.fn(async () => undefined);
-    await expect(workflow.bootstrapSession.withValidatedSession(operation)).rejects.toMatchObject({
-      code: 'SESSION_VALIDATION_REQUIRED',
-    });
-    expect(operation).not.toHaveBeenCalled();
-    expect(request).not.toHaveBeenCalled();
-    await expect(workflow.validateCurrent()).resolves.toEqual({ status: 'active', session: dto });
-    await workflow.bootstrapSession.withValidatedSession(operation);
-    expect(operation).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses token or DTO substitution and never logs in again during session validation', async () => {
-    const request = vi.fn().mockResolvedValue({ ...identity, credentialRevision: '1' });
-    const service = createSessionService(request);
-    await expect(
-      service.read(`s1.${identity.deviceId}.${'A'.repeat(43)}`, identity),
-    ).rejects.toThrow(SessionWorkflowError);
-    await expect(service.read(token, { ...identity, accountId: 'other-account' })).rejects.toThrow(
-      SessionWorkflowError,
-    );
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(request.mock.calls[0]![0]!.path).toBe('/v1/session');
-  });
-
-  it('suspends the original session on 401 while retaining its bearer and never logging in again', async () => {
-    const values: { secret: string | null; metadata: string | null } = {
-      secret: null,
-      metadata: null,
-    };
-    const persistence = createSessionPersistence({
-      secret: {
-        async read() {
-          return values.secret;
-        },
-        async write(value) {
-          values.secret = value;
-        },
-      },
-      metadata: {
-        async read() {
-          return values.metadata;
-        },
-        async write(value) {
-          values.metadata = value;
-        },
-      },
-      now: () => Date.parse('2026-11-28T00:00:00.000Z'),
-    });
-    const service = createSessionService(async (input) => {
-      if (input.path === '/v1/auth/login') return { sessionToken: token, session: identity };
-      throw new ApplicationHttpError('status', 401);
-    });
-    const workflow = createSessionWorkflow(service, persistence);
-    await workflow.login({ email: 'user@example.com', password: 'fixture-password' });
-    await expect(workflow.validateCurrent()).resolves.toMatchObject({
-      status: 'invalid',
+  it('keeps GET validation passive and binds the full session identity and revision', async () => {
+    const f = fixture();
+    f.post.mockImplementationOnce(async (_path, body) => receipt(body));
+    const owner = f.create();
+    await expect(owner.login(credentials)).resolves.toEqual({
+      status: 'needs-validation',
       session: identity,
     });
-    expect(values.secret).toBe(token);
-    expect(JSON.stringify(values.metadata)).not.toContain(token);
+    await expect(
+      owner.bootstrapSession.withValidatedSession(async () => undefined),
+    ).rejects.toThrow('SESSION_VALIDATION_REQUIRED');
+    f.read.mockResolvedValueOnce({ ...identity, credentialRevision: '9007199254740993' });
+    const progress = new SessionValidationProgress();
+    await expect(owner.validateCurrent(progress)).resolves.toMatchObject({
+      status: 'active',
+      session: { credentialRevision: '9007199254740993' },
+    });
+    expect(progress.step).toBe('session-dto');
+    expect(f.set).toHaveBeenCalledTimes(2);
+    f.read.mockResolvedValueOnce({
+      ...identity,
+      deviceId: identity.sessionId,
+      credentialRevision: '1',
+    });
+    await expect(owner.validateCurrent()).rejects.toThrow('SESSION_MISMATCH');
+    await expect(
+      owner.bootstrapSession.withValidatedSession(async () => undefined),
+    ).rejects.toThrow('SESSION_VALIDATION_REQUIRED');
+    expect(f.post).toHaveBeenCalledOnce();
   });
 
-  it('does not reuse a bearer after 401 if durable suspension fails in the current runtime', async () => {
-    const values: { secret: string | null; metadata: string | null } = {
-      secret: null,
-      metadata: null,
-    };
-    let metadataWrites = 0;
-    const persistence = createSessionPersistence({
-      secret: {
-        async read() {
-          return values.secret;
-        },
-        async write(value) {
-          values.secret = value;
-        },
-      },
-      metadata: {
-        async read() {
-          return values.metadata;
-        },
-        async write(value) {
-          metadataWrites++;
-          if (metadataWrites === 2) throw new Error('fixture suspension failure');
-          values.metadata = value;
-        },
-      },
-      now: () => Date.parse('2026-11-28T00:00:00.000Z'),
-    });
-    const request = vi.fn(async (input: { path: string }) => {
-      if (input.path === '/v1/auth/login') return { sessionToken: token, session: identity };
-      throw new ApplicationHttpError('status', 401);
-    });
-    const workflow = createSessionWorkflow(createSessionService(request), persistence);
-    await workflow.login({ email: 'user@example.com', password: 'fixture-password' });
-    await expect(workflow.validateCurrent()).resolves.toMatchObject({ status: 'invalid' });
-    await expect(workflow.validateCurrent()).resolves.toMatchObject({ status: 'invalid' });
-    expect(request.mock.calls.map(([input]) => input.path)).toEqual([
+  it('rejects invalid credentials locally and preserves an issuance when the server substitutes its operation', async () => {
+    const f = fixture();
+    const owner = f.create();
+    await expect(owner.login({ email: 'bad', password: 'x' })).rejects.toThrow('INVALID_INPUT');
+    expect(f.post).not.toHaveBeenCalled();
+    f.post.mockImplementationOnce(async (_path, body) => ({
+      ...receipt(body),
+      operationId: identity.sessionId,
+    }));
+    await expect(owner.login(credentials)).rejects.toThrow('SESSION_MISMATCH');
+    expect(f.set).toHaveBeenCalledOnce();
+    f.post.mockResolvedValueOnce({ status: 'missing' });
+    await expect(owner.validateCurrent()).resolves.toEqual({ status: 'issuance-pending' });
+  });
+
+  it('rejects concurrent emissions and retains the journal if the server response is unavailable', async () => {
+    const f = fixture();
+    const owner = f.create();
+    f.post.mockRejectedValueOnce(offline);
+    const attempt = owner.login(credentials);
+    await expect(owner.login(credentials)).rejects.toThrow('OPERATION_BUSY');
+    await expect(attempt).rejects.toBe(offline);
+    const before = f.values.journal;
+    f.post.mockRejectedValueOnce(new ApplicationHttpError('status', 503));
+    await expect(owner.validateCurrent()).rejects.toMatchObject({ status: 503 });
+    expect(f.values.journal).toBe(before);
+    expect(f.post.mock.calls.map(([path]) => path)).toEqual([
       '/v1/auth/login',
-      '/v1/session',
+      '/v1/session/recover',
     ]);
+  });
+
+  it('reuses the installation on explicit login after losing the current pair', async () => {
+    const f = fixture();
+    f.post.mockRejectedValueOnce(offline);
+    await expect(f.create().login(credentials)).rejects.toBe(offline);
+    const original = f.post.mock.calls[0]![1] as Sent;
+    f.post.mockResolvedValueOnce({ status: 'superseded' });
+    await expect(f.create().validateCurrent()).rejects.toThrow('SESSION_SUPERSEDED');
+    f.post.mockImplementationOnce(async (_path, body) => receipt(body));
+    await expect(f.create().login(credentials)).resolves.toMatchObject({
+      status: 'needs-validation',
+    });
+    expect(f.post.mock.calls.at(-1)?.[1]).toMatchObject({ installation: original.installation });
+    expect((f.post.mock.calls.at(-1)?.[1] as Sent).candidates).not.toEqual(original.candidates);
   });
 });

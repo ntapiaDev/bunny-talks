@@ -16,6 +16,10 @@ import {
 } from '../../../src/shared/observability/diagnostics.js';
 import {
   observeHttpRequest,
+  recordAdmission,
+  recordKdfCallback,
+  recordKdfSubmission,
+  renderMetrics,
   startMetrics,
 } from '../../../src/shared/observability/http-diagnostics.js';
 import { attachLocalTelemetry } from '../../../src/shared/observability/local-telemetry.js';
@@ -35,6 +39,20 @@ vi.mock(import('../../../src/shared/observability/diagnostics.js'), async (origi
       }),
     ),
   };
+});
+
+it('counts bounded admission stages and separates native submissions from callbacks', () => {
+  recordAdmission('kdf_reserved');
+  recordAdmission('smtp_uncertain');
+  recordKdfSubmission();
+  expect(renderMetrics()).toContain('bunny_api_kdf_awaiting_callback 1');
+  recordKdfCallback(0.034);
+  const metrics = renderMetrics();
+  expect(metrics).toContain('bunny_api_kdf_awaiting_callback 0');
+  expect(metrics).toContain('bunny_api_kdf_submissions_total 1');
+  expect(metrics).toContain('bunny_api_kdf_callback_duration_seconds_count 1');
+  expect(metrics).toContain('bunny_api_admission_events_total{event="kdf_reserved"} 1');
+  expect(metrics).toContain('bunny_api_admission_events_total{event="smtp_uncertain"} 1');
 });
 
 it('keeps secrets out of TRACE output and metrics while correlating provider and HTTP failures', async () => {

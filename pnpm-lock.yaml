@@ -7,6 +7,11 @@ settings:
 overrides:
   '@prisma/config@7.10.1>effect': 3.22.1
 
+patchedDependencies:
+  '@sonnetstationsolutions/expo-argon2@0.1.1':
+    hash: 94fdace7a0df95f4f832a81f21d3ac2c9ee1466786246ebd8a7dd73133f59c03
+    path: patches/expo-argon2@0.1.1.patch
+
 importers:
 
   .:
@@ -110,7 +115,7 @@ importers:
         version: 14.5.0(better-sqlite3-multiple-ciphers@13.0.3)(expo-constants@57.0.24(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3)))(expo-secure-store@57.0.4(expo@57.0.25))(expo-sqlite@57.0.3(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       '@sonnetstationsolutions/expo-argon2':
         specifier: 0.1.1
-        version: 0.1.1(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        version: 0.1.1(patch_hash=94fdace7a0df95f4f832a81f21d3ac2c9ee1466786246ebd8a7dd73133f59c03)(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       expo:
         specifier: 57.0.25
         version: 57.0.25(@babel/core@7.29.13)(@expo/dom-webview@57.0.1)(react-dom@19.3.1(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
@@ -5258,7 +5263,7 @@ snapshots:
 
   '@sinclair/typebox@0.27.12': {}
 
-  '@sonnetstationsolutions/expo-argon2@0.1.1(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)':
+  '@sonnetstationsolutions/expo-argon2@0.1.1(patch_hash=94fdace7a0df95f4f832a81f21d3ac2c9ee1466786246ebd8a7dd73133f59c03)(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)':
     dependencies:
       expo: 57.0.25(@babel/core@7.29.13)(@expo/dom-webview@57.0.1)(react-dom@19.3.1(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
       react: 19.2.3

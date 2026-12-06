@@ -15,6 +15,10 @@ const routes = new Map<string, Route>([
   ['/v1/auth/registration/request', 'registration'],
   ['/v1/auth/registration/complete', 'registration'],
   ['/v1/session', 'session'],
+  ['/v1/session/renew', 'session'],
+  ['/v1/session/recover', 'session'],
+  ['/v1/session/logout', 'session'],
+  ['/v1/session/logout-receipt', 'session'],
   ['/v1/vault/bootstrap', 'bootstrap'],
   ['/v1/vault/bootstrap/receipt', 'bootstrap'],
 ]);
@@ -39,7 +43,7 @@ type Event =
   | {
       event: 'smtp.error';
       phase: 'availability' | 'submission';
-      reason: 'unavailable' | 'uncertain';
+      reason: 'unavailable' | 'uncertain' | 'not_submitted';
     }
   | { event: 'kdf.error'; reason: 'busy' | 'unavailable' };
 

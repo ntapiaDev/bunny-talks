@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import process from 'node:process';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -65,6 +65,7 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     transport.unavailable = false;
     transport.uncertain = false;
     await client.registrationBudget.deleteMany();
+    await client.receiptBudget.deleteMany();
   });
   afterAll(async () => {
     try {
@@ -113,6 +114,76 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     expect(pending.expiresAt.getTime() - pending.createdAt.getTime()).toBe(1800000);
     expect(await client.account.count()).toBe(before);
   });
+  it.each(['before-intent', 'during-submission'] as const)(
+    'honors the request lease boundary when the owner resumes %s',
+    async (phase) => {
+      let entered!: () => void;
+      let release!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const capture = transport.submitVerification.bind(transport);
+      const spy =
+        phase === 'before-intent'
+          ? vi.spyOn(transport, 'checkAvailability').mockImplementationOnce(async () => {
+              entered();
+              await gate;
+            })
+          : vi.spyOn(transport, 'submitVerification').mockImplementationOnce(async (message) => {
+              await capture(message);
+              entered();
+              await gate;
+              throw new Error('Uncertain fixture submission');
+            });
+      const email = `${randomUUID()}@example.com`;
+      const submitted = transport.messages.length;
+      const pending = post('request', { email });
+      try {
+        await Promise.race([
+          ready,
+          pending.then(() => {
+            throw new Error('Expected SMTP barrier');
+          }),
+        ]);
+        const budgets = await client.registrationBudget.findMany({ orderBy: { key: 'asc' } });
+        const expired = await client.registrationLease.updateMany({
+          where: { kind: 'request' },
+          data: { expiresAt: new Date(Date.now() - 1000) },
+        });
+        expect(expired.count).toBe(1);
+        release();
+        const response = await pending;
+        if (phase === 'before-intent') {
+          await failure(response, 429, 'TOO_MANY_REQUESTS');
+          expect(await client.emailRegistration.count({ where: { canonical: email } })).toBe(0);
+          expect(transport.messages).toHaveLength(submitted);
+          expect(await client.registrationBudget.findMany({ orderBy: { key: 'asc' } })).toEqual(
+            budgets,
+          );
+          await intention(email);
+        } else {
+          expect(response.status).toBe(202);
+          expect(await response.json()).toEqual({ status: 'accepted' });
+          const row = await client.emailRegistration.findFirstOrThrow({
+            where: { canonical: email },
+          });
+          expect(row.submissionState).toBe('uncertain');
+          expect(transport.messages).toHaveLength(submitted + 1);
+          const token = transport.messages.at(-1)!.token;
+          const completed = await post('complete', { email, token, password });
+          expect(completed.status).toBe(200);
+          expect(await completed.json()).toEqual({ status: 'account-created' });
+        }
+      } finally {
+        release();
+        await pending.catch(() => undefined);
+        spy.mockRestore();
+      }
+    },
+  );
   it.each([
     {},
     { email: 'bad' },
@@ -369,6 +440,39 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     const replay = await post('complete', input);
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual({ status: 'account-created' });
+  });
+  it('recovers a verified receipt when ordinary completion budgets are exhausted', async () => {
+    const completed = await intention();
+    const pending = await intention();
+    expect((await post('complete', completed)).status).toBe(200);
+    const config = registrationTestConfig();
+    const limits = new PostgresRegistrationLimits(client, config);
+    for (let count = 0; count < config.limits.hashesPerMinute * 2 - 1; count++)
+      await (await limits.acquire('policy')).release();
+
+    // Historical rows can still exist in deployments upgraded from the previous admission policy.
+    const startedAt = new Date();
+    const key = createHmac('sha256', config.hmacKey).update('complete-global\0').digest('hex');
+    await client.registrationBudget.create({
+      data: {
+        key,
+        startedAt,
+        expiresAt: new Date(startedAt.getTime() + 60000),
+        hits: config.limits.hashesPerMinute * 5,
+      },
+    });
+    await failure(await post('complete', pending), 429, 'TOO_MANY_REQUESTS');
+    const count = await client.account.count();
+    await failure(
+      await post('complete', { ...completed, email: pending.email }),
+      400,
+      'INVALID_VERIFICATION',
+    );
+    expect(await client.receiptBudget.count()).toBe(0);
+    const replay = await post('complete', completed);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({ status: 'account-created' });
+    expect(await client.account.count()).toBe(count);
   });
   it('protects transport boundaries, methods and routing aliases on both new routes', async () => {
     for (const action of ['request', 'complete']) {

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { connect } from 'node:tls';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { fixtureJson, startFixture } from '../../../qualification/server.js';
+import { fixtureJson, startFixture } from '../../../qualification/https/server.js';
 import {
   firstBearer,
   fixturePost,
@@ -21,9 +21,9 @@ import {
   probes,
   requestTimeoutMs,
   retryFramingFaults,
-} from '../../../qualification/standard-json-scenarios';
-import type { verifyAndroidRetry } from '../../../qualification/verify-standard-json';
-import { verifyStandardJson } from '../../../qualification/verify-standard-json';
+} from '../../../qualification/https/standard-json-scenarios';
+import type { verifyAndroidRetry } from '../../../qualification/https/verify-standard-json';
+import { verifyStandardJson } from '../../../qualification/https/verify-standard-json';
 
 const directory = join(tmpdir(), `bunny-https-test-${crypto.randomUUID()}`);
 let fixture: Awaited<ReturnType<typeof startFixture>>;
@@ -71,7 +71,7 @@ const get = (
     req.end();
   });
 beforeAll(async () => {
-  execFileSync('bash', ['qualification/certificates.sh', directory], { stdio: 'pipe' });
+  execFileSync('bash', ['qualification/https/certificates.sh', directory], { stdio: 'pipe' });
   ca = readFileSync(join(directory, 'ca.pem'));
   fixture = await startFixture(directory, 0);
 });

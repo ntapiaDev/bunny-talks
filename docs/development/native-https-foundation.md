@@ -34,12 +34,14 @@ Sur l’horloge de la fixture, la réponse voisine commence 536 ms après la pre
 
 ### Préparer et déclencher une campagne Apple approuvée
 
+Avant toute autorisation manuelle, vérifier le `PASS` Quality applicable au SHA complet revu. Pour le runtime standard ou synthétique, ce résultat porte les suites `application-http-composition`, `architecture` et `local-api-health`. Le préflight Apple conserve la résolution Expo et l’autolinking ainsi que le contrôle des sources URLSession. L’inspection du Release et les observations natives restent propres à la campagne Apple.
+
 Extraire l’archive SHA dans un répertoire vide sous `/tmp`. L’inventaire est calculé sur la racine extraite, sans ajouter de fichiers ni générer le projet natif. Publier uniquement le SHA de la révision approuvée et le digest vérifié indépendamment.
 
 ```sh
-python3 -IB apps/mobile/scripts/ios-https-provenance.py "$BUNNY_REVIEWED_EXPORT"
-(cd apps/mobile && EXPO_NO_GIT_STATUS=1 bash scripts/preflight-ios-standard.sh)
-bash apps/mobile/qualification/stage-ios-urlsession-campaign.sh
+python3 -IB apps/mobile/scripts/ios/ios-https-provenance.py "$BUNNY_REVIEWED_EXPORT"
+(cd apps/mobile && EXPO_NO_GIT_STATUS=1 bash scripts/ios/preflight-ios-standard.sh)
+bash apps/mobile/qualification/https/stage-ios-urlsession-campaign.sh
 ```
 
 Le staging affiche son répertoire temporaire. Il vérifie la composition de la candidate et prépare ses sources. Le préflight local inspecte les sources et l’autolinking. Une future exécution autorisée se déclenche dans Actions ou par ces commandes depuis un checkout autorisé, avec `BUNNY_REVIEWED_REF`, `BUNNY_REVIEWED_SHA` et `BUNNY_REVIEWED_TREE_SHA256` approuvés pour la révision ciblée.
@@ -48,16 +50,27 @@ Le staging affiche son répertoire temporaire. Il vérifie la composition de la 
 gh workflow run ios-https-candidate.yml --ref "$BUNNY_REVIEWED_REF" \
   -f reviewed_sha="$BUNNY_REVIEWED_SHA" \
   -f reviewed_tree_sha256="$BUNNY_REVIEWED_TREE_SHA256" -f hosted_observed=true
-gh workflow run ios-standard-runtime.yml --ref "$BUNNY_REVIEWED_REF" \
-  -f reviewed_sha="$BUNNY_REVIEWED_SHA"
 gh workflow run ios-standard-https-lab.yml --ref "$BUNNY_REVIEWED_REF" \
   -f reviewed_sha="$BUNNY_REVIEWED_SHA" \
   -f reviewed_tree_sha256="$BUNNY_REVIEWED_TREE_SHA256" -f hosted_observed=true
 ```
 
-Pour `--ref`, utiliser la branche ou l’étiquette approuvée contenant le workflow. Fournir le SHA complet au champ `reviewed_sha`. Les workflows exécutent une seule tentative dans le dépôt autorisé. La candidate et le laboratoire vérifient aussi l’archive SHA, gardent la fixture en boucle locale, isolent le simulateur et inspectent les artefacts installés. L’inspection couvre notamment Mach-O, Hermes, CocoaPods, ATS, SQLCipher, les sources Swift et la carte de liens.
+Pour ces deux workflows HTTPS, vérifier leur enregistrement sur la branche par défaut. Choisir la référence approuvée avec `--ref` et fournir le SHA complet au champ `reviewed_sha`. Les workflows exécutent une seule tentative dans le dépôt autorisé. La candidate et le laboratoire vérifient aussi l’archive SHA, gardent la fixture en boucle locale, isolent le simulateur et inspectent les artefacts installés. L’inspection couvre notamment Mach-O, Hermes, CocoaPods, ATS, SQLCipher, les sources Swift et la carte de liens.
 
-Déclencher `ios-https-candidate.yml` pour mesurer le runtime HTTPS URLSession candidat sur la fixture hébergée-observée. Déclencher `ios-standard-runtime.yml` pour examiner le build Release standard et son cycle d'exécution, sans ajouter le périmètre de la candidate HTTPS. Déclencher `ios-standard-https-lab.yml` pour les observations HTTPS du laboratoire Release et sa comparaison de chaîne SwiftDriver. Ces campagnes ont des rapports, critères et déclenchements manuels distincts ; les préfixes C1 et C2-B figurant dans certains noms de rapports, scopes et appareils sont des identifiants de provenance conservés.
+Déclencher `ios-https-candidate.yml` pour mesurer le runtime HTTPS URLSession candidat sur la fixture hébergée-observée. Déclencher `ios-standard-https-lab.yml` pour les observations HTTPS du laboratoire Release et sa comparaison de chaîne SwiftDriver. Chaque campagne conserve ses rapports et ses critères. Les préfixes C1 et C2-B identifient la provenance des preuves.
+
+#### Runtime iOS standard et synthétique
+
+Le fichier `.github/workflows/ios-standard-runtime.yml` sur `main` enregistre le déclenchement manuel avec les mêmes entrées et un job inerte. Le workflow complet reste sur la branche de qualification. Vérifier l’état `active` dans GitHub Actions et la concordance entre le SHA complet revu et la tête de la branche choisie. L’autorisation explicite couvre un seul déclenchement manuel. Sélectionner la branche approuvée dans Actions ou utiliser `--ref`. Le workflow contrôle le SHA et n’exécute son job qu’à la première tentative dans le dépôt autorisé.
+
+Le profil J1-E `crypto-synthetic` sur `feature/crypto` réutilise la chaîne Release sur simulateur privé avec sa propre signature ad hoc gérée par Xcode. Le run `48071788837` valide cette signature et les quatre phases du banc dans ce périmètre synthétique. Le parcours HTTPS et le mode standard ont leur propre périmètre de qualification. Une nouvelle exécution exige une autorisation explicite. Renseigner `BUNNY_REVIEWED_SHA` avec le SHA complet de la révision effectivement revue. [Qualification iOS synthétique acceptée](native-argon2-qualification.md#qualification-fonctionnelle-ios-avec-signature-ad-hoc)
+
+```sh
+gh workflow run ios-standard-runtime.yml --repo ntapiaDev/bunny-talks --ref feature/crypto \
+  -f profile=crypto-synthetic -f reviewed_sha="$BUNNY_REVIEWED_SHA"
+```
+
+Le profil `standard` est le défaut et couvre la compilation Release et le cycle d’exécution standard. Le profil `crypto-synthetic` publie un rapport fonctionnel `ios-crypto-synthetic-functional-j1e`. La qualification XCTest et les observations natives approfondies relèvent d’un passage séparé. [Workflow inerte sur main](https://github.com/ntapiaDev/bunny-talks/blob/main/.github/workflows/ios-standard-runtime.yml) · [Workflow de qualification](https://github.com/ntapiaDev/bunny-talks/blob/feature/crypto/.github/workflows/ios-standard-runtime.yml) · [Périmètre J1-E](native-argon2-qualification.md#consolidation-du-profil-ios-fonctionnel)
 
 ### Préparer la fixture et requalifier Android
 
@@ -68,12 +81,12 @@ Utiliser un checkout de qualification, un émulateur dédié, les mêmes ports e
 ```sh
 cd apps/mobile
 export BUNNY_HTTPS_WORK="$(mktemp -d /tmp/bunny-https-android.XXXXXXXX)"
-bash qualification/certificates.sh "$BUNNY_HTTPS_WORK/certs"
+bash qualification/https/certificates.sh "$BUNNY_HTTPS_WORK/certs"
 mkdir -p "$BUNNY_HTTPS_WORK/resources/raw"
 cp "$BUNNY_HTTPS_WORK/certs/ca.pem" \
   "$BUNNY_HTTPS_WORK/resources/raw/bunny_https_qualification_ca.pem"
 BUNNY_HTTPS_STANDARD_JSON=1 FIXTURE_PORT=29443 FIXTURE_HOST=127.0.0.1 \
-  node qualification/server.ts "$BUNNY_HTTPS_WORK/certs"
+  node qualification/https/server.ts "$BUNNY_HTTPS_WORK/certs"
 ```
 
 Dans un autre terminal, reprendre la valeur de `BUNNY_HTTPS_WORK`. Si le checkout dédié n’a pas de projet Android généré, le préparer avec `EXPO_NO_GIT_STATUS=1 pnpm exec expo prebuild --platform android --no-install` depuis `apps/mobile`. Construire la variante debug à entrée de qualification explicite.
@@ -116,7 +129,7 @@ adb -s "$BUNNY_ANDROID_SERIAL" logcat -d --pid="$BUNNY_ANDROID_PID" \
   | rg -F '[BunnyHttpsStandardJson] ' > "$BUNNY_HTTPS_WORK/android.log"
 curl --fail --silent --show-error http://127.0.0.1:29448/runtime \
   > "$BUNNY_HTTPS_WORK/runtime.json"
-node qualification/verify-standard-json.ts android "$BUNNY_HTTPS_WORK/android.log" \
+node qualification/https/verify-standard-json.ts android "$BUNNY_HTTPS_WORK/android.log" \
   "$BUNNY_HTTPS_WORK/runtime.json" > "$BUNNY_HTTPS_WORK/report.json"
 ```
 
@@ -124,7 +137,7 @@ Les clés de la fixture et les traces de travail restent locales. Pour répéter
 
 ### Oracles et tests locaux
 
-`verify-standard-json.ts ios <log-marqueurs> <snapshot-runtime>` rejoue l’oracle de la candidate avec la même structure. Le laboratoire lance `node qualification/verify-ios-standard-https-lab.ts fixture <phase> <certificats>` puis `node qualification/verify-ios-standard-https-lab.ts verify <phase> <log-marqueurs> <snapshot-runtime>`. Les phases sont `before-trust`, `wrong-name`, `refusals`, `nominal` et `loss`. Les runners Apple gèrent les changements de confiance et distinguent les rapports partiels.
+`verify-standard-json.ts ios <log-marqueurs> <snapshot-runtime>` rejoue l’oracle de la candidate avec la même structure. Le laboratoire lance `node qualification/https/verify-ios-standard-https-lab.ts fixture <phase> <certificats>` puis `node qualification/https/verify-ios-standard-https-lab.ts verify <phase> <log-marqueurs> <snapshot-runtime>`. Les phases sont `before-trust`, `wrong-name`, `refusals`, `nominal` et `loss`. Les runners Apple gèrent les changements de confiance et distinguent les rapports partiels.
 
 ```sh
 for suite in apps/mobile/tests/qualification/tooling/*.test.py; do python3 -IB "$suite" || exit; done
@@ -156,7 +169,9 @@ Les fichiers PEM factices contiennent seulement du texte non vide. Préparer des
 
 ### Récupérer et interpréter les rapports
 
-Dans la page du run Actions, télécharger seulement l’artefact assaini `ios-https-urlsession-<run>-<tentative>`, `ios-standard-runtime-c1-<run>-<tentative>` ou `ios-standard-https-lab-<run>-<tentative>`. Pour le télécharger en CLI, utiliser `gh run download <run> -n <nom-artefact> -D <répertoire-temporaire>`. Comparer la révision, le profil, la complétude et les étapes à la mission, puis lire `report.json`. `PASS` concerne le périmètre déclaré. `FAIL` signale une contradiction ou un critère non satisfait. `NOT_RUN` signale un essai non exécuté ou une preuve indisponible ou insuffisante. Une collecte incomplète ne valide jamais un résultat. Le laboratoire peut passer ses 16 observations HTTPS tout en restant globalement `NOT_RUN` lorsque la comparaison SwiftDriver n’est pas disponible.
+Dans la page du run Actions, télécharger le rapport de preuve `ios-https-urlsession-<run>-<tentative>`, `ios-standard-runtime-c1-<run>-<tentative>`, `ios-crypto-synthetic-functional-j1e-<run>-<tentative>` ou `ios-standard-https-lab-<run>-<tentative>`. Pour le télécharger en CLI, utiliser `gh run download <run> -n <nom-artefact> -D <répertoire-temporaire>`. Comparer la révision, le profil, la complétude et les étapes à la mission, puis lire `report.json`. `PASS` concerne le périmètre déclaré. `FAIL` signale une contradiction ou un critère non satisfait. `NOT_RUN` signale un essai non exécuté ou une preuve indisponible ou insuffisante. Une collecte incomplète ne valide jamais un résultat. Le laboratoire peut passer ses 16 observations HTTPS tout en restant globalement `NOT_RUN` lorsque la comparaison SwiftDriver n’est pas disponible.
+
+En cas d’échec, l’artefact de diagnostics distinct est conservé un jour. Il reçoit les sorties techniques des commandes autorisées, dont le journal Xcode avant nettoyage, dans la limite de 512 Kio par source et de 4 Mio pour `diagnostics.txt`. Le profil synthétique garde aussi les résultats Xcode disponibles, le rapport d’inspection et les journaux de ses phases. Les commandes techniques des campagnes HTTPS reçoivent leur environnement dédié, y compris pendant l’inspection du laboratoire. Le jeton GitHub sert uniquement à télécharger l’archive source et les sorties de cette récupération restent hors de l’artefact.
 
 ## Limites et conservation
 

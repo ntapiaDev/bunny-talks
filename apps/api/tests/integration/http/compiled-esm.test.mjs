@@ -86,7 +86,7 @@ test('rejects forged password proofs in plain compiled JavaScript before any dat
     ];
     for (const forged of forgeries) {
       assert.throws(() => requireVerifiedLogin(forged), (error) => error instanceof AuthenticationError && error.code === 'INVALID_CREDENTIALS');
-      await assert.rejects(repository.createAfterLogin(forged, randomUUID(), 1000),
+      await assert.rejects(repository.createAfterLogin(forged, randomUUID(), {}),
         (error) => error instanceof AuthenticationError && error.code === 'INVALID_CREDENTIALS');
     }
     assert.equal(queries, 0);

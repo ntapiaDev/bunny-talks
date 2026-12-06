@@ -11,4 +11,11 @@ export type {
   VaultReadState,
   VaultTransportVersion,
 } from './vault-publication.js';
-export type { LoginResponse, SessionDto, SessionIdentityDto } from './session.js';
+export type {
+  RotationInput,
+  SessionCandidates,
+  SessionDto,
+  SessionIdentityDto,
+  SessionInstallation,
+  SessionIssueReceipt,
+} from './session.js';

@@ -1,80 +1,144 @@
-import { describe, expect, it, vi } from 'vitest';
-import { createNativeArgon2Provider } from '../../../qualification/crypto/diagnostics/native-argon2';
+import { argon2id } from '@sonnetstationsolutions/expo-argon2';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { ARGON2ID_V1 } from '@bunny-talks/crypto-backup';
+import vector from '../../../../../packages/crypto/backup/tests/fixtures/password-derivation-v1.json';
+import {
+  observeNativeAdmission,
+  observeNativeLifecycle,
+} from '../../../qualification/crypto/diagnostics/native-argon2-diagnostics';
+import { createVaultNativeProvider } from '../../../src/shared/crypto/vault-native-provider';
 
 vi.mock('@sonnetstationsolutions/expo-argon2', () => ({ argon2id: vi.fn() }));
 
-describe('experimental native Argon2 provider', () => {
-  it('passes exact profile and returns independent output while wiping its temporary copies', async () => {
-    const password = Uint8Array.of(0, 255, 1);
-    const salt = new Uint8Array(16).fill(7);
-    let passwordRef: Uint8Array | undefined;
-    let saltRef: Uint8Array | undefined;
-    const nativeOutput = new Uint8Array(32).fill(8);
-    const provider = createNativeArgon2Provider(async (params) => {
-      expect(params).toMatchObject({
-        memory: 65536,
-        iterations: 3,
-        parallelism: 4,
-        hashLength: 32,
-        version: 19,
-      });
-      expect(params.password).toEqual(password);
-      expect(params.salt).toEqual(salt);
-      passwordRef = params.password;
-      saltRef = params.salt;
-      return nativeOutput;
+const native = vi.mocked(argon2id);
+const root = () => Uint8Array.from(Buffer.from(vector.root, 'hex'));
+const nativeError = (code: string) => Object.assign(new Error('Native failure'), { code });
+
+beforeEach(() => {
+  native.mockReset().mockRejectedValueOnce(nativeError('ERR_ARGON2_INVALID_PARAMS'));
+});
+
+it.each(['application', 'diagnostic'] as const)(
+  'accepts a native busy refusal when the %s call wins',
+  async (winner) => {
+    const winnerRoot = root();
+    const followupRoot = root();
+    if (winner === 'application') {
+      native
+        .mockResolvedValueOnce(winnerRoot)
+        .mockRejectedValueOnce(nativeError('ERR_ARGON2_BUSY'));
+    } else {
+      native
+        .mockRejectedValueOnce(nativeError('ERR_ARGON2_BUSY'))
+        .mockResolvedValueOnce(winnerRoot);
+    }
+    native.mockResolvedValueOnce(followupRoot);
+
+    const report = vi.fn();
+    await observeNativeAdmission(report);
+
+    expect(native).toHaveBeenCalledTimes(4);
+    expect(native.mock.calls[0]?.[0].salt).toHaveLength(8);
+    expect(report).toHaveBeenCalledExactlyOnceWith({
+      label: expect.stringContaining('réponses observées'),
+      status: 'pass',
     });
-    const output = await provider.derive(password, salt, 'reference');
-    expect(output).toEqual(new Uint8Array(32).fill(8));
-    expect(nativeOutput).toEqual(new Uint8Array(32));
-    expect(passwordRef).toEqual(new Uint8Array(3));
-    expect(saltRef).toEqual(new Uint8Array(16));
-    expect(password).toEqual(Uint8Array.of(0, 255, 1));
-    expect(salt).toEqual(new Uint8Array(16).fill(7));
-    await expect(provider.derive(password, salt, 'reference')).rejects.toThrow(
-      'ARGON2_FULL_ALREADY_ATTEMPTED',
-    );
+    expect(winnerRoot).toEqual(new Uint8Array(32));
+    expect(followupRoot).toEqual(new Uint8Array(32));
+  },
+);
+
+it('checks availability after two successes and reports an inconclusive overlap', async () => {
+  native.mockResolvedValueOnce(root()).mockResolvedValueOnce(root()).mockResolvedValueOnce(root());
+  const report = vi.fn();
+
+  await observeNativeAdmission(report);
+
+  expect(native).toHaveBeenCalledTimes(4);
+  expect(report).toHaveBeenCalledExactlyOnceWith({
+    label: expect.stringContaining('INCONCLUSIVE'),
+    status: 'info',
   });
-  it('rejects concurrent work and never starts another native call after a timeout-like abandoned wait', async () => {
-    let release!: (value: Uint8Array) => void;
-    const native = vi.fn(
-      () =>
-        new Promise<Uint8Array>((resolve) => {
-          release = resolve;
-        }),
-    );
-    const provider = createNativeArgon2Provider(native);
-    const first = provider.derive(new Uint8Array([1]), new Uint8Array(16), 'reference');
-    await expect(
-      provider.derive(new Uint8Array([1]), new Uint8Array(16), 'diagnostic-short'),
-    ).rejects.toThrow('ARGON2_BUSY');
-    expect(native).toHaveBeenCalledTimes(1);
-    release(new Uint8Array(32));
-    await first;
-    await expect(
-      provider.derive(new Uint8Array([1]), new Uint8Array(16), 'reference'),
-    ).rejects.toThrow('ARGON2_FULL_ALREADY_ATTEMPTED');
+});
+
+it('rejects an incorrect root even alongside a native busy refusal', async () => {
+  native
+    .mockResolvedValueOnce(new Uint8Array(32))
+    .mockRejectedValueOnce(nativeError('ERR_ARGON2_BUSY'));
+  const report = vi.fn();
+
+  await observeNativeAdmission(report);
+
+  expect(native).toHaveBeenCalledTimes(3);
+  expect(report).toHaveBeenCalledExactlyOnceWith({ label: expect.any(String), status: 'fail' });
+});
+
+it('does not count the JavaScript guard as a native busy refusal', async () => {
+  let complete!: (value: Uint8Array) => void;
+  native
+    .mockReset()
+    .mockImplementationOnce(() => new Promise((resolve) => (complete = resolve)))
+    .mockRejectedValueOnce(nativeError('ERR_ARGON2_INVALID_PARAMS'))
+    .mockResolvedValueOnce(root());
+  const held = createVaultNativeProvider().derive(
+    Uint8Array.of(1),
+    new Uint8Array(16),
+    ARGON2ID_V1,
+  );
+  const report = vi.fn();
+  try {
+    await observeNativeAdmission(report);
+    expect(native).toHaveBeenCalledTimes(3);
+    expect(report).toHaveBeenCalledExactlyOnceWith({ label: expect.any(String), status: 'fail' });
+  } finally {
+    complete(root());
+    (await held).fill(0);
+  }
+});
+
+it('drops an abandoned result and only submits one overlapping probe', async () => {
+  let complete!: (value: Uint8Array) => void;
+  const first = new Promise<Uint8Array>((resolve) => (complete = resolve));
+  const output = root();
+  native
+    .mockReset()
+    .mockReturnValueOnce(first)
+    .mockRejectedValueOnce(nativeError('ERR_ARGON2_BUSY'));
+  const report = vi.fn();
+  const observation = vi.fn();
+  const attempt = new AbortController();
+  const pending = observeNativeLifecycle(report, attempt.signal, observation);
+  attempt.abort();
+  attempt.abort();
+  expect(native).toHaveBeenCalledTimes(2);
+  complete(output);
+  await pending;
+  expect(report).toHaveBeenCalledWith({
+    label: 'Demande après abandon : ERR_ARGON2_BUSY',
+    status: 'info',
   });
-  it('sanitizes errors, rejects malformed output and never retries a failed full attempt', async () => {
-    const provider = createNativeArgon2Provider(async () => {
-      throw new Error('private native detail');
-    });
-    await expect(
-      provider.derive(new Uint8Array([1]), new Uint8Array(16), 'reference'),
-    ).rejects.toThrow(/^ARGON2_NATIVE_FAILED$/);
-    await expect(
-      provider.derive(new Uint8Array([1]), new Uint8Array(16), 'reference'),
-    ).rejects.toThrow('ARGON2_FULL_ALREADY_ATTEMPTED');
-    const bad = createNativeArgon2Provider(async () => new Uint8Array(31));
-    await expect(
-      bad.derive(new Uint8Array([1]), new Uint8Array(16), 'diagnostic-short'),
-    ).rejects.toThrow('ARGON2_NATIVE_FAILED');
-    await expect(
-      bad.derive(new Uint8Array([1]), new Uint8Array(15), 'diagnostic-short'),
-    ).rejects.toThrow('ARGON2_INVALID_INPUT');
-    const malformed = createNativeArgon2Provider(async () => ({}) as Uint8Array);
-    await expect(
-      malformed.derive(new Uint8Array([1]), new Uint8Array(16), 'diagnostic-short'),
-    ).rejects.toThrow(/^ARGON2_NATIVE_FAILED$/);
+  expect(report).toHaveBeenCalledWith({
+    label: 'Résultat de la demande abandonnée écarté',
+    status: 'info',
+  });
+  expect(report.mock.calls.every(([entry]) => entry.status !== 'pass')).toBe(true);
+  expect(observation).toHaveBeenCalledExactlyOnceWith({
+    discarded: true,
+    conforming: true,
+    contender: 'busy',
+  });
+  expect(output).toEqual(new Uint8Array(32));
+});
+
+it('reports uncertainty from the native boundary without retrying', async () => {
+  native.mockReset().mockRejectedValue(nativeError('ERR_ARGON2_UNCERTAIN'));
+  const report = vi.fn();
+
+  await observeNativeLifecycle(report, new AbortController().signal);
+
+  expect(native).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenLastCalledWith({
+    label: 'Dérivation native : ERR_ARGON2_UNCERTAIN',
+    status: 'info',
   });
 });

@@ -3,6 +3,8 @@ import type { LoginConfig } from './auth/login/login-config.js';
 import { readLoginConfig } from './auth/login/login-config.js';
 import type { RegistrationConfig } from './auth/registration/registration-config.js';
 import { readRegistrationConfig } from './auth/registration/registration-config.js';
+import type { RequestProvenance } from './shared/http/request-source.js';
+import { canonicalIp } from './shared/http/request-source.js';
 import type { BootstrapConfig } from './vault/bootstrap/bootstrap-config.js';
 import { readBootstrapConfig } from './vault/bootstrap/bootstrap-config.js';
 
@@ -11,6 +13,7 @@ export interface HttpConfig {
   readonly host: string;
   readonly port: number;
   readonly mode: 'development' | 'test' | 'production';
+  readonly provenance?: RequestProvenance;
   readonly tls?: { readonly certFile: string; readonly keyFile: string };
   readonly registration?: RegistrationConfig;
   readonly login?: LoginConfig;
@@ -26,6 +29,20 @@ export function readHttpConfig(env: Readonly<Record<string, string | undefined>>
   if (!['development', 'test', 'production'].includes(mode)) fail();
   const host = env.API_HOST ?? '127.0.0.1';
   if (isIP(host) === 0) fail();
+  const provenanceMode = env.API_REQUEST_PROVENANCE ?? 'direct';
+  const configuredPeers = env.API_TRUSTED_PROXY_PEERS;
+  let provenance: RequestProvenance = { mode: 'direct' };
+  if (provenanceMode === 'proxy') {
+    const peers = (configuredPeers ?? '').split(',').map(canonicalIp);
+    if (
+      peers.length > 16 ||
+      peers.some((peer) => peer === undefined || peer === '0.0.0.0' || peer === '::') ||
+      new Set(peers).size !== peers.length ||
+      env.BUNNY_API_PROFILE === 'qualification'
+    )
+      fail();
+    provenance = { mode: 'proxy', peers: peers as string[] };
+  } else if (provenanceMode !== 'direct' || configuredPeers !== undefined) fail();
   const portText = env.API_PORT ?? '3000';
   if (!/^(?:0|[1-9][0-9]{0,4})$/.test(portText)) fail();
   const port = Number(portText);
@@ -149,6 +166,7 @@ export function readHttpConfig(env: Readonly<Record<string, string | undefined>>
     host,
     port,
     mode: mode as HttpConfig['mode'],
+    ...(provenance.mode === 'proxy' ? { provenance } : {}),
     ...(!qualificationTestRun && tlsCertFile && tlsKeyFile
       ? { tls: { certFile: tlsCertFile, keyFile: tlsKeyFile } }
       : {}),

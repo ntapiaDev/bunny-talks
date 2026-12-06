@@ -1,10 +1,7 @@
-import { X509Certificate } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import { createSecureContext } from 'node:tls';
 import { createHttpApplication } from './application.js';
 import { readHttpConfig } from './config.js';
-import { assertQualificationServerFiles } from './qualification-tls-files.js';
+import { readQualificationTlsOptions } from './shared/http/qualification-tls.js';
 import { diagnostics } from './shared/observability/diagnostics.js';
 import { startMetrics } from './shared/observability/http-diagnostics.js';
 import { attachLocalTelemetry } from './shared/observability/local-telemetry.js';
@@ -48,27 +45,4 @@ export async function startHttpServer(): Promise<void> {
       diagnostics.emit('WARN', { event: 'metrics.unavailable' });
     }
   }
-}
-
-export function readQualificationTlsOptions(tls: { certFile: string; keyFile: string }) {
-  const durable = assertQualificationServerFiles(tls.keyFile, tls.certFile);
-  const key = readFileSync(tls.keyFile);
-  const cert = readFileSync(tls.certFile);
-  const context = createSecureContext({ key, cert, minVersion: 'TLSv1.2' });
-  void context;
-  const certificate = new X509Certificate(cert);
-  const validFrom = Date.parse(certificate.validFrom);
-  const validTo = Date.parse(certificate.validTo);
-  if (
-    !certificate.checkIP('10.0.2.2') ||
-    !certificate.checkIP('127.0.0.1') ||
-    !Number.isFinite(validFrom) ||
-    !Number.isFinite(validTo) ||
-    validFrom > Date.now() ||
-    validTo <= Date.now() ||
-    (durable && !certificate.checkHost('localhost', { subject: 'never' })) ||
-    validTo - validFrom > (durable ? 91 : 8) * 24 * 60 * 60 * 1000
-  )
-    throw new Error('Invalid qualification TLS certificate');
-  return { key, cert, minVersion: 'TLSv1.2' as const };
 }

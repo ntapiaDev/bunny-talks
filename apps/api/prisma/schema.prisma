@@ -9,6 +9,7 @@ datasource db {
 }
 
 model Account {
+  authenticationEpoch BigInt @default(1)
   id                 String              @id @db.VarChar(128)
   credential         PasswordCredential?
   vault              VaultState?
@@ -43,6 +44,7 @@ model EmailRegistration {
   createdAt DateTime @db.Timestamptz(3)
   expiresAt DateTime @db.Timestamptz(3)
   completedAt DateTime? @db.Timestamptz(3)
+  submissionState String @default("legacy") @db.VarChar(16)
   accountId String? @unique @db.VarChar(128)
   account Account? @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([expiresAt])
@@ -94,6 +96,9 @@ model VaultOperation {
 }
 
 model Device {
+  installationId String? @unique @db.Uuid
+  installationHash Bytes?
+  pendingUntil DateTime? @db.Timestamptz(3)
   bootstrapOperations InitialBootstrapOperation[]
   authorizedAt DateTime? @db.Timestamptz(3)
   id        String    @id @db.Uuid
@@ -115,6 +120,15 @@ model InitialBootstrapOperation {
 }
 
 model Session {
+  authenticationEpoch BigInt @default(1)
+  idleTimeoutSeconds Int?
+  generation Int?
+  accessOperationId String? @unique @db.Uuid
+  accessPreparedAt DateTime? @db.Timestamptz(3)
+  refreshHash Bytes?
+  logoutOperationId String? @unique @db.Uuid
+  issuance SessionIssuance[]
+  @@index([deviceId])
   grants ReauthenticationGrant[]
   @@unique([accountId, id, deviceId])
   tokenHash Bytes?
@@ -185,6 +199,52 @@ model BootstrapBudget {
 
 model BootstrapLease {
   id String @id @db.Uuid
+  kind String @default("activation") @db.VarChar(10)
   expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+}
+
+model ReauthenticationKdfLease {
+  id String @id @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+}
+
+model ReceiptBudget {
+  key String @id @db.Char(64)
+  startedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  hits Int
+  @@index([expiresAt])
+}
+
+model SessionIssuance {
+  id String @id @db.Uuid
+  accountId String @db.VarChar(128)
+  sessionId String @db.Uuid
+  deviceId String @db.Uuid
+  generation Int
+  accessHash Bytes
+  refreshHash Bytes
+  preparedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  session Session @relation(fields: [accountId, sessionId, deviceId], references: [accountId, id, deviceId], onDelete: Restrict, onUpdate: Restrict)
+  @@index([expiresAt])
+  @@unique([sessionId, generation])
+}
+
+model SessionBudget {
+  key String @id @db.Char(64)
+  startedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  hits Int
+  @@index([expiresAt])
+}
+
+model SessionRecoveryBudget {
+  key String @id @db.Char(64)
+  startedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  hits Int
   @@index([expiresAt])
 }

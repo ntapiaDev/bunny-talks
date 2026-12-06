@@ -1,22 +1,36 @@
+import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
-import { createSessionPersistence } from './session-persistence';
+import { createSessionPersistence, SessionPersistenceError } from './session-persistence';
 
-const bearerKey = 'bunny-talks.session.bearer.v1';
-const metadataKey = 'bunny-talks.session.metadata.v1';
+const journalKey = 'bunny-talks.session.installation.v2';
 const options = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 
 let persistence: ReturnType<typeof createSessionPersistence> | undefined;
 
-/** Keeps the bearer and non-secret session metadata in separate SecureStore entries. */
-export function createExpoSessionPersistence() {
-  return (persistence ??= createSessionPersistence({
-    secret: {
-      read: () => SecureStore.getItemAsync(bearerKey, options),
-      write: (value) => SecureStore.setItemAsync(bearerKey, value, options),
+/** One journal entry commits all installation session state. */
+export function createExpoSessionPersistence(origin: string) {
+  if (persistence) return persistence;
+  const marker = new File(Paths.document, 'session-installation-v2');
+  let markerConfirmed = false;
+  return (persistence = createSessionPersistence({
+    origin: new URL(origin).origin,
+    async read() {
+      const value = await SecureStore.getItemAsync(journalKey, options);
+      // Android SecureStore can return null after losing the Keystore key.
+      if (value === null) {
+        if (markerConfirmed || marker.info().exists) {
+          throw new SessionPersistenceError('PARTIAL_STATE');
+        }
+        return null;
+      }
+      // Confirm this non-secret marker before a journal can authorize any HTTP mutation.
+      if (!markerConfirmed) {
+        if (!marker.info().exists) marker.create();
+        if (!marker.info().exists) throw new SessionPersistenceError('OUTCOME_UNKNOWN');
+        markerConfirmed = true;
+      }
+      return value;
     },
-    metadata: {
-      read: () => SecureStore.getItemAsync(metadataKey, options),
-      write: (value) => SecureStore.setItemAsync(metadataKey, value, options),
-    },
+    write: (value) => SecureStore.setItemAsync(journalKey, value, options),
   }));
 }

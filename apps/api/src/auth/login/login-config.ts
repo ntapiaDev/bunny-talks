@@ -9,7 +9,6 @@ export interface LoginConfig {
   readonly requestsPerEmail: number;
   readonly hashesPerWindow: number;
   readonly concurrency: number;
-  readonly maximumRecordsPerAccount: number;
 }
 
 export function readLoginConfig(
@@ -38,6 +37,5 @@ export function readLoginConfig(
     requestsPerEmail: integer('LOGIN_REQUESTS_PER_EMAIL', 10, 1, 100),
     hashesPerWindow: integer('LOGIN_HASHES_PER_WINDOW', 30, 1, 120),
     concurrency: integer('LOGIN_CONCURRENCY', 2, 1, 2),
-    maximumRecordsPerAccount: integer('LOGIN_MAXIMUM_RECORDS_PER_ACCOUNT', 1000, 10, 10000),
   };
 }

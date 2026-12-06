@@ -2,14 +2,15 @@
 
 ## Opérations serveur
 
-| Besoin                   | Routes actuelles                                       |
-| ------------------------ | ------------------------------------------------------ |
-| Inscription              | `POST /v1/auth/registration/request`, puis `/complete` |
-| Connexion                | `POST /v1/auth/login`                                  |
-| Session                  | `GET /v1/session`, `DELETE /v1/session`                |
-| Initialisation du coffre | `POST /v1/vault/bootstrap`, puis `/receipt`            |
+| Besoin                   | Routes actuelles                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
+| Inscription              | `POST /v1/auth/registration/request`, puis `/complete`                                           |
+| Connexion                | `POST /v1/auth/login`                                                                            |
+| Session                  | `GET /v1/session`, `POST /v1/session/renew` et `/recover`                                        |
+| Déconnexion              | `POST /v1/session/logout` et `/logout-receipt`. `DELETE /v1/session` reste disponible pour `s1`. |
+| Initialisation du coffre | `POST /v1/vault/bootstrap`, puis `/receipt`                                                      |
 
-Les limites serveur des requêtes JSON sont de 8 Kio en général et de 192 Kio pour les deux routes de coffre initial. Les opérations métier traitent explicitement les issues inconnues et les reprises après perte de réponse; le transport ne décide pas de ces reprises.
+Les limites serveur des requêtes JSON sont de 8 Kio en général, de 1 Kio pour les POST de cycle de session et de 192 Kio pour les deux routes de coffre initial. Les opérations métier traitent explicitement les issues inconnues et les reprises après perte de réponse; le transport ne décide pas de ces reprises.
 
 Contrats serveur de référence : [inscription et vérification e-mail](http-email-registration.md), [connexion](http-login.md), [sessions](http-sessions.md), [réauthentification](reauthentication-grants.md) et [amorçage initial/récupération de reçu](http-initial-device-bootstrap.md).
 
@@ -27,8 +28,9 @@ Une issue `OUTCOME_UNKNOWN`, un timeout ou une perte de réponse ne prouve pas q
 
 - **Demande d’inscription :** le serveur conserve l’acceptation générique et n’assure pas de renvoi SMTP automatique après panne. Une nouvelle demande est soumise aux fenêtres et quotas de la référence inscription.
 - **Finalisation d’inscription :** rejouer exactement l’adresse et la preuve permet de retrouver un reçu durable de finalisation ; ne pas supposer qu’un `503` signifie l’absence de compte.
-- **Connexion :** une réponse perdue ne permet pas de récupérer le token initial, qui n’est conservé que sous forme de hash. Une nouvelle tentative vérifie à nouveau le mot de passe et peut créer une nouvelle session et un nouvel appareil ; elle ne restaure pas la session précédente.
-- **Lecture/révocation de session :** GET est idempotent côté application et peut bénéficier de la reprise GET native bornée. Après une réponse perdue de DELETE, l’état peut déjà être révoqué ; une nouvelle lecture ou tentative peut donc répondre `401`. Aucune session n’est recréée automatiquement.
+- **Connexion et renouvellement J1-D.** Le propriétaire mobile confirme le journal SecureStore avant l’envoi. La reprise relit le reçu exact avec preuve d’installation et candidats. À l’issue d’une absence vérifiée dans la fenêtre de soumission, une action volontaire peut rejouer ces mêmes données. Quand le serveur confirme l’expiration des candidats et la validité de la génération précédente, le journal conserve le couple précédent. Une validation peut préparer une nouvelle rotation si l’accès l’exige. Le mot de passe reste hors du journal.
+- **Lecture de session.** GET est passif et peut bénéficier de la reprise native bornée du profil autorisé. Une validation liée à une action peut renouveler l’accès après échéance, sans tâche périodique.
+- **Déconnexion J1-D.** L’état local est verrouillé dès l’écriture du journal de déconnexion. La preuve minimale confirme le commit par la route de reçu. Les données du coffre restent en place. Le DELETE historique garde sa sémantique de révocation de session seule.
 - **Réauthentification et écritures sensibles :** suivre le contrat métier de grant ou d’opération ; ne jamais rejouer une mutation aveuglément à la couche HTTP.
 - **Amorçage du coffre :** conserver l’identifiant d’opération, l’enveloppe exacte, ses octets et son digest. Relire `POST /v1/vault/bootstrap/receipt` avec une session valide du même appareil. Le résultat `unknown` ne prouve pas le rollback et ne justifie pas de jeter l’opération. Le rejeu d’activation exige les mêmes données et le contrôle courant du mot de passe.
 

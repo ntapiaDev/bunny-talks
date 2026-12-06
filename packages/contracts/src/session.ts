@@ -10,7 +10,23 @@ export interface SessionDto extends SessionIdentityDto {
   readonly credentialRevision: string;
 }
 
-export interface LoginResponse {
-  readonly sessionToken: string;
+export interface SessionCandidates {
+  readonly access: string;
+  readonly refresh: string;
+  readonly preparedAt: number;
+}
+
+export interface SessionInstallation {
+  readonly installation: string;
+}
+
+export interface RotationInput extends SessionInstallation {
+  readonly refresh: string;
+  readonly generation: number;
+}
+
+export interface SessionIssueReceipt {
+  readonly operationId: string;
+  readonly generation: number;
   readonly session: SessionIdentityDto;
 }

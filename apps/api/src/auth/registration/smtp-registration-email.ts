@@ -3,6 +3,7 @@ import SMTPConnection from 'nodemailer/lib/smtp-connection';
 import { loginEmailSchema } from '@bunny-talks/validation';
 import { parseOpaqueToken } from '../sessions/session-token.js';
 import type { RegistrationEmailTransport } from './postgres-email-registration.js';
+import { SmtpNotSubmittedError } from './postgres-email-registration.js';
 import type { RegistrationConfig } from './registration-config.js';
 import { RegistrationError } from './registration-policy.js';
 
@@ -64,9 +65,6 @@ export class SmtpRegistrationEmail implements RegistrationEmailTransport {
   public async submitVerification(
     message: Readonly<{ to: string; token: string; expiresAt: Date }>,
   ): Promise<void> {
-    const transporter = createTransport(this.options());
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
     try {
       if (
         !loginEmailSchema.safeParse(message.to).success ||
@@ -75,6 +73,13 @@ export class SmtpRegistrationEmail implements RegistrationEmailTransport {
         throw new Error('Invalid message');
       const proof = parseOpaqueToken(message.token, 'e1');
       proof.hash.fill(0);
+    } catch {
+      throw new SmtpNotSubmittedError();
+    }
+    const transporter = createTransport(this.options());
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
+    try {
       const result = await transporter.sendMail({
         from: { name: 'Bunny Talks', address: this.config.from },
         to: { address: message.to, name: '' },
@@ -85,7 +90,18 @@ export class SmtpRegistrationEmail implements RegistrationEmailTransport {
         signal: controller.signal,
       });
       if (result.accepted.length !== 1 || result.rejected.length !== 0) throw new Error('Rejected');
-    } catch {
+    } catch (error) {
+      // Nodemailer reports these errors before sending the message body.
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        (error.code === 'EAUTH' ||
+          (error.code === 'EENVELOPE' &&
+            'command' in error &&
+            (error.command === 'MAIL FROM' || error.command === 'RCPT TO')))
+      )
+        throw new SmtpNotSubmittedError();
       throw new RegistrationError('DELIVERY_UNAVAILABLE');
     } finally {
       clearTimeout(timer);

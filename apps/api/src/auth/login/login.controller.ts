@@ -1,6 +1,8 @@
 import { BadRequestException, Body, Controller, HttpCode, Inject, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { loginSchema } from '@bunny-talks/validation';
+import { installationLoginSchema } from '@bunny-talks/validation';
+import { runHttpWork } from '../../shared/http/http-policy.js';
+import { requestSource } from '../../shared/http/request-source.js';
 import { PublicRoute } from '../sessions/session.guard.js';
 import { LoginService } from './login.service.js';
 
@@ -12,8 +14,10 @@ export class LoginController {
   @PublicRoute()
   @HttpCode(201)
   public async login(@Body() body: unknown, @Req() request: Request) {
-    const input = loginSchema.safeParse(body);
+    const input = installationLoginSchema.safeParse(body);
     if (!input.success) throw new BadRequestException();
-    return this.authentication.login(input.data, request.socket.remoteAddress ?? 'unknown');
+    return runHttpWork(request, () =>
+      this.authentication.login(input.data, requestSource(request)),
+    );
   }
 }

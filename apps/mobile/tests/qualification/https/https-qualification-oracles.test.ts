@@ -1,25 +1,25 @@
 import { expect, it } from 'vitest';
-import type { Phase } from '../../../qualification/ios-standard-https-lab-plan';
+import type { Phase } from '../../../qualification/https/ios-standard-https-lab-plan';
 import {
   labPath,
   marker as laboratoryMarker,
   phases,
   session,
-} from '../../../qualification/ios-standard-https-lab-plan';
-import { describeNativeResult } from '../../../qualification/standard-json-diagnostics';
+} from '../../../qualification/https/ios-standard-https-lab-plan';
+import { describeNativeResult } from '../../../qualification/https/standard-json-diagnostics';
 import {
   androidPlan,
   idleMatrix,
   marker,
   plan,
   prefix as standardPrefix,
-} from '../../../qualification/standard-json-scenarios';
-import { verifyLaboratory } from '../../../qualification/verify-ios-standard-https-lab';
-import type { Snapshot } from '../../../qualification/verify-standard-json';
+} from '../../../qualification/https/standard-json-scenarios';
+import { verifyLaboratory } from '../../../qualification/https/verify-ios-standard-https-lab';
+import type { Snapshot } from '../../../qualification/https/verify-standard-json';
 import {
   verifyAndroidRetry,
   verifyStandardJson,
-} from '../../../qualification/verify-standard-json';
+} from '../../../qualification/https/verify-standard-json';
 
 it('requires the D5 outcome at idle expiry and all 21 cases for completion', () => {
   const snapshot: Parameters<typeof verifyAndroidRetry>[1] = {

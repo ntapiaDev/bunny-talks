@@ -115,6 +115,7 @@ bunny-talks/
 ├── docs/
 │   ├── product/             # Vision et décisions produit
 │   ├── architecture/        # Architecture et décisions techniques
+│   ├── audits/              # Audits et contre-audits
 │   ├── development/         # Développement et qualifications
 │   └── security/            # Exigences et spécifications de sécurité
 ├── scripts/                 # Outillage transversal et tests associés
@@ -336,7 +337,7 @@ Pour une qualification formelle, le mode `-Qualification` exige `-Api` et une em
 
 Les quatre verbes ont été qualifiés sous Windows PowerShell 5.1 sur l'AVD dédié de développement, dans le périmètre décrit par le rapport.
 
-[Préparer et utiliser les commandes PowerShell](docs/development/local-development.md#installer-et-lancer-depuis-powershell-windows) · [Qualification Windows](docs/development/mobile-structural-audit.md#clôture-de-létape-android)
+[Préparer et utiliser les commandes PowerShell](docs/development/local-development.md#installer-et-lancer-depuis-powershell-windows) · [Qualification Windows](docs/audits/mobile-structural-audit.md#clôture-de-létape-android)
 
 ## Vérifications
 

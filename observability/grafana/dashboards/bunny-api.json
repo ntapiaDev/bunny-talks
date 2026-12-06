@@ -2,7 +2,7 @@
   "uid": "bunny-api",
   "title": "API",
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "tags": ["bunny-talks"],
   "timezone": "browser",
   "time": {
@@ -229,6 +229,108 @@
       "gridPos": {
         "x": 12,
         "y": 16,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Admissions, réservations et soumissions",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (event) (rate(bunny_api_admission_events_total[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "{{event}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Argon2id serveur, délai entre soumission et callback",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(bunny_api_kdf_callback_duration_seconds_bucket[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(bunny_api_kdf_callback_duration_seconds_bucket[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Argon2id serveur, soumissions en attente du callback",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(bunny_api_kdf_awaiting_callback)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "soumissions en attente"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 32,
         "w": 12,
         "h": 8
       }

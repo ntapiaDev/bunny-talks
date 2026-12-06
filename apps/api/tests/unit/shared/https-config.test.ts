@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readQualificationTlsOptions } from '../../../src/main.js';
+import { readQualificationTlsOptions } from '../../../src/shared/http/qualification-tls.js';
 
 describe('qualification HTTPS TLS setup', () => {
   const directories: string[] = [];

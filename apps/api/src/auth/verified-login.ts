@@ -1,4 +1,5 @@
 import { AuthenticationError } from './authentication-error.js';
+import type { ReservePasswordStart } from './password-verifier.js';
 import { validatePasswordVerifier, verifyPassword } from './password-verifier.js';
 
 export interface LoginCredential {
@@ -39,6 +40,7 @@ export class VerifiedLogin {
   public static async verify(
     password: string,
     credential: LoginCredential | null,
+    reserve?: ReservePasswordStart,
   ): Promise<VerifiedLogin | undefined> {
     const snapshot = credential === null ? null : Object.freeze({ ...credential });
     const usable =
@@ -47,7 +49,10 @@ export class VerifiedLogin {
       Number.isFinite(snapshot.verifiedAtMs) &&
       snapshot.verifiedAtMs <= Date.now() &&
       validatePasswordVerifier(snapshot.verifier);
-    const matches = await verifyPassword(password, usable ? snapshot.verifier : dummyLoginVerifier);
+    const verifier = usable ? snapshot.verifier : dummyLoginVerifier;
+    const matches = reserve
+      ? await verifyPassword(password, verifier, reserve)
+      : await verifyPassword(password, verifier);
     if (usable && matches) {
       const proof = new VerifiedLogin(snapshot);
       verifiedCredentials.set(proof, proof.#credential);

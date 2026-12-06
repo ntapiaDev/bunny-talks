@@ -33,7 +33,7 @@ export class AppModule implements NestModule {
       module: AppModule,
       imports: [
         databaseModule,
-        SessionModule.register(databaseModule),
+        SessionModule.register(databaseModule, config.login?.hmacKey),
         LoginModule.register(databaseModule, config.login),
         RegistrationModule.register(databaseModule, config.registration),
         VaultModule.register(databaseModule, config.bootstrap),

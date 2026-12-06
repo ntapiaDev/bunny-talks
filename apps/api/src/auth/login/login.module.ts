@@ -24,7 +24,6 @@ export class LoginModule implements NestModule {
             new LoginService(
               config
                 ? {
-                    config,
                     credentials: new PostgresLoginCredentials(database.client),
                     limits: new PostgresLoginLimits(database.client, config),
                     sessions: new PostgresSessionRepository(database.client),
@@ -39,7 +38,7 @@ export class LoginModule implements NestModule {
 
   public configure(consumer: MiddlewareConsumer): void {
     consumer
-      .apply(jsonBodyPolicy(), exactJsonRoutePolicy('/v1/auth/login', ['POST']))
+      .apply(jsonBodyPolicy(undefined, 8), exactJsonRoutePolicy('/v1/auth/login', ['POST']))
       .forRoutes({ path: 'v1/auth/login', method: RequestMethod.ALL });
   }
 }

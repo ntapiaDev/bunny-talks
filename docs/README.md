@@ -1,6 +1,6 @@
 # Index documentaire
 
-Le README racine présente Bunny Talks et donne les premières commandes. Le pilotage indique les travaux en cours et la portée des preuves acquises. [Démarrer en local](../README.md#démarrer-en-local) · [Jalon courant](development/current-milestone.md)
+Le README racine présente Bunny Talks et donne les premières commandes. Le pilotage indique les travaux en cours et la portée des preuves acquises. Le registre suit les limites actives et les conditions de leur résolution entre les jalons. [Démarrer en local](../README.md#démarrer-en-local) · [Jalon courant](development/current-milestone.md) · [Points de vigilance et limites techniques](development/technical-watchpoints.md)
 
 ## Développement local
 
@@ -11,7 +11,7 @@ Le README racine présente Bunny Talks et donne les premières commandes. Le pil
 
 ## Décisions et contrats
 
-- Contrats cibles J1, preuves attendues et rapprochement des audits. [Authentification dérivée](security/authentication-j1.md) · [Fondations J1 et plan des six lots](development/j1-foundations.md) · [Contre-audit du 4 décembre](development/contre-audit-fondations-2026-12-04.md).
+- Contrats cibles J1, preuves attendues et rapprochement des audits. [Authentification dérivée](security/authentication-j1.md) · [Fondations J1 et plan des six lots](development/j1-foundations.md) · [Contre-audit du 4 décembre](audits/2026-12-04/contre-audit-fondations.md).
 
 - Ordre de réalisation, dépendances entre jalons et seuils de qualification. [Feuille de route](product/roadmap.md).
 - Fonctionnalités cibles, périmètre de lancement et points ouverts. [Cahier des charges fonctionnel](product/project-overview.md).
@@ -26,13 +26,19 @@ Le README racine présente Bunny Talks et donne les premières commandes. Le pil
 
 ## Qualifications et historique
 
+- Session logique, installations et reprise après interruption. [Rapport J1-D](development/j1-d-session-lifecycle.md)
+
 - Préparation, campagnes et limites mobiles. [Prérequis](development/mobile-qualification-prerequisites.md), [qualifications HTTPS et oracles](development/native-https-foundation.md).
-- Revue de structure et consolidation de l’outillage. [Audit et résultats des lots](development/mobile-structural-audit.md) · [Campagne locale 6B acceptée](development/mobile-structural-audit.md#campagne-finale-locale-du-lot-6b)
+- Revue de structure et consolidation de l’outillage. [Audit et résultats des lots](audits/mobile-structural-audit.md) · [Campagne locale 6B acceptée](audits/mobile-structural-audit.md#campagne-finale-locale-du-lot-6b)
 - Observations cryptographiques historiques. [Migration OpenE2EE](development/open-e2ee-14-5-migration.md), [OpenE2EE Android](development/mobile-open-e2ee-qualification.md), [coffre Android](development/android-vault-qualification.md), [Argon2id natif](development/native-argon2-qualification.md).
 - Jalons, sources historiques et restauration. [Chronologie](development/milestone-history.md), [conservation HTTPS et documents consolidés](development/https-archive-index.md).
 
+## Audits
+
+- Rapports, provenance, révisions et suivi des constats. [Index des audits et contre-audits](audits/README.md)
+
 ## Conceptions et évaluations ouvertes
 
-- OpenE2EE 14.5.0 reste la version expérimentale active. La migration vers 15.0.0 est différée. [ADR-003](architecture/decisions/003-open-e2ee-evaluation.md) · [Évaluation de 15.0.0](development/open-e2ee-15-evaluation.md) · [Audit de transition](architecture/e2ee-transition-audit.md)
+- OpenE2EE 14.5.0 reste la version expérimentale active. La migration vers 15.0.0 est différée. [ADR-003](architecture/decisions/003-open-e2ee-evaluation.md) · [Évaluation de 15.0.0](development/open-e2ee-15-evaluation.md) · [Audit de transition](audits/e2ee-transition-audit.md)
 - Récupération et archive. [Architecture cible et limites expérimentales](security/recovery-vault-architecture.md), [enveloppes actuelles](security/key-envelopes-v1.md), [composition V1](security/account-vault-v1.md), [hiérarchie candidate](security/archive-key-hierarchy.md), [charge candidate](security/recovery-payload-v1.md).
 - Format direct historique conservé avec son code et ses vecteurs : [coffre direct V1](security/recovery-vault-direct-v1.md). Ses critères expérimentaux utiles sont résumés dans l'architecture du coffre ; ce format n'est pas la cible actuelle.

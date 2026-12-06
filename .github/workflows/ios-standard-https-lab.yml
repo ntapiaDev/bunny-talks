@@ -79,7 +79,7 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/bunny-ios-https-lab-proof"
           touch "$RUNNER_TEMP/bunny-ios-https-lab-proof/attempted"
-          exec python3 -IB apps/mobile/scripts/run-ios-standard-https-lab.py \
+          exec python3 -IB apps/mobile/scripts/ios/run-ios-standard-https-lab.py \
             "$RUNNER_TEMP/bunny-ios-https-lab-proof/report.json"
 
       - name: Preserve a sanitized report when the worker never starts
@@ -151,3 +151,13 @@ jobs:
           path: ${{ runner.temp }}/bunny-ios-https-lab-proof/report.json
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload HTTPS laboratory diagnostics
+        if: ${{ !cancelled() && steps.campaign.outcome == 'failure' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-standard-https-lab-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bunny-ios-https-lab-proof/diagnostics.txt
+          if-no-files-found: ignore
+          retention-days: 1

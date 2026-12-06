@@ -33,13 +33,13 @@ Depuis `apps/mobile`, avec `BUNNY_HTTPS_WORK` défini comme dans la procédure c
 ```sh
 BUNNY_HTTPS_STANDARD_JSON=1 BUNNY_HTTPS_IDLE_MATRIX=retry \
   FIXTURE_PORT=29443 FIXTURE_HOST=127.0.0.1 \
-  node qualification/server.ts "$BUNNY_HTTPS_WORK/certs"
+  node qualification/https/server.ts "$BUNNY_HTTPS_WORK/certs"
 ```
 
 Après collecte des marqueurs et du snapshot, exécuter l’oracle.
 
 ```sh
-node qualification/verify-standard-json.ts android-retry "$BUNNY_HTTPS_WORK/android.log" \
+node qualification/https/verify-standard-json.ts android-retry "$BUNNY_HTTPS_WORK/android.log" \
   "$BUNNY_HTTPS_WORK/runtime.json" > "$BUNNY_HTTPS_WORK/report.json"
 ```
 

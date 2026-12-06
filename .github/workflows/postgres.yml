@@ -3,20 +3,18 @@ name: PostgreSQL integration
 on:
   pull_request:
     branches: [feature/crypto, main]
-    paths:
-      - 'apps/api/**'
-      - 'packages/**'
-      - 'scripts/**'
-      - 'compose.yaml'
-      - 'observability/postgres-observer.sql'
-      - 'package.json'
-      - 'pnpm-workspace.yaml'
-      - 'pnpm-lock.yaml'
-      - '.npmrc'
-      - 'tsconfig.*.json'
-      - '.github/workflows/postgres.yml'
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**/*.md'
+      - 'apps/mobile/src/**/*.ts'
+      - 'apps/mobile/src/**/*.tsx'
   push:
     branches: [feature/crypto, main]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**/*.md'
+      - 'apps/mobile/src/**/*.ts'
+      - 'apps/mobile/src/**/*.tsx'
   workflow_dispatch:
 
 permissions:

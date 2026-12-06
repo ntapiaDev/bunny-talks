@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-aapt=$1 apk=$2 package=$3 variant=$4 work=$5 ca=$6 abi=$7
+aapt=$1 apk=$2 package=$3 variant=$4 work=$5 ca=$6 abi=$7 test_apk=${8:-}
 fail() { echo "APK inspection failed: $1" >&2; exit 1; }
+signer_digest() {
+  "${aapt%/*}/apksigner" verify --print-certs "$1" |
+    awk '/^Signer #[0-9]+ certificate SHA-256 digest: / { print tolower($NF) }'
+}
 [[ -s "$apk" ]] || fail 'missing APK'
 "$aapt" dump badging "$apk" > "$work/badging"
 "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$work/manifest"
@@ -19,9 +23,7 @@ if grep -Ei '\.(key|p12|pfx|pkcs12|jks|keystore|pk8)$' "$work/inventory" >/dev/n
     grep -qi bunny_https_qualification "$work/resources" "$work/inventory"; then
   fail 'unexpected private-key filename or historical fixture resource'
 fi
-if ! signer=$("${aapt%/*}/apksigner" verify --print-certs "$apk" |
-  awk '/^Signer #[0-9]+ certificate SHA-256 digest: / { print $NF }') ||
-  [[ ! "$signer" =~ ^[0-9a-fA-F]{64}$ ]]; then
+if ! signer=$(signer_digest "$apk") || [[ ! "$signer" =~ ^[0-9a-f]{64}$ ]]; then
   fail 'APK signature or signer digest'
 fi
 echo "${signer,,}" > "$work/signer.sha256"
@@ -97,3 +99,53 @@ digest=${digest//:/}
 echo "${digest,,}" > "$work/ca.sha256"
 echo "$fingerprint"
 echo "APK inspected: $package, $variant, $abi, embedded Hermes, scoped CA."
+
+if [[ -n "$test_apk" ]]; then
+  test_class='Lfr/bunnytalks/qualification/Argon2ContextsTest;'
+  runner='androidx.test.runner.AndroidJUnitRunner'
+  vector='assets/password-derivation-v1.json'
+  [[ -s "$test_apk" ]] || fail 'missing instrumentation APK'
+  if ! test_signer=$(signer_digest "$test_apk") || [[ "$test_signer" != "$signer" ]]; then
+    fail 'instrumentation signer'
+  fi
+  "$aapt" dump badging "$test_apk" > "$work/test-badging"
+  "$aapt" dump xmltree "$test_apk" AndroidManifest.xml > "$work/test-manifest"
+  grep -F "package: name='$package.test' " "$work/test-badging" >/dev/null || fail 'test APK identity'
+  awk -v runner="$runner" -v target="$package" '
+    /E: / { inInstrumentation = /E: instrumentation /; count += inInstrumentation }
+    inInstrumentation && /A: android:name\(/ && index($0, "=\"" runner "\"") { runners++ }
+    inInstrumentation && /A: android:targetPackage\(/ && index($0, "=\"" target "\"") { targets++ }
+    END { exit !(count == 1 && runners == 1 && targets == 1) }
+  ' "$work/test-manifest" || fail 'instrumentation runner or target'
+  if grep -Eq 'E: instrumentation |A: android:targetProcesses' "$work/manifest" ||
+      grep -Fq 'A: android:targetProcesses' "$work/test-manifest" ||
+      grep -Fxq "$vector" "$work/inventory"; then
+    fail 'instrumentation escaped its test package or process'
+  fi
+  unzip -Z1 "$test_apk" > "$work/test-inventory"
+  if grep -Eq '^lib/|^assets/index\.android\.bundle$' "$work/test-inventory"; then
+    fail 'application native libraries or bundle packaged in instrumentation APK'
+  fi
+  unzip -p "$test_apk" "$vector" > "$work/test-vector"
+  cmp -s "$work/test-vector" "$work/argon2-context-assets/password-derivation-v1.json" || fail 'packaged test vector'
+
+  dex_classes() {
+    local archive=$1 dex
+    unzip -Z1 "$archive" | awk '/^classes([0-9]+)?\.dex$/' > "$work/dex-list"
+    [[ -s "$work/dex-list" ]] || fail 'missing DEX files'
+    while IFS= read -r dex; do
+      unzip -p "$archive" "$dex" > "$work/inspect.dex"
+      "${aapt%/*}/dexdump" "$work/inspect.dex" | awk -F "'" '/Class descriptor[[:space:]]*:/ { print $2 }'
+    done < "$work/dex-list"
+  }
+  dex_classes "$apk" > "$work/app-classes"
+  dex_classes "$test_apk" > "$work/test-classes"
+  if grep -Eq '^L(fr/bunnytalks/qualification/Argon2ContextsTest|androidx/test/|org/junit/)' "$work/app-classes" ||
+      grep -Eq '^L(expo/modules/(argon2|kotlin)/|com/facebook/react/runtime/ReactHostImpl)' "$work/test-classes"; then
+    fail 'test or application classes packaged in the wrong APK'
+  fi
+  grep -Fxq "$test_class" "$work/test-classes" || fail 'missing qualification class'
+  grep -Fxq 'Landroidx/test/runner/AndroidJUnitRunner;' "$work/test-classes" || fail 'missing test runner class'
+  grep -Fxq 'Lexpo/modules/argon2/ExpoArgon2Module;' "$work/app-classes" || fail 'missing Argon2 module'
+  echo "Instrumentation APK inspected: $package.test -> $package, matching signer and isolated DEX."
+fi

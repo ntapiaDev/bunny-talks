@@ -1,5 +1,5 @@
 import type { HttpTransport } from '../../../src/shared/http/application-http';
-import { prefix as fixtureScope } from '../../standard-json-scenarios';
+import { prefix as fixtureScope } from '../../https/standard-json-scenarios';
 import type { DiagnosticEntry } from './diagnostic-entry';
 
 const fixtureOrigin = 'https://10.0.2.2:29443';

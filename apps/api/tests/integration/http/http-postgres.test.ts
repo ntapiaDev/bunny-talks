@@ -21,6 +21,7 @@ import { configureHttpTransport } from '../../../src/http-transport.js';
 import { Database } from '../../../src/shared/database/database.js';
 import { DatabaseModule } from '../../../src/shared/database/database.module.js';
 import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
+import { legacySessionFixture } from '../../support/legacy-session-fixture.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';
 import { fixtureBodyLimit, HttpInputFixtureModule } from './fixtures/http-input-fixture.js';
 
@@ -80,10 +81,8 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     await client.passwordCredential.create({
       data: { accountId, verifier: 'fixture-verifier-not-a-password', revision: 1n },
     });
-    const creator = options.expired
-      ? new PostgresSessionRepository(client, undefined, () => new Date(Date.now() - 31 * 86400000))
-      : repository;
-    const result = await creator.createAfterAuthentication(accountId);
+    const date = options.expired ? new Date(Date.now() - 31 * 86400000) : new Date();
+    const result = await legacySessionFixture(client, accountId, undefined, date);
     secrets.push(result.token);
     if (options.authorized) {
       // Trusted storage fixture only. No HTTP API may set server authorization.
@@ -212,12 +211,14 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
   });
   it('rejects inactivity expiration without extending the session', async () => {
     const f = await fixture();
-    const creator = new PostgresSessionRepository(
+    const idle = await legacySessionFixture(
       client,
-      { absoluteMs: 86400000, idleMs: 1000 },
-      () => new Date(Date.now() - 2000),
+      f.accountId,
+      undefined,
+      new Date(Date.now() - 2000),
+      10000,
+      1000,
     );
-    const idle = await creator.createAfterAuthentication(f.accountId);
     await unauthorized(await call('/v1/session', { token: idle.token }));
     expect(
       (await client.session.findUniqueOrThrow({ where: { id: idle.session.id } })).lastSeenAt,
@@ -238,7 +239,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     await unauthorized(await call('/v1/session', { token: f.token }));
   });
   it.each([false, true])(
-    'returns exactly the verified session for authorized=%s and updates only inactivity',
+    'returns exactly the verified session for authorized=%s without touching inactivity',
     async (authorized) => {
       const f = await fixture({ authorized });
       await delay(5);
@@ -253,7 +254,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
         credentialRevision: '1',
       });
       const stored = await client.session.findUniqueOrThrow({ where: { id: f.session.id } });
-      expect(stored.lastSeenAt.getTime()).toBeGreaterThan(f.session.lastSeenAt.getTime());
+      expect(stored.lastSeenAt).toEqual(f.session.lastSeenAt);
       expect(stored.expiresAt).toEqual(f.session.expiresAt);
       expect(await client.vaultState.count({ where: { accountId: f.accountId } })).toBe(0);
     },
@@ -312,8 +313,8 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
   it('revokes only the current session, preserving other sessions, devices and authorization', async () => {
     const a = await fixture({ authorized: true });
     const b = await fixture();
-    const second = await repository.createAfterAuthentication(a.accountId, a.session.deviceId);
-    const otherDevice = await repository.createAfterAuthentication(a.accountId);
+    const second = await legacySessionFixture(client, a.accountId, a.session.deviceId);
+    const otherDevice = await legacySessionFixture(client, a.accountId);
     const response = await call('/v1/session', { method: 'DELETE', token: a.token });
     expect(response.status).toBe(204);
     expect(await response.text()).toBe('');
@@ -326,7 +327,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     expect(device.revokedAt).toBeNull();
     expect(device.authorizedAt).not.toBeNull();
   });
-  it('revalidates a revocation when the session is revoked after the guard has passed', async () => {
+  it('checks revocation again under the mutation lock', async () => {
     const f = await fixture();
     const service = app.get(SessionHttpService);
     const revoke = service.revokeCurrent.bind(service);
@@ -350,7 +351,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     await Promise.all(responses.map((response) => response.arrayBuffer()));
     await unauthorized(await call('/v1/session', { token: f.token }));
   });
-  it('waits for a concurrent revocation and rejects validation after its commit', async () => {
+  it('allows the coherent read before revocation commits and rejects the next read', async () => {
     const f = await fixture();
     let release!: () => void;
     let reached!: () => void;
@@ -367,25 +368,13 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
       await gate;
     });
     await ready;
-    const response = call('/v1/session', { token: f.token });
     try {
-      let waiting = false;
-      for (let attempt = 0; attempt < 40; attempt++) {
-        const rows = await client.$queryRaw<
-          { count: bigint }[]
-        >`SELECT count(*) FROM pg_stat_activity WHERE application_name = 'bunny-talks-http' AND wait_event_type = 'Lock'`;
-        if (rows[0]!.count > 0n) {
-          waiting = true;
-          break;
-        }
-        await delay(10);
-      }
-      expect(waiting).toBe(true);
+      expect((await call('/v1/session', { token: f.token })).status).toBe(200);
     } finally {
       release();
       await transaction;
     }
-    await unauthorized(await response);
+    await unauthorized(await call('/v1/session', { token: f.token }));
   });
   it('sanitizes actual PostgreSQL failures and keeps liveness independent', async () => {
     const f = await fixture();
@@ -400,7 +389,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     }
     expect((await call('/v1/session', { token: f.token })).status).toBe(200);
   });
-  it('reports transaction lock timeouts as unavailable, never as invalid credentials', async () => {
+  it('reports transaction lock timeouts as uncertain, never as invalid credentials', async () => {
     const f = await fixture();
     let release!: () => void;
     let reached!: () => void;
@@ -418,9 +407,9 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     await ready;
     const start = performance.now();
     try {
-      const response = await call('/v1/session', { token: f.token });
+      const response = await call('/v1/session', { token: f.token, method: 'DELETE' });
       expect(response.status).toBe(503);
-      expect(await response.json()).toEqual({ error: { code: 'SERVICE_UNAVAILABLE' } });
+      expect(await response.json()).toEqual({ error: { code: 'OUTCOME_UNKNOWN' } });
       expect(performance.now() - start).toBeGreaterThanOrEqual(900);
     } finally {
       release();

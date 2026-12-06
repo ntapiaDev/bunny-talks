@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { loginResponseSchema, sessionDtoSchema } from '../src/index.js';
+import {
+  sessionDtoSchema,
+  sessionIssueReceiptSchema,
+  sessionRenewSchema,
+  sessionTokenSchema,
+} from '../src/index.js';
 
 const session = {
   accountId: 'account-fixture',
@@ -25,25 +30,36 @@ describe('shared login and session response contracts', () => {
     },
   );
 
-  it('accepts login response with matching opaque token and session identifiers', () => {
-    const response = {
-      sessionToken: `s1.${session.sessionId}.${'A'.repeat(43)}`,
-      session,
-    };
-    expect(loginResponseSchema.parse(response)).toEqual(response);
-  });
-
-  it('rejects login token identity substitution and additional secret fields', () => {
-    const response = {
-      sessionToken: `s1.${session.sessionId}.${'A'.repeat(43)}`,
-      session,
-    };
+  it('projects an issuance receipt without returning either candidate', () => {
+    const receipt = { operationId: session.deviceId, generation: 1, session };
+    expect(sessionIssueReceiptSchema.parse(receipt)).toEqual(receipt);
     expect(
-      loginResponseSchema.safeParse({
-        ...response,
-        sessionToken: `s1.${session.deviceId}.${'A'.repeat(43)}`,
-      }).success,
+      sessionIssueReceiptSchema.safeParse({ ...receipt, sessionToken: 'fixture' }).success,
     ).toBe(false);
-    expect(loginResponseSchema.safeParse({ ...response, verifier: 'fixture' }).success).toBe(false);
   });
+});
+
+it('separates installation, access and refresh roles and requires an exact operation pair', () => {
+  const operation = session.sessionId;
+  const access = `s2.${operation}.${'A'.repeat(43)}`;
+  const refresh = `f1.${operation}.${'E'.repeat(43)}`;
+  const installation = `i1.${session.deviceId}.${'I'.repeat(43)}`;
+  const candidates = { access, refresh, preparedAt: 1 };
+  expect(
+    sessionRenewSchema.safeParse({ installation, refresh, generation: 1, candidates }).success,
+  ).toBe(true);
+  for (const invalid of [
+    { ...candidates, access: refresh },
+    { ...candidates, refresh: refresh.replace(operation, session.deviceId) },
+    { ...candidates, refresh: refresh.slice(0, -1) + 'F' },
+    { ...candidates, refresh: refresh.slice(0, -1) + '\n' },
+    { ...candidates, refresh: refresh.replace(/E+$/, 'A'.repeat(43)) },
+  ])
+    expect(
+      sessionRenewSchema.safeParse({ installation, refresh, generation: 1, candidates: invalid })
+        .success,
+    ).toBe(false);
+  expect(sessionTokenSchema.safeParse(access).success).toBe(true);
+  expect(sessionTokenSchema.safeParse(refresh).success).toBe(false);
+  expect(sessionTokenSchema.safeParse(installation).success).toBe(false);
 });

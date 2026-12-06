@@ -13,7 +13,7 @@ La revue indépendante a confirmé que les quatre fichiers ci-dessous correspond
 | `docs/security/recovery-vault-component-evaluation.md`    | `6edf97267744cda465e817a1ffdc311bd1cc3c100fdc38ecf51a78a351d73c43` |
 | `docs/security/recovery-vault-interop-evaluation.md`      | `f30ca6d1f029874d625982c373cfb0edcac11a3201ab60f8e26d751fdf993a99` |
 
-`recovery-vault-direct-v1.md` reste conservé avec le format et les tests expérimentaux ; `e2ee-transition-audit.md` reste conservé jusqu'à la reprise des décisions OpenE2EE. Les spécifications normatives actives, les décisions non résolues et le modèle de menaces restent en place.
+Le format direct V1 et ses tests expérimentaux restent documentés. L’audit de transition est conservé jusqu’à la reprise des décisions OpenE2EE. Les spécifications normatives actives, les décisions non résolues et le modèle de menaces restent en place. [Format direct V1](../security/recovery-vault-direct-v1.md) · [Audit de transition E2EE](../audits/e2ee-transition-audit.md)
 
 ## État et emplacement
 

@@ -55,7 +55,7 @@ XChaCha20-Poly1305 utilise la clé dérivée et le nonce déclaré. Ses données
 
 `UTF8("bunny-talks/key-envelope/" + access + "/v1/aad\n" + JCS(header))`.
 
-Les domaines sont des constantes de l'implémentation, vérifiées dans le document ; ils ne sont pas choisis librement par le serveur. Tous les champs d'en-tête sont authentifiés. Une modification valide structurellement du sel, nonce ou de la révision fait échouer l'authentification. Chaque création requiert de nouveaux sel et nonce ; ne jamais réutiliser une paire clé/nonce. Une collision aléatoire reste théoriquement possible.
+Les domaines sont des constantes de l'implémentation, vérifiées dans le document. Tous les champs d'en-tête sont authentifiés. Une modification valide structurellement du sel, nonce ou de la révision fait échouer l'authentification. Chaque création utilise un nonce frais et le sel CSPRNG de l'opération. Dans la composition J1-E, l'enveloppe mot de passe reprend le sel du nouveau credential pour partager la racine Argon2id. Le lecteur utilise toujours le sel de l'enveloppe validée. La récupération a son propre sel. Ne jamais réutiliser une paire clé/nonce. [Contrat du descripteur](authentication-j1.md#2-descripteurs-branches-et-vérificateur)
 
 Les profils persistants ci-dessus, dont le tuple Argon2id du V1, sont immuables. Toute modification exige un arbitrage explicite et un nouveau format versionné avec lecture exacte du V1 préservée. [Critères de compatibilité J1-E](authentication-j1.md#2-descripteurs-branches-et-vérificateur)
 

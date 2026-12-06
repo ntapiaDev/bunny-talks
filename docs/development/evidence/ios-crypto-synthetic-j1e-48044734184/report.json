@@ -1,0 +1,130 @@
+{
+  "complete": true,
+  "evidence": {
+    "preflightRecording": {
+      "exitCode": 1,
+      "gracefulStop": true,
+      "startup": "process-exited",
+      "startupExitCode": 1,
+      "targetListed": false,
+      "toolIssue": "device-not-found"
+    },
+    "simulator": {
+      "iOS": "26.5",
+      "iOSBuild": "23F77",
+      "model": "iPhone 17"
+    },
+    "simulatorBootExitCode": 0,
+    "simulatorBooted": true,
+    "simulatorBootstatusExitCode": 0,
+    "simulatorCreated": true,
+    "simulatorRemoved": true,
+    "simulatorState": "Booted",
+    "toolchain": {
+      "architecture": "arm64",
+      "macOS": "26.7.2",
+      "macOSBuild": "25G332",
+      "node": "24.22.3",
+      "sdk": "26.5",
+      "sdkBuild": "23F81a",
+      "xcode": "26.6",
+      "xcodeBuild": "17F113"
+    }
+  },
+  "orchestration": {
+    "code": "campaign-failed",
+    "verdict": "FAIL"
+  },
+  "revision": "14701aa2a5423e9ae554d53195b18860e9f24568",
+  "run": 48044734184,
+  "schemaVersion": 1,
+  "scope": "ios-crypto-synthetic-j1e",
+  "stages": {
+    "abandon": {
+      "verdict": "NOT_RUN"
+    },
+    "activeAbandon": {
+      "verdict": "NOT_RUN"
+    },
+    "activeContext": {
+      "verdict": "NOT_RUN"
+    },
+    "admission": {
+      "verdict": "NOT_RUN"
+    },
+    "build": {
+      "verdict": "NOT_RUN"
+    },
+    "cleanup": {
+      "verdict": "PASS"
+    },
+    "contextXCTest": {
+      "verdict": "NOT_RUN"
+    },
+    "dependencies": {
+      "verdict": "NOT_RUN"
+    },
+    "httpsRuntime": {
+      "verdict": "NOT_RUN"
+    },
+    "installation": {
+      "verdict": "NOT_RUN"
+    },
+    "installedExecutable": {
+      "verdict": "NOT_RUN"
+    },
+    "nativeAdmission": {
+      "verdict": "NOT_RUN"
+    },
+    "nativeReadmission": {
+      "verdict": "NOT_RUN"
+    },
+    "nativeUncertain": {
+      "verdict": "NOT_RUN"
+    },
+    "physicalDevice": {
+      "verdict": "NOT_RUN"
+    },
+    "project": {
+      "verdict": "NOT_RUN"
+    },
+    "realReleaseFailure": {
+      "verdict": "NOT_RUN"
+    },
+    "reopen": {
+      "verdict": "NOT_RUN"
+    },
+    "revision": {
+      "verdict": "PASS"
+    },
+    "runtimeMinimumIOS": {
+      "verdict": "NOT_RUN"
+    },
+    "simulatorAvailability": {
+      "verdict": "PASS"
+    },
+    "simulatorPreparation": {
+      "verdict": "PASS"
+    },
+    "staticInspection": {
+      "verdict": "NOT_RUN"
+    },
+    "stop": {
+      "verdict": "NOT_RUN"
+    },
+    "toolchain": {
+      "verdict": "PASS"
+    },
+    "tracePreflight": {
+      "code": "crypto-trace-preflight-not-started",
+      "verdict": "NOT_RUN"
+    },
+    "vault": {
+      "verdict": "NOT_RUN"
+    },
+    "workspaceFreeReturn": {
+      "verdict": "NOT_RUN"
+    }
+  },
+  "verdict": "NOT_RUN"
+}

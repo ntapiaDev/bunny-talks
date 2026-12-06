@@ -8,10 +8,13 @@ import type { Prisma, PrismaClient } from '../../../../generated/prisma/client.j
 import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import * as passwords from '../../../../src/auth/password-verifier.js';
 import { PostgresSessionRepository } from '../../../../src/auth/sessions/postgres-session-repository.js';
-import { generateSessionToken } from '../../../../src/auth/sessions/session-token.js';
 import { PostgresInitialDeviceBootstrap } from '../../../../src/vault/bootstrap/postgres-initial-device-bootstrap.js';
 import { PostgresVaultRepository } from '../../../../src/vault/postgres-vault-repository.js';
 import { publicationDigest } from '../../../../src/vault/publication-digest.js';
+import {
+  legacySessionFixture,
+  legacySessionToken,
+} from '../../../support/legacy-session-fixture.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';
 
 loadLocalEnv();
@@ -101,7 +104,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     db = await createTestDatabase();
     client = db.createClient();
     vault = new PostgresVaultRepository(client, keys);
-    sessions = new PostgresSessionRepository(client, undefined, clock);
+    sessions = new PostgresSessionRepository(client, clock);
     service = new PostgresInitialDeviceBootstrap(client, vault, clock);
     verifier = await passwords.createPasswordVerifier(password);
   }, 30_000);
@@ -124,7 +127,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
         },
       },
     });
-    const session = await sessions.createAfterAuthentication(account);
+    const session = await legacySessionFixture(client, account, undefined, clock());
     const text = publication(account);
     const request: InitialVaultPublication = {
       transportVersion: 1,
@@ -179,7 +182,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
 
   it('activates a verified new account atomically, preserving exact bytes and all sessions', async () => {
     const f = await fixture();
-    const other = await sessions.createAfterAuthentication(f.account);
+    const other = await legacySessionFixture(client, f.account, undefined, clock());
     const before = await snapshot(f.account);
     expect((await sessions.read(f.session.token)).deviceState).toBe('pending');
     const result = await f.activate();
@@ -249,7 +252,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     const f = await fixture();
     let token: unknown = f.session.token;
     if (kind === 'absent') token = undefined;
-    if (kind === 'unknown') token = generateSessionToken().token;
+    if (kind === 'unknown') token = legacySessionToken().token;
     if (kind === 'wrong-secret')
       token = f.session.token.slice(0, 40) + randomBytes(32).toString('base64url');
     if (kind === 'expired')
@@ -259,7 +262,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       });
     if (kind === 'expired') now++;
     if (kind === 'idle') now += 7 * 86400000;
-    if (kind === 'session-revoked') await sessions.revokeSession(token, f.session.session.id);
+    if (kind === 'session-revoked') await sessions.revokeCurrent(token);
     if (kind === 'device-revoked')
       await sessions.revokeDevicesAfterAuthorization(f.account, [f.session.session.deviceId]);
     const before = await snapshot(f.account);
@@ -432,8 +435,13 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       where: { accountId: f.account },
       data: { revision: 2 },
     });
-    const renewed = await sessions.createAfterAuthentication(f.account, f.session.session.deviceId);
-    await sessions.revokeSession(f.session.token, f.session.session.id);
+    const renewed = await legacySessionFixture(
+      client,
+      f.account,
+      f.session.session.deviceId,
+      clock(),
+    );
+    await sessions.revokeCurrent(f.session.token);
     await expect(f.recover()).rejects.toThrow('INVALID_SESSION');
     expect(await service.recoverReceipt(renewed.token, f.request, f.digest)).toEqual(result);
   });
@@ -489,7 +497,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       const f = await fixture();
       if (!committed) f.request = { ...f.request, expectedCredentialRevision: '2' };
       await service.activate(f.session.token, password, f.request, f.digest);
-      const other = await sessions.createAfterAuthentication(f.account);
+      const other = await legacySessionFixture(client, f.account, undefined, clock());
       const before = await snapshot(f.account);
       await expect(service.recoverReceipt(other.token, f.request, f.digest)).rejects.toThrow(
         'REPLAY_FORBIDDEN',
@@ -505,7 +513,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     const f = await fixture();
     await f.activate();
     await sessions.revokeDevicesAfterAuthorization(f.account, [f.session.session.deviceId]);
-    const next = await sessions.createAfterAuthentication(f.account);
+    const next = await legacySessionFixture(client, f.account, undefined, clock());
     const before = await snapshot(f.account);
     await expect(f.recover()).rejects.toThrow('INVALID_SESSION');
     await expect(f.activate()).rejects.toThrow('INVALID_SESSION');
@@ -536,7 +544,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       });
       if (kind === 'revoked-authorized-device') {
         await sessions.revokeDevicesAfterAuthorization(f.account, [f.session.session.deviceId]);
-        f.session = await sessions.createAfterAuthentication(f.account);
+        f.session = await legacySessionFixture(client, f.account, undefined, clock());
       }
     }
     const before = await snapshot(f.account);
@@ -561,7 +569,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     const f = await fixture();
     const other = kind.startsWith('same-device-')
       ? f.session
-      : await sessions.createAfterAuthentication(f.account);
+      : await legacySessionFixture(client, f.account, undefined, clock());
     const entered = gate();
     const release = gate();
     const first = new PostgresInitialDeviceBootstrap(
@@ -698,7 +706,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
   it('retains immutable device bindings and receipts without passwords, tokens or secret error details', async () => {
     const f = await fixture();
     await f.activate();
-    const other = await sessions.createAfterAuthentication(f.account);
+    const other = await legacySessionFixture(client, f.account, undefined, clock());
     const where = {
       accountId_operationId: { accountId: f.account, operationId: f.request.operationId },
     };

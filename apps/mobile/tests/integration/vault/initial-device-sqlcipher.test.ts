@@ -3,11 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionDto } from '@bunny-talks/contracts';
-import { createSessionPersistence } from '../../../src/auth/sessions/session-persistence';
-import {
-  createSessionService,
-  createSessionWorkflow,
-} from '../../../src/auth/sessions/session-workflow';
+import { createSessionWorkflow } from '../../../src/auth/sessions/session-workflow';
 import { ApplicationHttpError } from '../../../src/shared/http/application-http';
 import {
   initialBootstrapOperationMetadataKey,
@@ -22,6 +18,7 @@ import {
   initializeLocalCrypto,
   isOwnedBootstrapCapability,
 } from '../../../src/vault/bootstrap/local-crypto-initialization';
+import { persistedSessionFixture } from '../../support/auth/persisted-session-fixture';
 import {
   createNodeInitializationScenario,
   readInitializationFields as fields,
@@ -46,7 +43,7 @@ vi.mock('../../../src/auth/sessions/expo-session-storage.js', () => ({
   createExpoSessionPersistence: appAdapters.createExpoSessionPersistence,
 }));
 vi.mock('../../../src/vault/bootstrap/expo-local-store.js', () => appAdapters);
-vi.mock('../../../src/vault/vault-native-provider.js', () => ({
+vi.mock('../../../src/shared/crypto/vault-native-provider.js', () => ({
   createVaultNativeProvider: appAdapters.createVaultNativeProvider,
 }));
 vi.mock('../../../src/shared/crypto/random-provider.js', async () => ({
@@ -66,7 +63,6 @@ async function bootstrapFixture(
   expected: InitialBootstrapContext,
   requestWithStatus: BootstrapHttpClient['requestWithStatus'],
 ) {
-  const sessionToken = `s1.${expected.sessionId}.${'A'.repeat(43)}`;
   const identity = {
     accountId: expected.account,
     sessionId: expected.sessionId,
@@ -74,33 +70,19 @@ async function bootstrapFixture(
     expiresAt: '2099-12-16T12:00:00.000Z',
   };
   let deviceState: SessionDto['deviceState'] = 'pending';
-  let token: string | null = null;
-  let metadata: string | null = null;
-  const persistence = createSessionPersistence({
-    secret: {
-      async read() {
-        return token;
-      },
-      async write(value) {
-        token = value;
-      },
-    },
-    metadata: {
-      async read() {
-        return metadata;
-      },
-      async write(value) {
-        metadata = value;
-      },
-    },
-  });
-  await persistence.saveLogin({ sessionToken, session: { ...identity, deviceState } });
+  const persisted = persistedSessionFixture({ ...identity, deviceState });
   const owner = createSessionWorkflow(
-    createSessionService(async (input) => {
-      expect(input).toMatchObject({ path: '/v1/session', bearerToken: sessionToken });
+    async (input) => {
+      expect(input).toMatchObject({ path: '/v1/session', bearerToken: persisted.access });
       return { ...identity, deviceState, credentialRevision: '17' };
-    }),
-    persistence,
+    },
+    persisted.create(),
+    {
+      uuid: randomUUID,
+      random() {
+        throw new Error('Unexpected issuance');
+      },
+    },
   );
   await owner.validateCurrent();
   const workflow = createInitialDeviceBootstrapWorkflow({
@@ -181,7 +163,6 @@ describe('initial device façade and receipts with SQLCipher', () => {
         device: bootstrapContext.device,
         vaultId: bootstrapContext.vaultId,
       };
-      const sessionToken = `s1.${bootstrapContext.sessionId}.${'A'.repeat(43)}`;
       const identity = {
         accountId: bootstrapContext.account,
         deviceId: bootstrapContext.device,
@@ -190,29 +171,9 @@ describe('initial device façade and receipts with SQLCipher', () => {
       };
       const restarted = outcome === 'restart after lost response';
       let deviceState: SessionDto['deviceState'] = 'pending';
-      let bearer: string | null = null;
-      let metadata: string | null = null;
-      const createPersistence = () =>
-        createSessionPersistence({
-          secret: {
-            async read() {
-              return bearer;
-            },
-            async write(value) {
-              bearer = value;
-            },
-          },
-          metadata: {
-            async read() {
-              return metadata;
-            },
-            async write(value) {
-              metadata = value;
-            },
-          },
-        });
+      const persisted = persistedSessionFixture({ ...identity, deviceState });
+      const { access: sessionToken, create: createPersistence } = persisted;
       const persistence = createPersistence();
-      await persistence.saveLogin({ sessionToken, session: { ...identity, deviceState } });
       appAdapters.createExpoSessionPersistence.mockReturnValue(persistence);
       const derive = vi.fn(fixture.argon2.derive);
       const closes = vi.fn();
@@ -287,11 +248,11 @@ describe('initial device façade and receipts with SQLCipher', () => {
       if (outcome === 'commit')
         expect(observe).toHaveBeenCalledExactlyOnceWith({ step: 'local-crypto' });
       expect(createKey).toEqual(new Uint8Array(32));
-      expect(derive).toHaveBeenCalledTimes(2);
+      expect(derive).toHaveBeenCalledTimes(1);
       await expect(app.discoverLocalContext()).resolves.toMatchObject({
         status: 'ready-without-operation',
       });
-      expect(derive).toHaveBeenCalledTimes(2);
+      expect(derive).toHaveBeenCalledTimes(1);
       expect(appAdapters.request).toHaveBeenCalledOnce();
       expect(appAdapters.openFreshStore).toHaveBeenCalledOnce();
       expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
@@ -303,7 +264,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
         await expect(
           app.activate({ password, recoveryKey: new Uint8Array(32) }),
         ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-        expect(derive).toHaveBeenCalledTimes(4);
+        expect(derive).toHaveBeenCalledTimes(3);
         expect(confirmation).not.toHaveBeenCalled();
         expect(appAdapters.requestWithStatus).not.toHaveBeenCalled();
         await expect(app.discoverLocalContext()).resolves.toMatchObject({
@@ -318,7 +279,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
       );
       expect(activateKey).toEqual(new Uint8Array(32));
       expect(confirmation).toHaveBeenCalledOnce();
-      expect(derive).toHaveBeenCalledTimes(outcome === 'commit' ? 5 : 3);
+      expect(derive).toHaveBeenCalledTimes(outcome === 'commit' ? 4 : 2);
       expect(appAdapters.requestWithStatus).toHaveBeenCalledOnce();
       expect(appAdapters.request).toHaveBeenCalledOnce();
       expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
@@ -339,7 +300,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
           });
         }
         expect(closes).toHaveBeenCalledTimes(restarted ? 1 : 2);
-        expect(derive).toHaveBeenCalledTimes(3);
+        expect(derive).toHaveBeenCalledTimes(2);
         const providerCalls = appAdapters.createVaultNativeProvider.mock.calls.length;
         await expect(receiptApp.recoverReceipt()).resolves.toEqual({
           status: 'committed',
@@ -348,7 +309,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
         expect(appAdapters.openExistingStore).toHaveBeenCalledTimes(restarted ? 2 : 3);
         expect(closes).toHaveBeenCalledTimes(restarted ? 3 : 4);
         expect(appAdapters.createVaultNativeProvider).toHaveBeenCalledTimes(providerCalls);
-        expect(derive).toHaveBeenCalledTimes(3);
+        expect(derive).toHaveBeenCalledTimes(2);
         const [activation, receipt] = appAdapters.requestWithStatus.mock.calls;
         expect(receipt?.[0].path).toMatch(/\/receipt$/u);
         expect(receipt?.[0].body).toEqual({
@@ -361,7 +322,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
 
       await app.close();
       expect(closes).toHaveBeenCalledTimes(outcome === 'commit' ? 1 : restarted ? 3 : 4);
-      expect(derive).toHaveBeenCalledTimes(outcome === 'commit' ? 5 : 3);
+      expect(derive).toHaveBeenCalledTimes(outcome === 'commit' ? 4 : 2);
     },
     15_000,
   );
@@ -392,37 +353,16 @@ describe('initial device façade and receipts with SQLCipher', () => {
 
       const { createInitialDeviceApplication } =
         await import('../../../src/vault/bootstrap/initial-device-application.js');
-      const sessionToken = `s1.${bootstrapContext.sessionId}.${'A'.repeat(43)}`;
       const identity = {
         accountId: bootstrapContext.account,
         deviceId: bootstrapContext.device,
         sessionId: bootstrapContext.sessionId,
         expiresAt: '2099-12-16T12:00:00.000Z',
       };
-      let persistedBearer: string | null = null;
-      let persistedMetadata: string | null = null;
-      const persistence = createSessionPersistence({
-        secret: {
-          async read() {
-            return persistedBearer;
-          },
-          async write(value) {
-            persistedBearer = value;
-          },
-        },
-        metadata: {
-          async read() {
-            return persistedMetadata;
-          },
-          async write(value) {
-            persistedMetadata = value;
-          },
-        },
-      });
-      await persistence.saveLogin({
-        sessionToken,
-        session: { ...identity, deviceState: 'authorized' },
-      });
+      const persistence = persistedSessionFixture({
+        ...identity,
+        deviceState: 'authorized',
+      }).create();
       appAdapters.createExpoSessionPersistence.mockReturnValue(persistence);
       appAdapters.discoverLocalStoreReservation.mockResolvedValue({
         status: 'reserved',
@@ -521,7 +461,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
     await expect(workflow.recoverReceipt(input)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(requestWithStatus).not.toHaveBeenCalled();
     expect(await ready.bootstrap.bootstrapOperationMetadata.read()).toBeNull();
-    expect(derive).toHaveBeenCalledTimes(2);
+    expect(derive).toHaveBeenCalledTimes(1);
   });
 
   it('refuses mixed capabilities from two real attempts with the same context', async () => {
@@ -562,7 +502,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
       });
     }
     expect(requestWithStatus).not.toHaveBeenCalled();
-    expect(derive).toHaveBeenCalledTimes(4);
+    expect(derive).toHaveBeenCalledTimes(2);
     expect(await first.bootstrap.bootstrapOperationMetadata.read()).toBeNull();
     expect(await second.bootstrap.bootstrapOperationMetadata.read()).toBeNull();
   });
@@ -703,7 +643,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
       recoveryKey,
     });
     expect(recoveryProof.method).toBe('account-vault-v1-recovery-open');
-    expect(argon2.derive).toHaveBeenCalledTimes(2);
+    expect(argon2.derive).toHaveBeenCalledTimes(1);
     await expect(
       ready.bootstrap.verifyActivationPassword({
         account: 'another-account',
@@ -722,7 +662,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
         password,
       }),
     ).rejects.toMatchObject({ code: 'ACCESS' });
-    expect(argon2.derive).toHaveBeenCalledTimes(2);
+    expect(argon2.derive).toHaveBeenCalledTimes(1);
 
     const sent: unknown[] = [];
     await expect(
@@ -733,7 +673,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
         password: 'synthetic incompatible password',
       }),
     ).rejects.toMatchObject({ code: 'ACCESS' });
-    expect(argon2.derive).toHaveBeenCalledTimes(3);
+    expect(argon2.derive).toHaveBeenCalledTimes(2);
     const { workflow, setDeviceState } = await bootstrapFixture(bootstrapContext, async (input) => {
       sent.push(input.body);
       const body = input.body as { password?: string };
@@ -755,7 +695,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
       code: 'INVALID_STATE',
     });
     expect(warm).toEqual({ opens: 1, closes: 0, reads: 0, writes: 0 });
-    expect(argon2.derive).toHaveBeenCalledTimes(3);
+    expect(argon2.derive).toHaveBeenCalledTimes(2);
     expect(sent).toHaveLength(0);
     await setDeviceState('pending');
     await expect(
@@ -763,14 +703,14 @@ describe('initial device façade and receipts with SQLCipher', () => {
     ).rejects.toMatchObject({ code: 'ACCESS' });
     expect(sent).toHaveLength(0);
     expect(await ready.bootstrap.bootstrapOperationMetadata.read()).toBeNull();
-    expect(argon2.derive).toHaveBeenCalledTimes(4);
+    expect(argon2.derive).toHaveBeenCalledTimes(3);
 
     const beforeActivation = { ...warm };
     await expect(workflow.activate({ ...input, password })).resolves.toEqual({
       status: 'emission-uncertain',
     });
     expect(sent).toHaveLength(1);
-    expect(argon2.derive).toHaveBeenCalledTimes(5);
+    expect(argon2.derive).toHaveBeenCalledTimes(4);
     expect(warm).toEqual({ opens: 1, closes: 0, reads: beforeActivation.reads + 3, writes: 2 });
 
     // The activation may have succeeded although the response was lost.
@@ -779,7 +719,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
       status: 'emission-uncertain',
     });
     expect(sent).toHaveLength(2);
-    expect(argon2.derive).toHaveBeenCalledTimes(6);
+    expect(argon2.derive).toHaveBeenCalledTimes(5);
     expect(warm).toEqual({ opens: 1, closes: 0, reads: beforeActivation.reads + 5, writes: 2 });
     await ready.close();
     expect(warm.closes).toBe(1);
@@ -811,7 +751,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
     });
     expect(cold).toEqual({ opens: 3, closes: 3, reads: 3, writes: 1 });
     expect(sent).toHaveLength(3);
-    expect(argon2.derive).toHaveBeenCalledTimes(6);
+    expect(argon2.derive).toHaveBeenCalledTimes(5);
   }, 15000);
 
   it('does not confirm a cold receipt if the persisted publication changes before CAS', async () => {
@@ -880,7 +820,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
     });
     expect(openExistingStore).toHaveBeenCalledTimes(2);
     expect(compareAndSet).not.toHaveBeenCalled();
-    expect(derive).toHaveBeenCalledTimes(3);
+    expect(derive).toHaveBeenCalledTimes(2);
     expect(requestWithStatus).toHaveBeenCalledTimes(2);
     const sent = requestWithStatus.mock.calls.map(([request]) => request.body);
     expect(sent[0]).toMatchObject(sent[1] as object);

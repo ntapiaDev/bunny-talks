@@ -66,7 +66,10 @@ export class RegistrationModule implements NestModule {
     for (const action of ['request', 'complete']) {
       const path = `v1/auth/registration/${action}`;
       consumer
-        .apply(jsonBodyPolicy(), exactJsonRoutePolicy(`/${path}`, ['POST']))
+        .apply(
+          jsonBodyPolicy(undefined, action === 'request' ? 24 : 16),
+          exactJsonRoutePolicy(`/${path}`, ['POST']),
+        )
         .forRoutes({ path, method: RequestMethod.ALL });
     }
   }

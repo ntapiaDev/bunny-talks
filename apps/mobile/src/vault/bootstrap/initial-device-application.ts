@@ -3,7 +3,6 @@ import { registrationCompleteSchema, registrationRequestSchema } from '@bunny-ta
 import { createExpoSessionPersistence } from '../../auth/sessions/expo-session-storage.js';
 import type { SessionValidationStep } from '../../auth/sessions/session-workflow.js';
 import {
-  createSessionService,
   createSessionWorkflow,
   SessionValidationProgress,
 } from '../../auth/sessions/session-workflow.js';
@@ -85,11 +84,13 @@ export function createInitialDeviceApplication(config: {
   readonly recoveryBackupConfirmation: CancellableRecoveryConfirmation;
 }) {
   const http: ApplicationHttp = createMobileApplicationHttpClient(config);
-  const persistence = createExpoSessionPersistence();
-  const sessions = createSessionWorkflow(
-    createSessionService((request) => http.request(request)),
-    persistence,
-  );
+  const persistence = createExpoSessionPersistence(config.origin);
+  const sessions = createSessionWorkflow((request) => http.request(request), persistence, {
+    random: (bytes) => {
+      Crypto.getRandomValues(bytes);
+    },
+    uuid: () => Crypto.randomUUID(),
+  });
   let owner: AttemptOwner | undefined;
   let localInitializer: Promise<OpenLocalBootstrap> | undefined;
   let bootstrapWorkflow: Promise<BootstrapWorkflow> | undefined;
@@ -359,6 +360,29 @@ export function createInitialDeviceApplication(config: {
       return runOperation(() => sessions.login(credentials));
     },
 
+    retryPendingSession() {
+      return runOperation(() => sessions.retryPendingSession());
+    },
+
+    logout(confirmation: { readonly confirmed: true; readonly defer: boolean }) {
+      requireIdle();
+      if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
+      return runOperation(() =>
+        sessions.logout({
+          confirmed: confirmation.confirmed,
+          defer: confirmation.defer,
+        }),
+      );
+    },
+
+    retryLogout() {
+      return runOperation(() => sessions.retryLogout());
+    },
+
+    forgetPendingLogout(confirmation: { readonly confirmed: true }) {
+      return runOperation(() => sessions.forgetPendingLogout(confirmation));
+    },
+
     async validateOriginalSession(observe?: InitialDeviceProgressObserver) {
       const attempt = owner;
       const progress = observe ? new SessionValidationProgress() : undefined;
@@ -412,7 +436,7 @@ export function createInitialDeviceApplication(config: {
           return { status: 'unavailable' };
         }
         if (persisted.status === 'none') return { status: 'none' };
-        if (persisted.status !== 'active' && persisted.status !== 'needs-validation') {
+        if (!('session' in persisted)) {
           return { status: 'partial' };
         }
         requireOpen();

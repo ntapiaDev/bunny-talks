@@ -52,6 +52,42 @@ class RequestMetrics {
 
 const metrics = new RequestMetrics();
 
+type AdmissionEvent =
+  | 'admitted'
+  | 'local_refused'
+  | 'physical_refused'
+  | 'work_refused'
+  | 'allocation'
+  | 'allocation_refused'
+  | 'kdf_reserved'
+  | 'kdf_busy'
+  | 'kdf_lease_expired'
+  | 'smtp_suppressed'
+  | 'smtp_reserved'
+  | 'smtp_accepted'
+  | 'smtp_uncertain'
+  | 'smtp_not_submitted'
+  | 'database_contention';
+
+const admissionEvents = new Map<string, number>();
+const kdfDurations = Array<number>(bounds.length + 1).fill(0);
+let kdfSubmissions = 0;
+let kdfSeconds = 0;
+
+export function recordAdmission(event: AdmissionEvent): void {
+  admissionEvents.set(event, (admissionEvents.get(event) ?? 0) + 1);
+}
+
+export function recordKdfSubmission(): void {
+  kdfSubmissions++;
+}
+
+export function recordKdfCallback(seconds: number): void {
+  const bin = bounds.findIndex((limit) => seconds <= limit);
+  kdfDurations[bin === -1 ? bounds.length : bin]!++;
+  kdfSeconds += seconds;
+}
+
 export function observeHttpRequest(request: Request, response: Response, next: NextFunction): void {
   const started = performance.now();
   const context = newRequestContext(request.path);
@@ -87,7 +123,28 @@ export function observeHttpRequest(request: Request, response: Response, next: N
 }
 
 export function renderMetrics(): string {
-  return metrics.render();
+  const histogram = 'bunny_api_kdf_callback_duration_seconds';
+  let count = 0;
+  return [
+    metrics.render().trimEnd(),
+    '# TYPE bunny_api_admission_events_total counter',
+    ...Array.from(
+      admissionEvents,
+      ([event, value]) => `bunny_api_admission_events_total{event="${event}"} ${value}`,
+    ),
+    '# TYPE bunny_api_kdf_submissions_total counter',
+    `bunny_api_kdf_submissions_total ${kdfSubmissions}`,
+    `# TYPE ${histogram} histogram`,
+    ...kdfDurations.map((hits, index) => {
+      count += hits;
+      return `${histogram}_bucket{le="${bounds[index] ?? '+Inf'}"} ${count}`;
+    }),
+    `${histogram}_count ${count}`,
+    `${histogram}_sum ${kdfSeconds}`,
+    '# TYPE bunny_api_kdf_awaiting_callback gauge',
+    `bunny_api_kdf_awaiting_callback ${kdfSubmissions - count}`,
+    '',
+  ].join('\n');
 }
 
 export async function startMetrics(port: number): Promise<Server> {

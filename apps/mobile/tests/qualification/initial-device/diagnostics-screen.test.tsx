@@ -103,7 +103,7 @@ vi.mock(
     default: 'NativeSafeAreaView',
   }),
 );
-vi.mock('expo', () => ({ requireNativeModule: vi.fn() }));
+vi.mock('expo', () => ({ reloadAppAsync: vi.fn(), requireNativeModule: vi.fn() }));
 vi.mock('../../../src/vault/bootstrap/initial-device-application', () => ({
   createInitialDeviceApplication: createApplication,
 }));
@@ -112,6 +112,9 @@ vi.mock('../../../src/shared/crypto/random-provider', () => ({
 }));
 vi.mock('../../../qualification/crypto/diagnostics/initialization-diagnostics', () => ({
   initializationActions: [],
+}));
+vi.mock('../../../qualification/crypto/diagnostics/native-vault-diagnostics', () => ({
+  createNativeVaultDiagnostics: vi.fn(),
 }));
 import { DiagnosticsScreen } from '../../../qualification/crypto/diagnostics/DiagnosticsScreen';
 
@@ -148,13 +151,24 @@ afterEach(() => {
 describe('diagnostic screen', () => {
   it('uses the shared screen for initialization-only actions', async () => {
     const run = vi.fn(async () => {});
+    const next = vi.fn(async () => {});
+    const reopen = vi.fn(async () => {});
+    const createNativeVaultDiagnostics = vi.fn(() => ({
+      label: () => 'Étape du coffre',
+      next,
+      reopen,
+    }));
     let active = false;
-    const screen = DiagnosticsScreen({
+    const props = {
       initializationActions: [{ label: 'Reprendre la qualification', run }],
+      createNativeVaultDiagnostics,
+      observeNativeLifecycle: async () => {},
+      reloadNativeLifecycle: async () => {},
       canStart: () => active,
-    });
+    };
+    const screen = DiagnosticsScreen(props);
     expect(screen.type).toBe('View');
-    const [heading, actions] = screen.props.children.props.children;
+    const [heading, , , vaultActions, actions] = screen.props.children.props.children;
     expect(heading.props.children).toBe('Qualification synthétique de l’initialisation locale');
     expect(actions).toHaveLength(1);
     expect(actions[0].props.title).toBe('Reprendre la qualification');
@@ -163,6 +177,15 @@ describe('diagnostic screen', () => {
     active = true;
     actions[0].props.onPress();
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    const [step, persisted] = vaultActions.props.children;
+    expect(step.props.title).toBe('Étape du coffre');
+    step.props.onPress();
+    await vi.waitFor(() => expect(next).toHaveBeenCalledTimes(1));
+    persisted.props.onPress();
+    await vi.waitFor(() => expect(reopen).toHaveBeenCalledTimes(1));
+    hooks.index = 0;
+    DiagnosticsScreen(props);
+    expect(createNativeVaultDiagnostics).toHaveBeenCalledTimes(1);
   });
 
   it('blocks a panel change from a stale button while the HTTPS action is reserved', async () => {
@@ -187,6 +210,36 @@ describe('diagnostic screen', () => {
     expect(legacy.props.canStart()).toBe(false);
   });
 
+  it('only offers a reload during the observed derivation and consumes the action once', async () => {
+    let finish!: () => void;
+    const reloadNativeLifecycle = vi.fn(async () => {});
+    const props = {
+      initializationActions: [],
+      createNativeVaultDiagnostics: () => ({
+        label: () => 'Étape du coffre',
+        next: async () => {},
+        reopen: async () => {},
+      }),
+      canStart: () => true,
+      observeNativeLifecycle: () => new Promise<void>((resolve) => (finish = resolve)),
+      reloadNativeLifecycle,
+    };
+    const render = () => {
+      hooks.index = 0;
+      return DiagnosticsScreen(props).props.children.props.children;
+    };
+    const [, start, inactive] = render();
+    expect(inactive).toBeUndefined();
+    start.props.onPress();
+    const [, , controls] = render();
+    const [, reload] = controls.props.children;
+    reload.props.onPress();
+    reload.props.onPress();
+    expect(reloadNativeLifecycle).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.waitFor(() => expect(render()[1].props.disabled).toBe(false));
+  });
+
   it('disables the API button and prevents concurrent invocations before a rerender', async () => {
     let finish!: () => void;
     const action = vi.fn(
@@ -203,6 +256,7 @@ describe('diagnostic screen', () => {
       }),
       runDiagnostics: async () => {},
       runVaultDiagnostics: async () => {},
+      observeNativeAdmission: async () => {},
       runApiDiagnostic: action,
     };
     const render = () => {

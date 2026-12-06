@@ -1,27 +1,24 @@
-import { getRandomValues } from 'expo-crypto';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import * as SecureStore from 'expo-secure-store';
 import type { Argon2idProvider } from '@bunny-talks/crypto-backup';
 import {
-  createAccountVault,
   openAccountVaultWithPassword,
   openAccountVaultWithRecoveryKey,
   rewrapAccountVaultPassword,
 } from '@bunny-talks/crypto-backup';
+import { createAccountVaultWithCredential } from '@bunny-talks/crypto-backup/experimental';
 import vector from '../../../../../packages/crypto/backup/tests/fixtures/account-vault-v1.json';
 import nativeVector from '../../../../../packages/crypto/backup/tests/fixtures/native-vault-v1.json';
+import derivationVector from '../../../../../packages/crypto/backup/tests/fixtures/password-derivation-v1.json';
+import { expoCryptographicRandomSource } from '../../../src/shared/crypto/random-provider';
 import type { DiagnosticEntry } from './diagnostic-entry';
 
 const encode = new TextEncoder();
 const decode = new TextDecoder();
 const recovery = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
-const password = 'public native vault password';
+const password = derivationVector.password;
 const context = { account: 'native-vault-diagnostic', vaultId: 'AAECAwQFBgcICQoLDA0ODw' };
 const storage = 'bunny.native-vault.diagnostic.v1';
-const random = {
-  async fill(bytes: Uint8Array) {
-    getRandomValues(bytes);
-  },
-};
 const check = (value: unknown) => {
   if (!value) throw new Error('CHECK_FAILED');
 };
@@ -65,6 +62,7 @@ export function createNativeVaultDiagnostics(provider: Argon2idProvider) {
     access: { type: 'password'; password: string } | { type: 'recovery'; recoveryKey: Uint8Array },
     next: string,
   ) => {
+    const before = kdfs;
     const old = JSON.parse(decode.decode(publication!)) as {
       content: string;
       recoveryEnvelope: string;
@@ -74,39 +72,63 @@ export function createNativeVaultDiagnostics(provider: Argon2idProvider) {
       context,
       access,
       next,
-      random,
+      expoCryptographicRandomSource,
       bounded,
     );
     const updated = JSON.parse(decode.decode(result)) as typeof old;
+    check(kdfs - before === (access.type === 'password' ? 2 : 1));
     check(old.content === updated.content && old.recoveryEnvelope === updated.recoveryEnvelope);
     publication = result;
   };
   const steps: [string, () => Promise<void>][] = [
     [
-      'Création native (2 KDF)',
+      'Création native et deux branches (1 KDF)',
       async () => {
         let counter = 0;
         // Deterministic entropy is exclusively for this public interoperability fixture.
         const fixtureRandom = {
           async fill(bytes: Uint8Array) {
+            // The public credential descriptor supplies the salt in the existing fixture.
+            if (counter === 32) counter += 16;
             for (let i = 0; i < bytes.length; i++) bytes[i] = counter++ % 256;
           },
         };
-        publication = await createAccountVault(
+        const result = await createAccountVaultWithCredential(
           context,
           password,
+          JSON.stringify({
+            version: 1,
+            profile: 'argon2id-64m-t3-p4-v19',
+            salt: derivationVector.salt,
+          }),
           recovery,
           encode.encode('public native vault payload'),
           fixtureRandom,
-          bounded,
+          {
+            async derive(...args) {
+              const root = await bounded.derive(...args);
+              if (bytesToHex(root) !== derivationVector.root) {
+                root.fill(0);
+                throw new Error('Unexpected root');
+              }
+              return root;
+            },
+          },
         );
-        check(decode.decode(publication) === nativeVector.publication);
+        try {
+          check(kdfs === 1);
+          check(bytesToHex(result.credentialSecret) === derivationVector.credentialSecret);
+          check(decode.decode(result.publication) === nativeVector.publication);
+          publication = result.publication;
+        } finally {
+          result.credentialSecret.fill(0);
+        }
       },
     ],
     ['Ouverture mot de passe (1 KDF)', async () => opened(publication!, password)],
     ['Ouverture récupération (sans KDF)', async () => restored(publication!)],
     [
-      'Réenveloppement ancien mot de passe (3 KDF)',
+      'Réenveloppement ancien mot de passe (2 KDF)',
       async () => rewrap({ type: 'password', password }, password + '2'),
     ],
     [
@@ -117,7 +139,7 @@ export function createNativeVaultDiagnostics(provider: Argon2idProvider) {
       },
     ],
     [
-      'Réenveloppement récupération (2 KDF)',
+      'Réenveloppement récupération (1 KDF)',
       async () => rewrap({ type: 'recovery', recoveryKey: recovery }, password + '3'),
     ],
     [
@@ -173,11 +195,37 @@ export function createNativeVaultDiagnostics(provider: Argon2idProvider) {
       'Persistance isolée (sans KDF)',
       async () => {
         check((await SecureStore.getItemAsync(storage)) === null);
-        await SecureStore.setItemAsync(storage, decode.decode(publication!));
-        check((await SecureStore.getItemAsync(storage)) === decode.decode(publication!));
+        const value = decode.decode(publication!);
+        await SecureStore.setItemAsync(storage, value);
+        check((await SecureStore.getItemAsync(storage)) === value);
       },
     ],
   ];
+  async function runStep(report: (entry: DiagnosticEntry) => void) {
+    const [label, run] = steps[index]!;
+    const start = performance.now();
+    const before = kdfs;
+    let ticks = 0;
+    const timer = setInterval(() => {
+      ticks++;
+    }, 50);
+    try {
+      await run();
+      index++;
+      report({
+        label: `${label} ; activité JS ${ticks} ; KDF cumulés ${kdfs}/16`,
+        status: 'pass',
+        kdfCount: kdfs - before,
+        durationMs: Math.round(performance.now() - start),
+      });
+    } catch {
+      stopped = true;
+      report({ label, status: 'fail' });
+    } finally {
+      clearInterval(timer);
+    }
+  }
+
   return {
     label: () =>
       stopped
@@ -186,25 +234,19 @@ export function createNativeVaultDiagnostics(provider: Argon2idProvider) {
     async next(report: (entry: DiagnosticEntry) => void) {
       if (running || stopped || index >= steps.length) return;
       running = true;
-      const [label, run] = steps[index]!;
-      const start = performance.now();
-      let ticks = 0;
-      const timer = setInterval(() => {
-        ticks++;
-      }, 50);
       try {
-        await run();
-        index++;
-        report({
-          label: `${label} ; activité JS ${ticks} ; KDF cumulés ${kdfs}/16`,
-          status: 'pass',
-          durationMs: Math.round(performance.now() - start),
-        });
-      } catch {
-        stopped = true;
-        report({ label, status: 'fail' });
+        await runStep(report);
       } finally {
-        clearInterval(timer);
+        running = false;
+      }
+    },
+    async run(report: (entry: DiagnosticEntry) => void) {
+      if (running || stopped || index !== 0) return false;
+      running = true;
+      try {
+        while (index < steps.length && !stopped) await runStep(report);
+        return !stopped;
+      } finally {
         running = false;
       }
     },
@@ -212,6 +254,7 @@ export function createNativeVaultDiagnostics(provider: Argon2idProvider) {
       if (running || stopped) return;
       running = true;
       const start = performance.now();
+      const before = kdfs;
       try {
         // A fresh controller has no in-memory candidate. Do not certify a same-runtime read.
         check(publication === undefined);
@@ -222,6 +265,7 @@ export function createNativeVaultDiagnostics(provider: Argon2idProvider) {
         report({
           label: 'Publication persistée : deux accès (nouveau contrôleur)',
           status: 'pass',
+          kdfCount: kdfs - before,
           durationMs: Math.round(performance.now() - start),
         });
       } catch {

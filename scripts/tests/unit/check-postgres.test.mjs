@@ -281,8 +281,10 @@ it('owns the filtered copy and gives each command only its required database URL
   ]);
   expect(
     workspace.run.mock.calls.every(
-      ([, , env]) =>
-        !Object.hasOwn(env, 'EXTRA_SECRET') && !Object.values(env).includes('inherited'),
+      ([, , env, options]) =>
+        !options?.quiet &&
+        !Object.hasOwn(env, 'EXTRA_SECRET') &&
+        !Object.values(env).includes('inherited'),
     ),
   ).toBe(true);
 

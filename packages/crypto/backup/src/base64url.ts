@@ -29,3 +29,14 @@ export function decodeBase64Url(value: string): Uint8Array {
   }
   return bytes;
 }
+
+export function decodeFixedBase64Url(value: unknown, length: number): Uint8Array | undefined {
+  if (
+    typeof value !== 'string' ||
+    value.length !== Math.ceil((length * 4) / 3) ||
+    !/^[A-Za-z0-9_-]+$/.test(value)
+  )
+    return undefined;
+  const bytes = decodeBase64Url(value);
+  return encodeBase64Url(bytes) === value ? bytes : undefined;
+}

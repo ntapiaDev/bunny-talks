@@ -5,7 +5,7 @@ umask 077
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
 script_dir="$repo_root/apps/mobile/qualification/android"
 usage() {
-  echo 'Usage: pnpm android:build {standard|standard-release|synthetic|initialization|initialization-https [--ca /absolute/public-ca.pem]}' >&2
+  echo 'Usage: pnpm android:build {standard|standard-release|synthetic|initialization|initialization-https [--argon2-contexts] [--ca /absolute/public-ca.pem]}' >&2
   exit 2
 }
 
@@ -22,6 +22,11 @@ JS
 ) || usage
 mapfile -t fields <<< "$selection"
 variant=${fields[0]} package=${fields[1]} crypto=${fields[2]} abi=${fields[3]} https=${fields[4]}
+argon2_contexts=false
+if [[ "$profile" == initialization-https && "${1:-}" == --argon2-contexts ]]; then
+  argon2_contexts=true
+  shift
+fi
 ca_path=
 if [[ "$https" == true ]]; then
   if [[ $# == 0 ]]; then
@@ -50,9 +55,20 @@ else
   [[ $# == 0 ]] || usage
 fi
 workers=${BUNNY_ANDROID_WORKERS:-2}
+if [[ "$argon2_contexts" == true ]]; then workers=1; fi
 [[ "$workers" =~ ^[1-9][0-9]?$ ]] || { echo 'BUNNY_ANDROID_WORKERS must be an integer from 1 to 99.' >&2; exit 2; }
 
-work=$(mktemp -d /tmp/bunny-android-build.XXXXXXXX)
+# Keep the writable build tree on the private Linux filesystem used for publication.
+output_dir="$HOME/.cache/bunny-talks/android"
+if [[ "$(realpath -m -- "$output_dir")" != "$output_dir" ||
+      "$output_dir" == "$repo_root" || "$output_dir" == "$repo_root"/* ]]; then
+  echo 'Android output must be outside the repository in a directory without symbolic links.' >&2
+  exit 2
+fi
+mkdir -p -- "$output_dir"
+[[ "$(stat -c '%u:%a' -- "$output_dir")" == "$(id -u):700" ]] ||
+  { echo 'Android output directory must belong to the current user with mode 0700.' >&2; exit 2; }
+work=$(mktemp -d "$output_dir/.build.XXXXXXXX")
 publication=
 cleanup() {
   local result=$?
@@ -110,16 +126,11 @@ fi
 aapt="$sdk/build-tools/36.0.0/aapt"
 [[ -x "$aapt" && -x "${aapt%/*}/apksigner" ]] ||
   { echo 'Android Build Tools 36.0.0 (aapt and apksigner) are required.' >&2; exit 2; }
-
-# Resolve the private output location before staging. Reject links and existing shared directories.
-output_dir="$HOME/.cache/bunny-talks/android"
-if [[ "$(realpath -m -- "$output_dir")" != "$output_dir" || "$output_dir" == "$repo_root"/* ]]; then
-  echo 'Android output must be outside the repository in a directory without symbolic links.' >&2
+if [[ "$argon2_contexts" == true && ! -x "${aapt%/*}/dexdump" ]]; then
+  echo 'Android Build Tools 36.0.0 (dexdump) are required for Argon2 context instrumentation.' >&2
   exit 2
 fi
-mkdir -p -- "$output_dir"
-[[ "$(stat -c '%u:%a' -- "$output_dir")" == "$(id -u):700" ]] ||
-  { echo 'Android output directory must belong to the current user with mode 0700.' >&2; exit 2; }
+
 [[ ! -L "$output_dir/$profile.lock" ]] || exit 2
 exec 9>>"$output_dir/$profile.lock"
 flock -n 9 || { echo 'A build for this Android profile is already running.' >&2; exit 1; }
@@ -130,6 +141,16 @@ for name in USER LOGNAME JAVA_HOME; do
 done
 printf '[android:build] Preparing a private stage for %s.\n' "$profile" >&2
 "${clean_env[@]}" bash "$script_dir/stage-android.sh" "$work/stage"
+gradle_tasks=(":app:assemble${variant^}")
+test_apk=
+if [[ "$argon2_contexts" == true ]]; then
+  test_assets="$work/argon2-context-assets"
+  mkdir -- "$test_assets"
+  cp -- "$work/stage/packages/crypto/backup/tests/fixtures/password-derivation-v1.json" "$test_assets/"
+  init_scripts+=(-I ../qualification/android/argon2-contexts.init.gradle "-PbunnyArgon2ContextAssets=$test_assets")
+  gradle_tasks+=(:app:assembleDebugAndroidTest)
+  test_apk="$work/stage/apps/mobile/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+fi
 cd "$work/stage/apps/mobile"
 printf '[android:build] Running Expo prebuild.\n' >&2
 "${clean_env[@]}" "${profile_env[@]}" node ./node_modules/expo/bin/cli prebuild --platform android --no-install \
@@ -137,15 +158,28 @@ printf '[android:build] Running Expo prebuild.\n' >&2
 cd android
 printf '[android:build] Compiling %s (%s) with %s Gradle workers.\n' "$variant" "$abi" "$workers" >&2
 "${clean_env[@]}" "${profile_env[@]}" ./gradlew --no-daemon "--max-workers=$workers" --console=plain --info \
-  "${init_scripts[@]}" "-PreactNativeArchitectures=$abi" ":app:assemble${variant^}" \
+  "${init_scripts[@]}" "-PreactNativeArchitectures=$abi" "${gradle_tasks[@]}" \
   2>&1 | tee -a "$work/build.log" >&2
 
 apk="$PWD/app/build/outputs/apk/$variant/app-$variant.apk"
 printf '[android:build] Inspecting the APK.\n' >&2
-"${clean_env[@]}" bash "$script_dir/inspect-android.sh" "$aapt" "$apk" "$package" "$variant" "$work" "$ca" "$abi" > "$work/inspection"
+"${clean_env[@]}" bash "$script_dir/inspect-android.sh" "$aapt" "$apk" "$package" "$variant" "$work" "$ca" "$abi" "$test_apk" > "$work/inspection"
 if [[ -n "$ca" ]] && ! grep -E -- 'Command: .*export:embed .*--dev false([[:space:]]|$)' "$work/build.log" >/dev/null; then
   echo 'Gradle output does not confirm an embedded JS export with --dev false.' >&2
   exit 1
+fi
+if [[ "$argon2_contexts" == true ]]; then
+  publication=$(mktemp -d "$output_dir/.argon2-contexts.XXXXXXXX")
+  cp -- "$apk" "$publication/app.apk"
+  cp -- "$test_apk" "$publication/test.apk"
+  cp -- "$work/inspection" "$work/"{signer,hermes,ca}.sha256 "$publication/"
+  (cd "$publication" && sha256sum app.apk test.apk > SHA256SUMS)
+  pair="$output_dir/${publication##*/.}"
+  mv -T -- "$publication" "$pair"
+  publication=
+  cat "$pair/inspection" "$pair/SHA256SUMS"
+  echo "APK pair: $pair"
+  exit 0
 fi
 # The report is the commit point. Prepare the inactive slot without touching the
 # one named by the previous report. The legacy APK path is a separate hard link.

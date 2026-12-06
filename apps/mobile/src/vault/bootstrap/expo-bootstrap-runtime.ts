@@ -18,16 +18,15 @@ export function openExistingBootstrapMetadata(context: BootstrapStoreContext) {
 }
 
 export async function createLocalBootstrapInitializer(): Promise<OpenLocalBootstrap> {
-  const [random, { createArgon2Coordinator }, { createVaultNativeProvider }] = await Promise.all([
+  const [random, { createVaultNativeProvider }] = await Promise.all([
     import('../../shared/crypto/random-provider.js'),
-    import('../../shared/crypto/argon2-coordinator.js'),
-    import('../vault-native-provider.js'),
+    import('../../shared/crypto/vault-native-provider.js'),
   ]);
   const dependencies = {
     openFreshStore,
     openExistingStore,
     random: random.expoCryptographicRandomSource,
-    argon2: createVaultNativeProvider(createArgon2Coordinator()),
+    argon2: createVaultNativeProvider(),
   };
   return (context, request) => initializeLocalCrypto(context, request, dependencies);
 }

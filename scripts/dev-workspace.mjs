@@ -297,7 +297,7 @@ export async function openDevelopmentWorkspace(root, signal) {
           'Prisma client generation',
           [join(root, api, 'node_modules/.bin/prisma'), 'generate', '--config', config],
           { ...developmentEnv, PRISMA_GENERATE_SKIP_AUTOINSTALL: '1' },
-          { cwd: scratch, quiet: true },
+          { cwd: scratch },
         );
         unchanged();
         if (!lstatSync(join(output, 'client.ts'), { throwIfNoEntry: false })?.isFile())

@@ -113,13 +113,12 @@ describe('initial-device qualification screen state', () => {
     expect(active.vaultId).toBe('');
   });
 
-  it.each(['none', 'expired', 'invalid', 'partial'] as const)(
+  it.each(['none', 'issuance-pending', 'logout-pending', 'invalid'] as const)(
     'clears old account, device and vault after session result %s',
     (status) => {
       const updated = initialDeviceQualificationReducer(stateWithLocalContext(), {
         type: 'session-validation-result',
-        value:
-          status === 'expired' || status === 'invalid' ? { status, session: identity } : { status },
+        value: status === 'invalid' ? { status, session: identity } : { status },
       });
       expect(updated).toMatchObject({
         account: '',

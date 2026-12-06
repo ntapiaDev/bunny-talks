@@ -1,5 +1,6 @@
 import type { VaultOperationResult } from '@bunny-talks/contracts';
 import type { Prisma, PrismaClient } from '../../../generated/prisma/client.js';
+import { AuthenticationError } from '../../auth/authentication-error.js';
 import { PasswordVerifierError, verifyPassword } from '../../auth/password-verifier.js';
 import { PostgresSessionRepository } from '../../auth/sessions/postgres-session-repository.js';
 import { requireSessionInTransaction } from '../../auth/sessions/session-authentication.js';
@@ -7,6 +8,7 @@ import { parseSessionToken, SessionError } from '../../auth/sessions/session-tok
 import type { PostgresVaultRepository } from '../postgres-vault-repository.js';
 import { VaultRepositoryError } from '../vault-repository-error.js';
 import { InitialBootstrapError } from './initial-bootstrap-error.js';
+import type { PostgresBootstrapLimits } from './postgres-bootstrap-limits.js';
 
 type InitialMutation = ReturnType<PostgresVaultRepository['prepareInitialPublication']>;
 
@@ -15,11 +17,12 @@ export class PostgresInitialDeviceBootstrap {
   public constructor(
     private readonly client: PrismaClient,
     private readonly vault: PostgresVaultRepository,
-    private readonly clock: () => Date = () => new Date(),
+    private readonly clock?: () => Date,
+    private readonly limits?: PostgresBootstrapLimits,
   ) {}
 
   private now(): Date {
-    const now = new Date(this.clock().getTime());
+    const now = new Date((this.clock ?? (() => new Date()))().getTime());
     if (!Number.isFinite(now.getTime())) throw new InitialBootstrapError('OUTCOME_UNKNOWN');
     return now;
   }
@@ -44,6 +47,7 @@ export class PostgresInitialDeviceBootstrap {
     } catch (error) {
       if (
         error instanceof InitialBootstrapError ||
+        error instanceof AuthenticationError ||
         error instanceof PasswordVerifierError ||
         error instanceof SessionError ||
         error instanceof VaultRepositoryError
@@ -69,7 +73,7 @@ export class PostgresInitialDeviceBootstrap {
   ) {
     return this.sanitized(async () => {
       const input = this.vault.prepareInitialPublication(request, candidateDigest);
-      const session = await new PostgresSessionRepository(this.client, undefined, this.clock).read(
+      const session = await new PostgresSessionRepository(this.client, this.clock).read(
         sessionToken,
       );
       const accountId = session.accountId;
@@ -77,46 +81,76 @@ export class PostgresInitialDeviceBootstrap {
         throw new InitialBootstrapError('INVALID_AUTHENTICATION');
       const before = await this.client.passwordCredential.findUnique({ where: { accountId } });
       const startedAt = this.now();
-      if (!before || !(await verifyPassword(password, before.verifier)))
-        throw new InitialBootstrapError('INVALID_AUTHENTICATION');
-      const token = parseSessionToken(sessionToken);
+      const limits = this.limits;
+      const reservation: { lease?: Awaited<ReturnType<PostgresBootstrapLimits['acquire']>> } = {};
       try {
-        return await this.locked(accountId, async (tx) => {
-          const now = this.now();
-          const current = await requireSessionInTransaction(tx, accountId, token, now);
-          await this.requireVerifiedAccount(tx, accountId, now);
-          const credential = await tx.passwordCredential.findUnique({ where: { accountId } });
-          if (
-            current.deviceId !== session.deviceId ||
-            !credential ||
-            credential.verifier !== before.verifier ||
-            credential.revision !== before.revision ||
-            now < startedAt ||
-            now.getTime() - startedAt.getTime() >= 300000
-          )
-            throw new InitialBootstrapError('INVALID_AUTHENTICATION');
+        if (
+          !before ||
+          !(await verifyPassword(
+            password,
+            before.verifier,
+            limits
+              ? async () => {
+                  reservation.lease = await limits.acquire('activation');
+                  return reservation.lease.expiresAt;
+                }
+              : undefined,
+          ))
+        )
+          throw new InitialBootstrapError('INVALID_AUTHENTICATION');
+        const token = parseSessionToken(sessionToken);
+        try {
+          return await this.locked(accountId, async (tx) => {
+            const current = await requireSessionInTransaction(tx, accountId, token, this.clock?.());
+            const now = current.now;
+            await this.requireVerifiedAccount(tx, accountId, now);
+            const credential = await tx.passwordCredential.findUnique({ where: { accountId } });
+            const verifiedAt = this.now();
+            if (
+              current.deviceId !== session.deviceId ||
+              !credential ||
+              credential.verifier !== before.verifier ||
+              credential.revision !== before.revision ||
+              verifiedAt < startedAt ||
+              verifiedAt.getTime() - startedAt.getTime() >= 300000
+            )
+              throw new InitialBootstrapError('INVALID_AUTHENTICATION');
 
-          const previous = await this.readReceipt(tx, input, current.deviceId);
-          if (previous.status !== 'unknown') return previous;
-          await this.requireNeverInitialized(tx, accountId);
-          const result = await this.vault.executeInTransaction(tx, input);
-          if (result.status === 'committed') {
-            await tx.device.update({
-              where: { id: current.deviceId },
-              data: { authorizedAt: now },
+            const previous = await this.readReceipt(tx, input, current.deviceId);
+            if (previous.status !== 'unknown') return previous;
+            if (reservation.lease) {
+              const rows = await tx.$queryRaw<{ id: string }[]>`
+              SELECT "id" FROM "BootstrapLease"
+              WHERE "id" = ${reservation.lease.id}::uuid AND "kind" = 'activation' AND "expiresAt" > clock_timestamp()
+              FOR UPDATE
+            `;
+              if (rows.length === 0) throw new AuthenticationError('BUSY');
+            }
+            await this.requireNeverInitialized(tx, accountId);
+            const result = await this.vault.executeInTransaction(tx, input);
+            if (result.status === 'committed') {
+              if (current.generation !== null && now > current.lastSeenAt) {
+                await tx.session.update({ where: { id: current.id }, data: { lastSeenAt: now } });
+              }
+              await tx.device.update({
+                where: { id: current.deviceId },
+                data: { authorizedAt: now },
+              });
+            }
+            await tx.initialBootstrapOperation.create({
+              data: {
+                accountId,
+                operationId: input.identity.operationId,
+                deviceId: current.deviceId,
+              },
             });
-          }
-          await tx.initialBootstrapOperation.create({
-            data: {
-              accountId,
-              operationId: input.identity.operationId,
-              deviceId: current.deviceId,
-            },
+            return result;
           });
-          return result;
-        });
+        } finally {
+          token.hash.fill(0);
+        }
       } finally {
-        token.hash.fill(0);
+        await reservation.lease?.release();
       }
     });
   }
@@ -132,8 +166,13 @@ export class PostgresInitialDeviceBootstrap {
       const token = parseSessionToken(sessionToken);
       try {
         return await this.locked(input.identity.account, async (tx) => {
-          const now = this.now();
-          const session = await requireSessionInTransaction(tx, input.identity.account, token, now);
+          const session = await requireSessionInTransaction(
+            tx,
+            input.identity.account,
+            token,
+            this.clock?.(),
+          );
+          const now = session.now;
           await this.requireVerifiedAccount(tx, session.accountId, now);
           return this.readReceipt(tx, input, session.deviceId);
         });

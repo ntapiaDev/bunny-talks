@@ -8,9 +8,12 @@ import type { Prisma, PrismaClient } from '../../../../generated/prisma/client.j
 import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import * as passwords from '../../../../src/auth/password-verifier.js';
 import { PostgresReauthentication } from '../../../../src/auth/reauthentication/postgres-reauthentication.js';
+import { issueAfterPassword } from '../../../../src/auth/sessions/postgres-session-issuance.js';
+import { withSessionAccountLock } from '../../../../src/auth/sessions/postgres-session-lock.js';
 import { PostgresSessionRepository } from '../../../../src/auth/sessions/postgres-session-repository.js';
 import { PostgresVaultRepository } from '../../../../src/vault/postgres-vault-repository.js';
 import { publicationDigest } from '../../../../src/vault/publication-digest.js';
+import { legacySessionFixture } from '../../../support/legacy-session-fixture.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';
 
 loadLocalEnv();
@@ -56,7 +59,7 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
     oldVerifier = await passwords.createPasswordVerifier('test-old-password');
     newVerifier = await passwords.createPasswordVerifier('test-new-password');
     alternativeVerifier = await passwords.createPasswordVerifier('test-new-password');
-    sessions = new PostgresSessionRepository(client, undefined, clock);
+    sessions = new PostgresSessionRepository(client, clock);
     vault = new PostgresVaultRepository(client, keys);
     service = new PostgresReauthentication(client, vault, clock);
   }, 30000);
@@ -83,7 +86,7 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
       },
       digest(initial),
     );
-    const session = await sessions.createAfterAuthentication(account);
+    const session = await legacySessionFixture(client, account, undefined, clock());
     // Test fixture only: no production device authorization procedure is provided.
     if (authorized)
       await client.device.update({
@@ -126,6 +129,31 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
       }),
     };
   }
+  it('keeps a second authorized installation and its activity after ordinary password change', async () => {
+    const f = await fixture();
+    const operationId = randomUUID();
+    const token = (version: string, id: string) =>
+      `${version}.${id}.${randomBytes(32).toString('base64url')}`;
+    const access = token('s2', operationId);
+    const device = await withSessionAccountLock(client, f.account, (tx, epoch) =>
+      issueAfterPassword(tx, f.account, epoch, clock(), {
+        installation: token('i1', randomUUID()),
+        candidates: { access, refresh: token('f1', operationId), preparedAt: now },
+      }),
+    );
+    await client.device.update({
+      where: { id: device.session.deviceId },
+      data: { authorizedAt: clock() },
+    });
+    const before = await sessions.read(access);
+    const grant = await f.issue();
+    const result = await service.changePassword(f.session.token, grant, f.request, f.prepared);
+    expect(result.status).toBe('committed');
+    expect(await sessions.readWithCredentialRevision(access)).toEqual({
+      session: before,
+      credentialRevision: '2',
+    });
+  });
   it('binds the exact prepared PHC before mutation and after commit', async () => {
     const f = await fixture();
     expect(newVerifier).not.toBe(alternativeVerifier);
@@ -328,12 +356,14 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
       reached = r;
     });
     const original = passwords.verifyPassword;
-    const mock = vi.spyOn(passwords, 'verifyPassword').mockImplementationOnce(async (p, v) => {
-      const valid = await original(p, v);
-      reached();
-      await gate;
-      return valid;
-    });
+    const mock = vi
+      .spyOn(passwords, 'verifyPassword')
+      .mockImplementationOnce(async (p, v, reserve) => {
+        const valid = await original(p, v, reserve);
+        reached();
+        await gate;
+        return valid;
+      });
     try {
       const issuing = f.issue();
       await ready;
@@ -459,14 +489,16 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
   it('rejects another session or account and revoked sessions or devices', async () => {
     const f = await fixture();
     const grant = await f.issue();
-    const sameDevice = await sessions.createAfterAuthentication(
+    const sameDevice = await legacySessionFixture(
+      client,
       f.account,
       f.session.session.deviceId,
+      clock(),
     );
     const other = await fixture();
     for (const token of [sameDevice.token, other.session.token])
       await expect(service.changePassword(token, grant, f.request, f.prepared)).rejects.toThrow();
-    await sessions.revokeSession(f.session.token, f.session.session.id);
+    await sessions.revokeCurrent(f.session.token);
     await expect(
       service.changePassword(f.session.token, grant, f.request, f.prepared),
     ).rejects.toMatchObject({ code: 'INVALID_SESSION', message: 'INVALID_SESSION' });

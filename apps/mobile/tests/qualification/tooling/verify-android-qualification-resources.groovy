@@ -74,6 +74,6 @@ if (profile == 'historical') {
   assert includes(debug, 'xml/bunny_https_qualification.xml')
   assert includes(debug, 'raw/bunny_https_qualification_ca.pem')
   assert debug.manifest == new File(qualification, 'android/AndroidManifest.xml')
-  assert react.entry.name == 'standard-json-entry.tsx'
+  assert react.entry == new File(qualification, 'https/standard-json-entry.tsx')
 }
 println "Android source set isolation: $profile"

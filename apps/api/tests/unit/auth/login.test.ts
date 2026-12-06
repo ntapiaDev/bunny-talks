@@ -10,6 +10,7 @@ import type { PostgresSessionRepository } from '../../../src/auth/sessions/postg
 import { SessionError } from '../../../src/auth/sessions/session-token.js';
 import { dummyLoginVerifier, VerifiedLogin } from '../../../src/auth/verified-login.js';
 import { classifyHttpError } from '../../../src/http-error-filter.js';
+import { requestSourcePolicy } from '../../../src/shared/http/request-source.js';
 
 vi.mock('../../../src/auth/password-verifier.js', async (original) => ({
   ...(await original<typeof PasswordVerifierModule>()),
@@ -24,33 +25,47 @@ const credential = {
   verifierUpdatedAtMs: 2,
   verifier: dummyLoginVerifier,
 };
-const input = { email: 'Alice@Example.com', password: '  e\u0301 😀  ' };
+const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const input = {
+  email: 'Alice@Example.com',
+  password: '  e\u0301 😀  ',
+  installation: `i1.${id}.${'I'.repeat(43)}`,
+  candidates: {
+    access: `s2.${id}.${'A'.repeat(43)}`,
+    refresh: `f1.${id}.${'E'.repeat(43)}`,
+    preparedAt: 1,
+  },
+};
 
 function fixture() {
-  vi.mocked(verifyPassword).mockReset().mockResolvedValue(true);
+  vi.mocked(verifyPassword)
+    .mockReset()
+    .mockImplementation(async (_password, _verifier, reserve) => {
+      await reserve?.();
+      return true;
+    });
   const release = vi.fn(async () => undefined);
   const credentials = { find: vi.fn(async () => credential) };
   const limits = {
     admit: vi.fn(async () => undefined),
     cleanup: vi.fn(async () => undefined),
-    acquire: vi.fn(async () => ({ id: 'lease', release })),
+    acquire: vi.fn(async () => ({ id: 'lease', expiresAt: new Date(Date.now() + 60000), release })),
   };
   const sessions = {
     createAfterLogin: vi.fn<PostgresSessionRepository['createAfterLogin']>(async () => ({
-      token: 'only-response-token',
+      operationId: id,
+      generation: 1,
       session: {
-        id: 'session',
+        sessionId: 'session',
         accountId: 'account',
         deviceId: 'device',
-        deviceState: 'pending' as const,
-        createdAt: new Date(1),
-        lastSeenAt: new Date(1),
-        expiresAt: new Date(1000),
+        deviceState: 'pending',
+        expiresAt: new Date(1000).toISOString(),
       },
     })),
   };
   return {
-    service: new LoginService({ config: readLoginConfig(env)!, credentials, limits, sessions }),
+    service: new LoginService({ credentials, limits, sessions }),
     credentials,
     limits,
     sessions,
@@ -87,7 +102,6 @@ describe('login configuration and error mapping', () => {
     { LOGIN_REQUESTS_PER_EMAIL: '101' },
     { LOGIN_HASHES_PER_WINDOW: '121' },
     { LOGIN_REQUESTS_GLOBALLY: '1.5' },
-    { LOGIN_MAXIMUM_RECORDS_PER_ACCOUNT: '0' },
   ])('rejects invalid settings without reflecting values %#', (override) => {
     expect(() => readLoginConfig({ ...env, ...override })).toThrow('Invalid login configuration');
   });
@@ -112,10 +126,15 @@ describe('password login orchestration', () => {
     const result = await f.service.login(input, 'socket-source');
     expect(f.limits.admit).toHaveBeenCalledWith('socket-source', 'alice@example.com');
     expect(f.credentials.find).toHaveBeenCalledWith('alice@example.com');
-    expect(verifyPassword).toHaveBeenCalledWith(input.password, credential.verifier);
+    expect(verifyPassword).toHaveBeenCalledWith(
+      input.password,
+      credential.verifier,
+      expect.any(Function),
+    );
     expect(f.sessions.createAfterLogin.mock.calls[0]?.[0]).toBeInstanceOf(VerifiedLogin);
     expect(result).toEqual({
-      sessionToken: 'only-response-token',
+      operationId: id,
+      generation: 1,
       session: {
         sessionId: 'session',
         accountId: 'account',
@@ -151,7 +170,10 @@ describe('password login orchestration', () => {
   });
   it('never creates a session after a wrong password and releases admission', async () => {
     const f = fixture();
-    vi.mocked(verifyPassword).mockResolvedValue(false);
+    vi.mocked(verifyPassword).mockImplementation(async (_password, _verifier, reserve) => {
+      await reserve?.();
+      return false;
+    });
     await expect(f.service.login(input, 'source')).rejects.toThrow('INVALID_CREDENTIALS');
     expect(f.sessions.createAfterLogin).not.toHaveBeenCalled();
     expect(f.release).toHaveBeenCalledOnce();
@@ -163,7 +185,7 @@ describe('password login orchestration', () => {
     const f = fixture();
     vi.mocked(verifyPassword).mockRejectedValue(new PasswordVerifierError(code));
     await expect(f.service.login(input, 'source')).rejects.toThrow(expected);
-    expect(f.release).toHaveBeenCalledOnce();
+    expect(f.release).not.toHaveBeenCalled();
     expect(f.sessions.createAfterLogin).not.toHaveBeenCalled();
   });
   it('denies quotas before any identity lookup or native calculation', async () => {
@@ -173,11 +195,11 @@ describe('password login orchestration', () => {
     expect(f.credentials.find).not.toHaveBeenCalled();
     expect(verifyPassword).not.toHaveBeenCalled();
   });
-  it('sanitizes a database read failure and releases its lease', async () => {
+  it('sanitizes a database read failure without reserving calculation', async () => {
     const f = fixture();
     f.credentials.find.mockRejectedValue(new Error('private database data'));
     await expect(f.service.login(input, 'source')).rejects.toThrow('UNAVAILABLE');
-    expect(f.release).toHaveBeenCalledOnce();
+    expect(f.limits.acquire).not.toHaveBeenCalled();
   });
   it('preserves an unknown commit outcome without inventing a token', async () => {
     const f = fixture();
@@ -188,11 +210,18 @@ describe('password login orchestration', () => {
   it('keeps the controller narrow, rejects privileges and uses the socket source', async () => {
     const f = fixture();
     const controller = new LoginController(f.service);
-    const request = { socket: { remoteAddress: 'socket' } } as Parameters<
+    const request = { socket: { remoteAddress: '192.0.2.1' } } as Parameters<
       LoginController['login']
     >[1];
+    const middleware = requestSourcePolicy({ mode: 'direct' });
+    middleware(request, {} as Parameters<typeof middleware>[1], (error) => {
+      if (error) throw error;
+    });
+    await expect(
+      controller.login({ email: input.email, password: input.password }, request),
+    ).rejects.toThrow();
     await controller.login(input, request);
-    expect(f.limits.admit).toHaveBeenCalledWith('socket', 'alice@example.com');
+    expect(f.limits.admit).toHaveBeenCalledWith('192.0.2.1', 'alice@example.com');
     for (const extra of [
       { deviceId: 'chosen' },
       { credential },

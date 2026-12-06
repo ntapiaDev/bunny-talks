@@ -25,7 +25,7 @@ import {
   assertPrivateKey,
   assertQualificationServerFiles,
   durableTlsDirectory,
-} from '../src/qualification-tls-files.ts';
+} from '../src/shared/http/qualification-tls.ts';
 
 const tlsDirectory = durableTlsDirectory;
 const caFile = join(tlsDirectory, 'ca.pem');
