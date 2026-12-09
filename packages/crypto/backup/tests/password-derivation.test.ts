@@ -1,7 +1,10 @@
 import { argon2Sync, hkdfSync } from 'node:crypto';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { expect, it, vi } from 'vitest';
-import { createAccountVaultWithCredential } from '../src/experimental.js';
+import {
+  createAccountVaultWithCredential,
+  openAccountVaultForAuthentication,
+} from '../src/experimental.js';
 import {
   ARGON2ID_V1,
   encodeEnvelopePassword,
@@ -120,6 +123,38 @@ it('produces the exact V1 publication and opens the stored header even after a d
   } finally {
     first.credentialSecret.fill(0);
     next.credentialSecret.fill(0);
+  }
+}, 30_000);
+
+it('shares one derivation for authenticated opening and refuses a different salt before KDF', async () => {
+  const publication = new TextEncoder().encode(vaultVector.publication);
+  const derive = vi.fn(nobleArgon2idProvider.derive);
+  const mismatched = await openAccountVaultForAuthentication(
+    publication,
+    vector.password,
+    JSON.stringify({ ...descriptor, salt: 'A'.repeat(22) }),
+    context,
+    { derive },
+  );
+  expect(mismatched).toMatchObject({ ok: false });
+  expect(derive).not.toHaveBeenCalled();
+  const opened = await openAccountVaultForAuthentication(
+    publication,
+    vector.password,
+    JSON.stringify(descriptor),
+    context,
+    { derive },
+  );
+  try {
+    expect(opened).toMatchObject({
+      ok: true,
+      plaintext,
+      credentialSecret: fromHex(vector.credentialSecret),
+    });
+    expect(derive).toHaveBeenCalledOnce();
+  } finally {
+    if (opened.ok) opened.plaintext.fill(0);
+    opened.credentialSecret?.fill(0);
   }
 }, 30_000);
 

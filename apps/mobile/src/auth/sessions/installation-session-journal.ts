@@ -1,8 +1,10 @@
 import type { SessionCandidates, SessionIssueReceipt } from '@bunny-talks/contracts';
 import {
   accessCandidateSchema,
+  credentialDescriptorSchema,
   installationTokenSchema,
   loginEmailSchema,
+  operationUuidSchema,
   refreshTokenSchema,
   sessionCandidatesSchema,
   sessionIssueReceiptSchema,
@@ -16,7 +18,12 @@ export interface InstallationGeneration {
 }
 
 type PendingIssuance =
-  | { readonly kind: 'login'; readonly email: string; readonly candidates: SessionCandidates }
+  | {
+      readonly kind: 'login';
+      readonly email: string;
+      readonly candidates: SessionCandidates;
+      readonly credentialSalt: string;
+    }
   | { readonly kind: 'renew'; readonly candidates: SessionCandidates };
 
 export type InstallationJournal =
@@ -26,6 +33,10 @@ export type InstallationJournal =
       readonly installation: string;
       readonly current?: InstallationGeneration;
       readonly pending?: PendingIssuance;
+      readonly registration?: {
+        readonly email: string;
+        readonly prepared?: { readonly operationId: string; readonly credentialSalt: string };
+      };
     }
   | {
       readonly state: 'logout';
@@ -43,7 +54,7 @@ export function operationId(token: string): string {
 }
 
 export function encodeInstallationJournal(origin: string, journal: InstallationJournal) {
-  return JSON.stringify({ version: 2, origin, journal });
+  return JSON.stringify({ format: 'installation-journal-v1', origin, journal });
 }
 
 export function decodeInstallationJournal(
@@ -58,9 +69,9 @@ export function decodeInstallationJournal(
     return;
   }
   if (value === null || typeof value !== 'object') return;
-  const envelope = value as { version?: unknown; origin?: unknown; journal?: unknown };
+  const envelope = value as { format?: unknown; origin?: unknown; journal?: unknown };
   if (
-    envelope.version !== 2 ||
+    envelope.format !== 'installation-journal-v1' ||
     envelope.origin !== origin ||
     !envelope.journal ||
     typeof envelope.journal !== 'object'
@@ -83,7 +94,7 @@ export function decodeInstallationJournal(
     }
     case 'installation': {
       if (!installationTokenSchema.safeParse(journal.installation).success) return;
-      const { current, pending } = journal;
+      const { current, pending, registration } = journal;
       let generation: InstallationGeneration | undefined;
       let operation: PendingIssuance | undefined;
       if (current !== undefined) {
@@ -101,7 +112,11 @@ export function decodeInstallationJournal(
           current.access.slice(-43) === current.refresh.slice(-43)
         )
           return;
-        generation = { access: current.access, refresh: current.refresh, receipt: receipt.data };
+        generation = {
+          access: current.access,
+          refresh: current.refresh,
+          receipt: receipt.data,
+        };
       }
       if (pending !== undefined) {
         if (!pending) return;
@@ -112,16 +127,53 @@ export function decodeInstallationJournal(
         )
           return;
         if (pending.kind === 'login' && loginEmailSchema.safeParse(pending.email).success) {
-          operation = { kind: 'login', email: pending.email, candidates: candidates.data };
+          const { credentialSalt } = pending;
+          if (!credentialDescriptorSchema.shape.salt.safeParse(credentialSalt).success) return;
+          operation = {
+            kind: 'login',
+            email: pending.email,
+            candidates: candidates.data,
+            credentialSalt,
+          };
         } else if (pending.kind === 'renew' && generation) {
           operation = { kind: 'renew', candidates: candidates.data };
         } else return;
+      }
+      let enrollment: typeof registration;
+      if (registration !== undefined) {
+        if (
+          !registration ||
+          current ||
+          pending ||
+          !loginEmailSchema.safeParse(registration.email).success
+        )
+          return;
+        const { email, prepared } = registration;
+        if (
+          prepared !== undefined &&
+          (!prepared ||
+            !operationUuidSchema.safeParse(prepared.operationId).success ||
+            !credentialDescriptorSchema.shape.salt.safeParse(prepared.credentialSalt).success)
+        )
+          return;
+        enrollment = {
+          email,
+          ...(prepared
+            ? {
+                prepared: {
+                  operationId: prepared.operationId,
+                  credentialSalt: prepared.credentialSalt,
+                },
+              }
+            : {}),
+        };
       }
       checked = {
         state: 'installation',
         installation: journal.installation,
         ...(generation ? { current: generation } : {}),
         ...(operation ? { pending: operation } : {}),
+        ...(enrollment ? { registration: enrollment } : {}),
       };
       break;
     }

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { json } from 'express';
+import { requireUniqueJsonKeys } from '@bunny-talks/validation';
 import { recordAdmission } from '../observability/http-diagnostics.js';
 import { acceptHttpInput } from './http-input.guard.js';
 
@@ -59,9 +60,28 @@ export function httpPolicy(request: Request, response: Response, next: NextFunct
 }
 
 /** Bounds both declared and streamed JSON; does not validate a business schema. */
-export function jsonBodyPolicy(limit = maxBodyBytes, concurrent?: number): RequestHandler {
+export function jsonBodyPolicy(
+  limit = maxBodyBytes,
+  concurrent?: number,
+  strictKeys = false,
+): RequestHandler {
   if (!Number.isSafeInteger(limit) || limit <= 0) throw new Error('Invalid HTTP body limit');
-  const parse = json({ limit, inflate: false, strict: true });
+  const parse = json({
+    limit,
+    inflate: false,
+    strict: true,
+    ...(strictKeys
+      ? {
+          verify(_request: unknown, _response: unknown, bytes: Buffer) {
+            try {
+              requireUniqueJsonKeys(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+            } catch {
+              throw new BadRequestException();
+            }
+          },
+        }
+      : {}),
+  });
   let active = 0;
   return (request, response, next) => {
     const type = request.headers['content-type'];

@@ -7,7 +7,7 @@ import { createSessionPersistence } from '../../../src/auth/sessions/session-per
 export function persistedSessionFixture(session: SessionIdentityDto) {
   const operationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const origin = 'https://api.fixture.invalid';
-  const access = `s2.${operationId}.${'A'.repeat(43)}`;
+  const access = `a1.${operationId}.${'A'.repeat(43)}`;
   let raw = encodeInstallationJournal(origin, {
     state: 'installation',
     installation: `i1.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.${'I'.repeat(43)}`,

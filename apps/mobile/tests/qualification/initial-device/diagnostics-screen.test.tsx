@@ -18,6 +18,7 @@ const nativeState = vi.hoisted(() => ({
 }));
 const application = vi.hoisted(() => ({
   close: vi.fn(),
+  cancelPasswordCheck: vi.fn(),
   validateOriginalSession: vi.fn(),
   discoverLocalContext: vi.fn(),
   recoverReceipt: vi.fn(),

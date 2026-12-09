@@ -8,6 +8,11 @@ export interface SessionIdentityDto {
 
 export interface SessionDto extends SessionIdentityDto {
   readonly credentialRevision: string;
+  readonly credentialDescriptor: {
+    readonly version: 1;
+    readonly profile: 'argon2id-64m-t3-p4-v19';
+    readonly salt: string;
+  };
 }
 
 export interface SessionCandidates {

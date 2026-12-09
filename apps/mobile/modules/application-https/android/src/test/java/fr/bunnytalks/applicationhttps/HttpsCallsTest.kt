@@ -75,7 +75,7 @@ class HttpsCallsTest {
   @Test fun onlyExplicitSessionGetIsTrackedAndRetryHasItsOwnEmissionGuard() {
     val client = HttpsClient.create()
     fun request(path: String, method: String, headers: Map<String, String>) =
-      HttpsClient.request("https://example.invalid$path", method, headers, null)
+      HttpsClient.request("https://example.invalid$path", method, headers, null, "https://example.invalid")
     val first = request("/v1/session", "GET", headers)
     assertNotNull(first.tag(SessionHeaderRead::class.java))
     assertNull(request("/v1/session", "GET", emptyMap()).tag(SessionHeaderRead::class.java))
@@ -93,7 +93,7 @@ class HttpsCallsTest {
   }
 
   @Test fun requiresTypedResponseFailureBeforeAnyCompleteHeadersOnReusedConnection() {
-    fun call() = ManualCall(HttpsClient.request(url, "GET", headers, null))
+    fun call() = ManualCall(HttpsClient.request(url, "GET", headers, null, "https://example.invalid"))
     val eligible = call()
     val read = written(eligible)
     assertFalse(read.eligible(eof))
@@ -127,13 +127,13 @@ class HttpsCallsTest {
   @Test fun replacementUsesOriginalBudgetAndSlotAndIgnoresLateCallbacks() {
     val attempts = mutableListOf<ManualCall>()
     val outcomes = mutableListOf<Map<String, Any?>>()
-    val owner = HttpsCalls(newCall = { req, authorizeRetry ->
+    val owner = HttpsCalls(approvedOrigin = "https://example.invalid", newCall = { req, authorizeRetry ->
       assertEquals(attempts.isNotEmpty(), authorizeRetry != null)
       ManualCall(req).also(attempts::add)
     })
     try {
       val id = owner.reserve(5000)!!
-      owner.execute(id, url, "GET", headers, null, 32, outcomes::add)
+      owner.execute(id, url, "GET", headers, null, 32, resolve = outcomes::add)
       val first = attempts.single()
       val other = owner.reserve(5000)!!
       assertNull(owner.reserve(5000))
@@ -161,13 +161,13 @@ class HttpsCallsTest {
       val outcomes = mutableListOf<Map<String, Any?>>()
       var now = 0L
       fun expire() { now = TimeUnit.SECONDS.toNanos(6) }
-      val owner = HttpsCalls(now = { now }, newCall = { request, authorizeRetry ->
+      val owner = HttpsCalls(approvedOrigin = "https://example.invalid", now = { now }, newCall = { request, authorizeRetry ->
         if (authorizeRetry != null && boundary == "expire-during") expire()
         ManualCall(request).also(attempts::add)
       })
       try {
         val id = owner.reserve(5000)!!
-        owner.execute(id, url, "GET", headers, null, 32, outcomes::add)
+        owner.execute(id, url, "GET", headers, null, 32, resolve = outcomes::add)
         val first = attempts.single()
         if (boundary == "cancel-before") owner.stop(id, "network")
         if (boundary == "expire-before") expire()
@@ -207,7 +207,7 @@ class HttpsCallsTest {
       val stopping = CountDownLatch(1)
       val attempts = mutableListOf<ManualCall>()
       val outcomes = mutableListOf<Map<String, Any?>>()
-      val owner = HttpsCalls(newCall = { request, authorizeRetry ->
+      val owner = HttpsCalls(approvedOrigin = "https://example.invalid", newCall = { request, authorizeRetry ->
         if (authorizeRetry != null) {
           creating.countDown()
           check(release.await(2, TimeUnit.SECONDS))
@@ -216,7 +216,7 @@ class HttpsCallsTest {
       })
       try {
         val id = owner.reserve(5000)!!
-        owner.execute(id, url, "GET", headers, null, 32, outcomes::add)
+        owner.execute(id, url, "GET", headers, null, 32, resolve = outcomes::add)
         val first = attempts.single()
         val firstCompletion = workers.submit { failOnHeaders(first) }
         assertTrue(creating.await(2, TimeUnit.SECONDS))
@@ -247,12 +247,12 @@ class HttpsCallsTest {
       var now = 0L
       val attempts = mutableListOf<ManualCall>()
       val results = mutableListOf<Map<String, Any?>>()
-      val owner = HttpsCalls(client, now = { now }, newCall = { request, authorizeRetry ->
+      val owner = HttpsCalls(client, approvedOrigin = "https://example.invalid", now = { now }, newCall = { request, authorizeRetry ->
         ManualCall(HttpsClient.newCall(client, request, authorizeRetry).request()).also(attempts::add)
       })
       try {
         val id = owner.reserve(5000)!!
-        owner.execute(id, url, "GET", headers, null, 32, results::add)
+        owner.execute(id, url, "GET", headers, null, 32, resolve = results::add)
         failOnHeaders(attempts.single())
         val retry = attempts[1]
         fun denied() {

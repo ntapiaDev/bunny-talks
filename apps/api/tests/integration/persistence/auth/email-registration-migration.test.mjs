@@ -91,6 +91,65 @@ test('preserves historical accounts and unknown verifier dates when migrating to
     ).rows[0];
     assert.equal(identity.canonical, 'alice@example.com');
     assert.equal(identity.display, 'Alice@Example.com');
+    for (const migration of [
+      '20261115050000_initial_device_bootstrap',
+      '20261116000000_registration_http_limits',
+      '20261117000000_login_http_limits',
+      '20261117010000_bootstrap_http_limits',
+      '20261206000000_j1_admission',
+      '20261206010000_j1_session_lifecycle',
+      '20261206020000_current_session_receipt',
+    ])
+      await migrate(migration);
+    const historical = (
+      await client.query(
+        'SELECT verifier, revision, "verifierUpdatedAt" FROM "PasswordCredential" WHERE "accountId" = $1',
+        ['historical-account'],
+      )
+    ).rows[0];
+    const intent = randomUUID();
+    await client.query(
+      `
+      INSERT INTO "EmailRegistration" (id, canonical, display, "tokenHash", "createdAt", "expiresAt")
+      VALUES ($1, 'legacy@example.com', 'legacy@example.com', decode(repeat('00', 32), 'hex'),
+        statement_timestamp(), statement_timestamp() + interval '30 minutes')
+    `,
+      [intent],
+    );
+    await migrate('20261209000000_client_derived_authentication');
+    assert.deepEqual(
+      (
+        await client.query(
+          'SELECT verifier, revision, "verifierUpdatedAt" FROM "PasswordCredential" WHERE "accountId" = $1',
+          ['historical-account'],
+        )
+      ).rows[0],
+      historical,
+    );
+    assert.deepEqual(
+      (
+        await client.query(
+          'SELECT scheme, "descriptorSalt" FROM "PasswordCredential" WHERE "accountId" = $1',
+          ['historical-account'],
+        )
+      ).rows[0],
+      { scheme: 'legacy-password', descriptorSalt: null },
+    );
+    assert.deepEqual(
+      (
+        await client.query(
+          'SELECT "intentVersion", "bootstrapDeviceId", "bootstrapSessionId" FROM "EmailRegistration" WHERE id = $1',
+          [intent],
+        )
+      ).rows[0],
+      { intentVersion: 1, bootstrapDeviceId: null, bootstrapSessionId: null },
+    );
+    await assert.rejects(
+      client.query(
+        `UPDATE "PasswordCredential" SET scheme = 'client-derived-v1' WHERE "accountId" = 'historical-account'`,
+      ),
+      { code: '23514' },
+    );
   } finally {
     if (created) await client.query(`DROP SCHEMA "${schema}" CASCADE`);
     await client.end();

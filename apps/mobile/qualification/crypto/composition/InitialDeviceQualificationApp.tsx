@@ -81,6 +81,7 @@ export default function InitialDeviceQualificationApp(props: {
     initialDeviceQualificationState,
   );
   const [result, setResult] = useState('Aucune action exécutée');
+  const [passwordWarning, setPasswordWarning] = useState<'compromised' | 'unavailable'>();
   const [httpsEntries, setHttpsEntries] = useState<DiagnosticEntry[]>([]);
   const [controlResult, setControlResult] = useState('Aucune commande de cycle de vie exécutée');
   const [stopResult, setStopResult] = useState('Arrêt non demandé');
@@ -137,11 +138,18 @@ export default function InitialDeviceQualificationApp(props: {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') dispatch({ type: 'clear-secrets' });
+      if (state !== 'active') {
+        application?.cancelPasswordCheck();
+        setPasswordWarning(undefined);
+        dispatch({ type: 'clear-secrets' });
+      }
     });
     if (AppState.currentState !== 'active') dispatch({ type: 'clear-secrets' });
-    return () => subscription.remove();
-  }, []);
+    return () => {
+      subscription.remove();
+      application?.cancelPasswordCheck();
+    };
+  }, [application]);
 
   const act = useCallback(
     async <T,>(
@@ -192,6 +200,16 @@ export default function InitialDeviceQualificationApp(props: {
 
   const disableLocalActions = host.operationInProgress || host.stopped || host.closeUncertain;
   const disableActions = disableLocalActions || !application;
+  const finalizeRegistration = (retry?: { readonly confirmed: true }) =>
+    act(
+      retry ? 'Réémission de la finalisation' : 'Finalisation',
+      () =>
+        application!.completeEmailVerification(
+          { email: form.email, token: form.verificationToken, password: form.password },
+          retry,
+        ),
+      () => dispatch({ type: 'registration-completed' }),
+    );
   const runHttpsCheck = async () => {
     if (!mounted.current || !props.isActivePanel()) return;
     const diagnostic = host.runHttpsDiagnostic((signal) =>
@@ -248,7 +266,7 @@ export default function InitialDeviceQualificationApp(props: {
       </Text>
       <Button
         disabled={disableLocalActions}
-        title="Vérifier HTTPS et refus TLS OkHttp"
+        title="Vérifier l’origine HTTPS"
         onPress={() => void runHttpsCheck()}
       />
       {httpsEntries.map((entry, index) => (
@@ -296,7 +314,11 @@ export default function InitialDeviceQualificationApp(props: {
           value={form.verificationToken}
         />
         <TextInput
-          onChangeText={(value) => dispatch({ type: 'password', value })}
+          onChangeText={(value) => {
+            application?.cancelPasswordCheck();
+            setPasswordWarning(undefined);
+            dispatch({ type: 'password', value });
+          }}
           placeholder="Mot de passe synthétique"
           editable={!disableActions}
           secureTextEntry
@@ -305,19 +327,42 @@ export default function InitialDeviceQualificationApp(props: {
         />
         <Button
           disabled={disableActions}
-          title="Finaliser l’inscription"
+          title="Vérifier cette saisie"
           onPress={() =>
-            void act(
-              'Finalisation',
-              () =>
-                application!.completeEmailVerification({
-                  email: form.email,
-                  token: form.verificationToken,
-                  password: form.password,
-                }),
-              () => dispatch({ type: 'registration-completed' }),
-            )
+            void act('Vérification du nouveau mot de passe', async () => {
+              const status = await application!.checkNewPassword(form.password);
+              setPasswordWarning(
+                status === 'compromised' || status === 'unavailable' ? status : undefined,
+              );
+              return { status };
+            })
           }
+        />
+        {passwordWarning && (
+          <>
+            <Text>
+              {passwordWarning === 'compromised'
+                ? 'Mot de passe compromis.'
+                : 'Vérification indisponible.'}
+            </Text>
+            <Button
+              disabled={disableActions}
+              title="Continuer avec cette saisie"
+              onPress={() => {
+                if (application!.confirmNewPassword(form.password)) setPasswordWarning(undefined);
+              }}
+            />
+          </>
+        )}
+        <Button
+          disabled={disableActions}
+          title="Finaliser l’inscription"
+          onPress={() => void finalizeRegistration()}
+        />
+        <Button
+          disabled={disableActions}
+          title="Réémettre la tentative avec le même mot de passe"
+          onPress={() => void finalizeRegistration({ confirmed: true })}
         />
       </Section>
 

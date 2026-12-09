@@ -1,45 +1,85 @@
 import { describe, expect, it } from 'vitest';
-import { registrationCompleteSchema, registrationRequestSchema } from '../src/index.js';
+import {
+  installationLoginSchema,
+  registrationCompleteSchema,
+  registrationReceiptSchema,
+  registrationRequestSchema,
+  requireUniqueJsonKeys,
+} from '../src/index.js';
 
-describe('strict registration HTTP bodies', () => {
-  const input = {
-    email: 'Alice+tag@EXAMPLE.COM',
-    token: 'e1.proof',
-    password: '  exact e\u0301 😀 password  ',
-  };
-  it('preserves the original email and exact password without canonicalizing transport data', () => {
-    expect(registrationCompleteSchema.parse(input)).toEqual(input);
-    expect(registrationRequestSchema.parse({ email: input.email })).toEqual({ email: input.email });
+const operationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const secret = 'A'.repeat(43);
+const installation = `i1.${operationId}.${secret}`;
+const descriptor = {
+  version: 1,
+  profile: 'argon2id-64m-t3-p4-v19',
+  salt: 'A'.repeat(22),
+};
+const proof = { email: 'AlIcE@example.com', token: 'email-proof', installation };
+const receipt = { ...proof, operationId, descriptor };
+const complete = { ...receipt, credentialSecret: secret };
+
+describe('client-derived authentication DTOs', () => {
+  it('accepts distinct request, mutation, and read DTOs without accepting the old bodies', () => {
+    expect(
+      registrationRequestSchema.parse({ email: proof.email, installationCommitment: secret }),
+    ).toEqual({ email: proof.email, installationCommitment: secret });
+    expect(registrationRequestSchema.safeParse({ email: proof.email }).success).toBe(false);
+    expect(registrationCompleteSchema.parse(complete)).toEqual(complete);
+    expect(registrationReceiptSchema.parse(receipt)).toEqual(receipt);
+    expect(registrationReceiptSchema.safeParse(complete).success).toBe(false);
+    expect(
+      registrationCompleteSchema.safeParse({
+        email: proof.email,
+        token: proof.token,
+        password: 'old password',
+      }).success,
+    ).toBe(false);
   });
-  it.each(['accountId', 'emailVerified', 'verifier', 'deviceId', 'extra'])(
-    'rejects privileged or unexpected property %s',
-    (key) => {
-      expect(registrationCompleteSchema.safeParse({ ...input, [key]: 'untrusted' }).success).toBe(
-        false,
-      );
-      expect(registrationRequestSchema.safeParse({ email: input.email, [key]: true }).success).toBe(
-        false,
-      );
-    },
-  );
+
   it.each([
-    null,
-    [],
-    'text',
-    {},
-    { email: 42 },
-    { email: 'é@example.com' },
-    { email: ' Alice@example.com' },
-  ])('rejects malformed request %#', (body) => {
-    expect(registrationRequestSchema.safeParse(body).success).toBe(false);
+    { credentialSecret: secret + '=' },
+    { credentialSecret: 'A'.repeat(42) + 'B' },
+    { descriptor: { ...descriptor, version: 2 } },
+    { descriptor: { ...descriptor, salt: 'A'.repeat(21) + 'B' } },
+    { descriptor: { ...descriptor, parameter: 'unknown' } },
+    { operationId: operationId.toUpperCase() },
+    { installation: null },
+    { password: 'old structure' },
+  ])('refuses noncanonical or ambiguous inputs %#', (override) => {
+    expect(registrationCompleteSchema.safeParse({ ...complete, ...override }).success).toBe(false);
   });
+
+  it('requires a canonical installation proof for login', () => {
+    const input = {
+      email: proof.email,
+      descriptor,
+      credentialSecret: secret,
+      candidates: {
+        access: `a1.${operationId}.${secret}`,
+        refresh: `f1.${operationId}.${'E'.repeat(43)}`,
+        preparedAt: 1,
+      },
+    };
+    expect(installationLoginSchema.safeParse(input).success).toBe(false);
+    expect(installationLoginSchema.safeParse({ ...input, installation }).success).toBe(true);
+    expect(
+      installationLoginSchema.safeParse({ ...input, installation: installation + '\n' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('strict JSON before deserialization', () => {
   it.each([
-    { token: 42 },
-    { token: '' },
-    { token: 'x'.repeat(129) },
-    { password: 42 },
-    { password: 'x'.repeat(1025) },
-  ])('bounds completion fields %#', (override) => {
-    expect(registrationCompleteSchema.safeParse({ ...input, ...override }).success).toBe(false);
+    '{"email":1,"email":1}',
+    '{"descriptor":{"salt":"a","\\u0073alt":"b"}}',
+    '{"list":[{"x":true,"x":false}]}',
+    '{"descriptor":{"salt":"a",}}',
+    '{"x":true} /* comment */',
+  ])('refuses %s', (json) => {
+    expect(() => requireUniqueJsonKeys(json)).toThrow('Invalid JSON body');
+  });
+  it('allows the same key in independent objects', () => {
+    expect(() => requireUniqueJsonKeys('{"first":{"x":1},"second":{"x":2}}')).not.toThrow();
   });
 });

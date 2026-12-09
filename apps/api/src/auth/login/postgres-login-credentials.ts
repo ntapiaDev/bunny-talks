@@ -1,4 +1,5 @@
 import type { PrismaClient } from '../../../generated/prisma/client.js';
+import { readCredentialDescriptor } from '../credential-v1.js';
 import type { LoginCredential } from '../verified-login.js';
 
 export class PostgresLoginCredentials {
@@ -16,7 +17,8 @@ export class PostgresLoginCredentials {
       verifiedAtMs: identity.verifiedAt.getTime(),
       verifier: credential.verifier,
       revision: credential.revision,
-      verifierUpdatedAtMs: credential.verifierUpdatedAt?.getTime() ?? null,
+      descriptor: readCredentialDescriptor(credential),
+      verifierUpdatedAtMs: credential.verifierUpdatedAt.getTime(),
     };
   }
 }

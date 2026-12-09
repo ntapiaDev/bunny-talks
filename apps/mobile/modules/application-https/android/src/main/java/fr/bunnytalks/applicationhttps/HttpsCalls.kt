@@ -20,8 +20,9 @@ internal class HttpsCalls(
   private val newCall: (Request, ((Call) -> Boolean)?) -> Call = { request, authorizeRetry ->
     HttpsClient.newCall(client, request, authorizeRetry)
   },
+  private val approvedOrigin: String? = null,
 ) {
-  private class Slot(val deadline: Long, private val now: () -> Long) {
+  private class Slot(val deadline: Long, private val now: () -> Long, val passwordRange: Boolean) {
     var timer: ScheduledFuture<*>? = null
     var claimed = false
     var call: Call? = null
@@ -34,9 +35,9 @@ internal class HttpsCalls(
   private val active = mutableMapOf<String, Slot>()
   private val deadlines = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
 
-  fun reserve(timeoutMs: Int): String? {
+  fun reserve(timeoutMs: Int, passwordRange: Boolean = false): String? {
     if (timeoutMs !in 1..120_000) return null
-    val slot = Slot(now() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong()), now)
+    val slot = Slot(now() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong()), now, passwordRange)
     return synchronized(lock) {
       if (active.size >= MAX_ACTIVE || deadlines.isShutdown) return null
       val id = UUID.randomUUID().toString()
@@ -73,12 +74,12 @@ internal class HttpsCalls(
 
   fun execute(
     id: String, url: String, method: String, headers: Map<String, String>,
-    body: String?, limit: Int, resolve: (Map<String, Any?>) -> Unit
+    body: String?, limit: Int, passwordRange: Boolean = false, resolve: (Map<String, Any?>) -> Unit
   ) {
     val slot = synchronized(lock) {
       if (deadlines.isShutdown) return
       val slot = active[id]
-      if (slot == null || slot.claimed) {
+      if (slot == null || slot.claimed || slot.passwordRange != passwordRange) {
         resolve(failure("network"))
         return
       }
@@ -91,7 +92,8 @@ internal class HttpsCalls(
     }
     val request = try {
       require(limit in 1..MAX_RESPONSE_BYTES)
-      HttpsClient.request(url, method, headers, body)
+      if (passwordRange) HttpsClient.passwordRange(url)
+      else HttpsClient.request(url, method, headers, body, approvedOrigin)
     } catch (_: Exception) {
       finish(id, slot, resolve, failure("network"))
       return

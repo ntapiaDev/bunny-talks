@@ -28,7 +28,14 @@ const environment = {
   ]),
 };
 const input = () => ({
-  password: 'exact password',
+  descriptor: {
+    version: 1 as const,
+    profile: 'argon2id-64m-t3-p4-v19' as const,
+    salt: 'A'.repeat(22),
+  },
+  credentialSecret: 'A'.repeat(43),
+  originSessionId: randomUUID(),
+  installation: `i1.${randomUUID()}.${'A'.repeat(43)}`,
   request: {
     transportVersion: 1 as const,
     operationId: randomUUID(),
@@ -44,8 +51,16 @@ describe('bootstrap HTTP schemas, composition and fixed errors', () => {
   it('validates activation and password-free receipt envelopes', () => {
     const body = input();
     expect(vaultBootstrapSchema.safeParse(body).success).toBe(true);
-    const receipt = { request: body.request, candidateDigest: body.candidateDigest };
+    const receipt = {
+      installation: body.installation,
+      originSessionId: body.originSessionId,
+      request: body.request,
+      candidateDigest: body.candidateDigest,
+    };
     expect(vaultBootstrapReceiptSchema.safeParse(receipt).success).toBe(true);
+    expect(vaultBootstrapReceiptSchema.safeParse({ ...receipt, receiptVersion: 1 }).success).toBe(
+      false,
+    );
     expect(vaultBootstrapReceiptSchema.safeParse(body).success).toBe(false);
     expect(vaultBootstrapSchema.safeParse(receipt).success).toBe(false);
   });
@@ -57,7 +72,13 @@ describe('bootstrap HTTP schemas, composition and fixed errors', () => {
         const candidate =
           schema === vaultBootstrapSchema
             ? body
-            : { request: body.request, candidateDigest: body.candidateDigest };
+            : {
+                request: body.request,
+                candidateDigest: body.candidateDigest,
+
+                installation: body.installation,
+                originSessionId: body.originSessionId,
+              };
         expect(schema.safeParse({ ...candidate, [name]: 'untrusted' }).success).toBe(false);
         expect(
           schema.safeParse({ ...candidate, request: { ...body.request, [name]: 'untrusted' } })
@@ -98,7 +119,6 @@ describe('bootstrap HTTP schemas, composition and fixed errors', () => {
   );
   it('accepts exactly 131072 decoded bytes and bounds the full worst-case JSON envelope', () => {
     const body = input();
-    body.password = '\0'.repeat(1024);
     body.request.account = '"'.repeat(128);
     body.request.expectedCredentialRevision = '9223372036854775807';
     body.request.publicationBase64Url = Buffer.alloc(131072).toString('base64url');
@@ -195,17 +215,18 @@ describe('bootstrap HTTP schemas, composition and fixed errors', () => {
       session: { accountId: 'account', deviceId: 'device' } as SessionState,
     };
     const body = input();
-    const receipt = { request: body.request, candidateDigest: body.candidateDigest };
+    const receipt = {
+      installation: body.installation,
+      originSessionId: body.originSessionId,
+      request: body.request,
+      candidateDigest: body.candidateDigest,
+    };
     expect(await service.execute(receipt, context, 'source')).toEqual({
       transportVersion: 1,
       status: 'unknown',
     });
     expect(activate).not.toHaveBeenCalled();
-    expect(recoverReceipt).toHaveBeenCalledWith(
-      context.token,
-      receipt.request,
-      receipt.candidateDigest,
-    );
+    expect(recoverReceipt).toHaveBeenCalledWith(context.token, receipt);
     expect(limits.admit).toHaveBeenCalledWith('source', 'account', 'device', false);
     expect(release).toHaveBeenCalledOnce();
     await expect(

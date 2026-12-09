@@ -7,7 +7,10 @@ import type {
   BootstrapRejectionCode,
   InitialBootstrapContext,
 } from './bootstrap-operation-record';
-import { parseBootstrapOperationRecord } from './bootstrap-operation-record';
+import {
+  parseBootstrapOperationRecord,
+  parseBootstrapReceiptRecord,
+} from './bootstrap-operation-record';
 import type { PreparedInitialBootstrap } from './initial-device-bootstrap';
 import { restorePreparedInitialBootstrap } from './initial-device-bootstrap';
 
@@ -44,15 +47,17 @@ export function createBootstrapOperationPersistence(
     }
   }
 
-  function parse(raw: string) {
-    const record = parseBootstrapOperationRecord(raw, context);
+  function parse(raw: string, receipt = false) {
+    const record = receipt
+      ? parseBootstrapReceiptRecord(raw, context)
+      : parseBootstrapOperationRecord(raw, context);
     if (!record) throw new BootstrapOperationPersistenceError('STATE');
     return record;
   }
 
-  async function write(previous: string | null, record: BootstrapOperationRecord) {
+  async function write(previous: string | null, record: BootstrapOperationRecord, receipt = false) {
     const raw = JSON.stringify(record);
-    parse(raw);
+    parse(raw, receipt);
     const { acquired, observed } = await storage.compareAndSet(
       previous,
       raw,
@@ -65,16 +70,25 @@ export function createBootstrapOperationPersistence(
     throw new BootstrapOperationPersistenceError('OUTCOME_UNKNOWN');
   }
 
-  function restore(raw: string | null, session: SessionDto, publicationBytes: Uint8Array) {
+  function restore(
+    raw: string | null,
+    session: SessionDto,
+    publicationBytes: Uint8Array,
+    receipt = false,
+  ) {
     requireContext(session);
     if (raw === null) return null;
-    const record = parse(raw);
+    const record = parse(raw, receipt);
     const prepared = restorePreparedInitialBootstrap(record, publicationBytes);
     return { record, prepared, raw };
   }
 
   return {
-    async create(prepared: PreparedInitialBootstrap, session: SessionDto) {
+    async create(
+      prepared: PreparedInitialBootstrap,
+      session: SessionDto,
+      previous: string | null = null,
+    ) {
       requireContext(session);
       if (
         prepared.request.account !== context.account ||
@@ -83,8 +97,19 @@ export function createBootstrapOperationPersistence(
       ) {
         throw new BootstrapOperationPersistenceError('INVALID_INPUT');
       }
+      if (previous !== null) {
+        const unsent = parse(previous, true);
+        if (
+          unsent.status !== 'prepared' ||
+          unsent.sessionId === context.sessionId ||
+          unsent.operationId === prepared.request.operationId ||
+          unsent.candidateDigest !== prepared.candidateDigest
+        ) {
+          throw new BootstrapOperationPersistenceError('STATE');
+        }
+      }
       const record = {
-        version: 1,
+        format: 'bootstrap-operation-v1',
         account: context.account,
         device: context.device,
         sessionId: context.sessionId,
@@ -94,19 +119,19 @@ export function createBootstrapOperationPersistence(
         candidateDigest: prepared.candidateDigest,
         status: 'prepared',
       } satisfies BootstrapOperationRecord;
-      const result = await write(null, record);
-      return { ...result, record };
+      return write(previous, record);
     },
-    async read(session: SessionDto, publicationBytes: Uint8Array) {
-      return restore(await storage.read(), session, publicationBytes);
+    async read(session: SessionDto, publicationBytes: Uint8Array, receipt = false) {
+      return restore(await storage.read(), session, publicationBytes, receipt);
     },
     restore,
     async transition(
       expectedRaw: string,
       prepared: PreparedInitialBootstrap,
       transition: Transition,
+      receipt = false,
     ) {
-      const current = parse(expectedRaw);
+      const current = parse(expectedRaw, receipt);
       const { request, candidateDigest } = prepared;
       if (
         request.account !== current.account ||
@@ -127,9 +152,9 @@ export function createBootstrapOperationPersistence(
       }
       const next: BootstrapOperationRecord =
         transition.status === 'rejected'
-          ? { ...current, version: 2, status: transition.status, code: transition.code }
-          : { ...current, version: 1, status: transition.status };
-      return write(expectedRaw, next);
+          ? { ...current, status: transition.status, code: transition.code }
+          : { ...current, status: transition.status };
+      return write(expectedRaw, next, receipt);
     },
   };
 }

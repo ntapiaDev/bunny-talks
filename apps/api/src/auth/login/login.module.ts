@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import type { DynamicModule, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { Module, RequestMethod } from '@nestjs/common';
 import { Database } from '../../shared/database/database.js';
@@ -24,6 +25,9 @@ export class LoginModule implements NestModule {
             new LoginService(
               config
                 ? {
+                    decoyKey: createHmac('sha256', config.hmacKey)
+                      .update('bunny-talks/authentication/v1/decoy-key')
+                      .digest(),
                     credentials: new PostgresLoginCredentials(database.client),
                     limits: new PostgresLoginLimits(database.client, config),
                     sessions: new PostgresSessionRepository(database.client),
@@ -37,8 +41,10 @@ export class LoginModule implements NestModule {
   }
 
   public configure(consumer: MiddlewareConsumer): void {
-    consumer
-      .apply(jsonBodyPolicy(undefined, 8), exactJsonRoutePolicy('/v1/auth/login', ['POST']))
-      .forRoutes({ path: 'v1/auth/login', method: RequestMethod.ALL });
+    for (const path of ['v1/auth/login', 'v1/auth/login/descriptor']) {
+      consumer
+        .apply(jsonBodyPolicy(undefined, 8, true), exactJsonRoutePolicy(`/${path}`, ['POST']))
+        .forRoutes({ path, method: RequestMethod.ALL });
+    }
   }
 }

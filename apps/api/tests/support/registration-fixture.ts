@@ -1,16 +1,17 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DynamicModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { RegistrationPrepare, RegistrationReceiptInput } from '@bunny-talks/validation';
 import { AppModule } from '../../src/app.module.js';
+import type { PostgresEmailRegistration } from '../../src/auth/registration/postgres-email-registration.js';
 import type { RegistrationEmailTransport } from '../../src/auth/registration/postgres-email-registration.js';
 import {
   registrationEmailTransport,
   RegistrationModule,
-  registrationPasswordBlocklist,
 } from '../../src/auth/registration/registration.module.js';
 import type { RegistrationConfig } from '../../src/auth/registration/registration-config.js';
 import { readRegistrationConfig } from '../../src/auth/registration/registration-config.js';
-import type { PasswordBlocklist } from '../../src/auth/registration/registration-policy.js';
 import { configureHttpTransport } from '../../src/http-transport.js';
 
 /** Fixtures exist exclusively in tests and cannot be enabled by server environment variables. */
@@ -47,7 +48,6 @@ export function registrationTestConfig(): RegistrationConfig {
 export async function registrationApplication(
   url: string,
   transport: CapturingRegistrationEmail,
-  blocklist: PasswordBlocklist,
   config = registrationTestConfig(),
 ): Promise<NestExpressApplication> {
   const root = AppModule.register({
@@ -65,8 +65,6 @@ export async function registrationApplication(
     if (typeof provider !== 'function' && 'provide' in provider) {
       if (provider.provide === registrationEmailTransport)
         return { provide: provider.provide, useValue: transport };
-      if (provider.provide === registrationPasswordBlocklist)
-        return { provide: provider.provide, useValue: blocklist };
     }
     return provider;
   });
@@ -84,4 +82,38 @@ export async function registrationApplication(
     await app.close();
     throw error;
   }
+}
+
+export function registrationInstallation() {
+  const secret = randomBytes(32);
+  try {
+    return {
+      installation: `i1.${randomUUID()}.${secret.toString('base64url')}`,
+      installationCommitment: createHash('sha256').update(secret).digest('base64url'),
+    };
+  } finally {
+    secret.fill(0);
+  }
+}
+
+export function registrationRequest(email: string, installation = registrationInstallation()) {
+  return { email, installationCommitment: installation.installationCommitment };
+}
+
+export async function preparedRegistration(
+  service: Pick<PostgresEmailRegistration, 'prepare'>,
+  proof: RegistrationPrepare,
+) {
+  const descriptor = await service.prepare(proof);
+  return {
+    ...proof,
+    descriptor,
+    operationId: randomUUID(),
+    credentialSecret: randomBytes(32).toString('base64url'),
+  };
+}
+
+export function registrationReceipt(input: RegistrationReceiptInput): RegistrationReceiptInput {
+  const { email, token, installation, descriptor, operationId } = input;
+  return { email, token, installation, descriptor, operationId };
 }

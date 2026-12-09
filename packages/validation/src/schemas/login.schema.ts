@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { credentialDescriptorSchema, credentialSecretSchema } from './credential.schema.js';
 import { loginEmailSchema } from './email.schema.js';
 import { installationSchema, sessionCandidatesSchema } from './session.schema.js';
 
@@ -21,6 +22,11 @@ export const loginSchema = z.strictObject({
 
 export type LoginInput = z.infer<typeof loginSchema>;
 
-export const installationLoginSchema = loginSchema.merge(installationSchema).extend({
+export const loginDescriptorRequestSchema = z.strictObject({ email: loginEmailSchema });
+
+export const installationLoginSchema = installationSchema.extend({
+  email: loginEmailSchema,
+  descriptor: credentialDescriptorSchema,
+  credentialSecret: credentialSecretSchema,
   candidates: sessionCandidatesSchema,
 });

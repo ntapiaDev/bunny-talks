@@ -1,29 +1,35 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { sessionIsActive } from '../../../src/auth/sessions/postgres-session-repository.js';
+import { sessionIsActive } from '../../../src/auth/sessions/session-lifecycle.js';
 import { parseOpaqueToken, parseSessionToken } from '../../../src/auth/sessions/session-token.js';
 
 describe('opaque session tokens', () => {
-  it('parses canonical historical access and domain-separates rotating secrets', () => {
+  it('rejects historical access and domain-separates rotating secrets', () => {
     const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const secret = 'A'.repeat(43);
-    const historical = `s1.${id}.${secret}`;
-    const access = parseSessionToken(`s2.${id}.${secret}`);
+    const token = `a1.${id}.${secret}`;
+    const access = parseSessionToken(token);
     const refresh = `f1.${id}.${secret}`;
-    expect(parseSessionToken(historical)).toMatchObject({ id, version: 's1' });
-    expect(access).toMatchObject({ id, version: 's2' });
+    for (const prefix of ['s1', 's2']) {
+      expect(() => parseSessionToken(`${prefix}.${id}.${secret}`)).toThrow('INVALID_SESSION');
+    }
+    expect(access).toMatchObject({ id });
+    expect(access.hash).toEqual(
+      createHash('sha256').update('a1\0').update(Buffer.from(secret, 'base64url')).digest(),
+    );
     expect(access.hash).not.toEqual(parseOpaqueToken(refresh, 'f1').hash);
     expect(() => parseSessionToken(refresh)).toThrow('INVALID_SESSION');
-    for (const token of [
+    for (const malformed of [
       id,
-      historical + '=',
-      historical.toUpperCase(),
+      token + '=',
+      token.toUpperCase(),
       '',
       null,
-      historical.slice(0, -1) + '!',
+      token.slice(0, -1) + '!',
     ])
-      expect(() => parseSessionToken(token)).toThrow('INVALID_SESSION');
-    const noncanonical = `s1.${id}.${Buffer.alloc(32).toString('base64url').slice(0, -1)}B`;
+      expect(() => parseSessionToken(malformed)).toThrow('INVALID_SESSION');
+    const noncanonical = `a1.${id}.${Buffer.alloc(32).toString('base64url').slice(0, -1)}B`;
     expect(() => parseSessionToken(noncanonical)).toThrow('INVALID_SESSION');
   });
   it('enforces exact absolute and idle boundaries', () => {
@@ -32,13 +38,13 @@ describe('opaque session tokens', () => {
       revokedAt: null,
       createdAt: new Date(0),
       lastSeenAt: new Date(10),
-      expiresAt: new Date(100),
-      idleTimeoutMs: 20,
+      expiresAt: new Date(5000),
+      idleTimeoutSeconds: 1,
     };
-    expect(sessionIsActive(row, new Date(29))).toBe(true);
-    expect(sessionIsActive(row, new Date(30))).toBe(false);
-    expect(sessionIsActive({ ...row, idleTimeoutMs: null }, new Date(100))).toBe(false);
-    expect(sessionIsActive({ ...row, idleTimeoutMs: null }, new Date(99))).toBe(true);
+    expect(sessionIsActive(row, new Date(1009))).toBe(true);
+    expect(sessionIsActive(row, new Date(1010))).toBe(false);
+    expect(sessionIsActive({ ...row, idleTimeoutSeconds: 10 }, new Date(5000))).toBe(false);
+    expect(sessionIsActive({ ...row, idleTimeoutSeconds: 10 }, new Date(4999))).toBe(true);
     expect(sessionIsActive(row, new Date(9))).toBe(false);
   });
   it('sanitizes native random failures', async () => {

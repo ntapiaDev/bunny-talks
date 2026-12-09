@@ -131,9 +131,17 @@ describe('first-device bootstrap protocol composition', () => {
     });
     const { request } = candidate;
     expect(
-      vaultBootstrapSchema.parse({ ...candidate, password: 'fixture-password' }).request,
+      vaultBootstrapSchema.parse({
+        ...candidate,
+        descriptor: { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) },
+        credentialSecret: 'A'.repeat(43),
+        originSessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        installation: `i1.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.${'A'.repeat(43)}`,
+      }).request,
     ).toEqual(request);
-    expect(vaultBootstrapReceiptSchema.parse(candidate)).toEqual(candidate);
+    expect(vaultBootstrapReceiptSchema.safeParse({ ...candidate, receiptVersion: 1 }).success).toBe(
+      false,
+    );
     expect(Buffer.from(request.publicationBase64Url, 'base64url')).toEqual(bytes);
 
     const context = {
@@ -142,7 +150,7 @@ describe('first-device bootstrap protocol composition', () => {
       sessionId: 'd8c49125-e0fb-4a9e-bdc2-09c57ad4382a',
     };
     const raw = JSON.stringify({
-      version: 1,
+      format: 'bootstrap-operation-v1',
       account: context.account,
       device: context.device,
       sessionId: context.sessionId,
@@ -317,7 +325,7 @@ describe('first-device bootstrap protocol composition', () => {
   it('restores the journaled operation only with its independent context and exact publication digest', async () => {
     const operation = await prepared();
     const record = {
-      version: 1,
+      format: 'bootstrap-operation-v1',
       account: 'account-fixture',
       device: 'device-fixture',
       sessionId: 'd8c49125-e0fb-4a9e-bdc2-09c57ad4382a',
@@ -335,6 +343,9 @@ describe('first-device bootstrap protocol composition', () => {
     };
     const saved = parseBootstrapOperationRecord(JSON.stringify(record), context);
     expect(saved).toBeDefined();
+    expect(
+      parseBootstrapOperationRecord(JSON.stringify({ ...record, receiptVersion: 1 }), context),
+    ).toBeUndefined();
     expect(restorePreparedInitialBootstrap(saved!, publication)).toEqual(operation);
     expect(
       parseBootstrapOperationRecord(JSON.stringify(record), { ...context, device: 'other-device' }),

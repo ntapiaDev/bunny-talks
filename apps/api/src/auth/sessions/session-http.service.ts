@@ -19,6 +19,7 @@ export function sessionDto(snapshot: SessionCredentialSnapshot): SessionDto {
   return {
     ...sessionIdentityDto(snapshot.session),
     credentialRevision: snapshot.credentialRevision,
+    credentialDescriptor: snapshot.credentialDescriptor,
   };
 }
 
@@ -27,7 +28,7 @@ export class SessionHttpService {
   public constructor(
     private readonly repository: Pick<
       PostgresSessionRepository,
-      'read' | 'readWithCredentialRevision' | 'revokeCurrent'
+      'read' | 'readWithCredentialRevision'
     >,
   ) {}
   public async authenticate(token: string): Promise<SessionState> {
@@ -35,8 +36,5 @@ export class SessionHttpService {
   }
   public async read(token: string): Promise<SessionDto> {
     return sessionDto(await this.repository.readWithCredentialRevision(token));
-  }
-  public async revokeCurrent(token: string): Promise<void> {
-    await this.repository.revokeCurrent(token);
   }
 }

@@ -194,10 +194,13 @@ describe('mobile architecture boundaries', () => {
       ['createAccountVault', 6],
       ['createAccountVaultWithCredential', 7],
       ['createPasswordKeyEnvelope', 5],
+      ['deriveAuthenticationSecret', 3],
       ['derivePasswordWrappingKey', 3],
+      ['openAccountVaultForAuthentication', 5],
       ['openAccountVaultWithPassword', 4],
       ['openPasswordKeyEnvelope', 4],
       ['rewrapAccountVaultPassword', 6],
+      ['rewrapAccountVaultWithCredential', 7],
     ]);
     for (const file of [...sourceFiles, ...qualificationFiles]) {
       imports(file, false, true, (specifier, declaration) => {

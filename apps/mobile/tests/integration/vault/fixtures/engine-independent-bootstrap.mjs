@@ -46,10 +46,14 @@ const { validateIdentityKeyPairs } = await import('@bunny-talks/crypto-engine/id
 const engine = await import('@bunny-talks/crypto-engine');
 assert.deepEqual(Object.keys(engine), ['validateIdentityKeyPairs']);
 assert.equal(engine.validateIdentityKeyPairs, validateIdentityKeyPairs);
-const { createAccountVault, openAccountVaultWithPassword, openAccountVaultWithRecoveryKey } =
+const { nobleArgon2idProvider, openAccountVaultWithPassword, openAccountVaultWithRecoveryKey } =
   await import('@bunny-talks/crypto-backup');
-const { decodeRecoveryPayloadV1, serializeRecoveryPayloadV1 } =
-  await import('@bunny-talks/crypto-backup/experimental');
+const {
+  createAccountVaultWithCredential,
+  decodeRecoveryPayloadV1,
+  openAccountVaultForAuthentication,
+  serializeRecoveryPayloadV1,
+} = await import('@bunny-talks/crypto-backup/experimental');
 const { createInitialDeviceBootstrapWorkflow } =
   await import('../../../../src/vault/bootstrap/initial-device-bootstrap-workflow.ts');
 const { createBootstrapCapabilityAuthority } =
@@ -104,9 +108,11 @@ const identity = {
 const encoded = serializeRecoveryPayloadV1({ identity, archiveKeys: [] });
 assert(encoded.ok);
 let counter = 0;
-const publication = await createAccountVault(
+const descriptor = { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) };
+const prepared = await createAccountVaultWithCredential(
   vector.context,
   vector.password,
+  JSON.stringify(descriptor),
   recoveryKey,
   encoded.bytes,
   {
@@ -115,6 +121,13 @@ const publication = await createAccountVault(
     },
   },
 );
+const { publication, credentialSecret } = prepared;
+const expectedSecret = Buffer.from(
+  credentialSecret.buffer,
+  credentialSecret.byteOffset,
+  32,
+).toString('base64url');
+credentialSecret.fill(0);
 const digest = createHash('sha256').update(publication).digest('base64url');
 const context = {
   ...vector.context,
@@ -127,6 +140,7 @@ const session = {
   sessionId: context.sessionId,
   deviceState: 'pending',
   credentialRevision: '17',
+  credentialDescriptor: descriptor,
   expiresAt: '2099-12-16T12:00:00.000Z',
 };
 const binding = { ...vector.context, publicationDigest: digest };
@@ -172,10 +186,20 @@ const local = authority.issue({
   bootstrapOperationMetadata: metadata,
   async verifyActivationPassword(input) {
     assert.deepEqual(input.publicationBytes, publication);
-    attest(
-      await openAccountVaultWithPassword(input.publicationBytes, input.password, vector.context),
+    const opened = await openAccountVaultForAuthentication(
+      input.publicationBytes,
+      input.password,
+      input.credentialDescriptor,
+      vector.context,
+      nobleArgon2idProvider,
     );
-    return { method: 'account-vault-v1-password-open', ...binding };
+    attest(opened);
+    assert(opened.credentialSecret);
+    return {
+      method: 'account-vault-v1-password-open',
+      ...binding,
+      credentialSecret: opened.credentialSecret,
+    };
   },
   async verifyRecoveryKey(input) {
     assert.deepEqual(input.publicationBytes, publication);
@@ -190,12 +214,21 @@ const local = authority.issue({
   },
 });
 let activation;
+let currentSession = session;
 let requests = 0;
 const workflow = createInitialDeviceBootstrapWorkflow({
   recognizesLocalCapability: authority.recognizes,
   randomUuid: () => '77c612cf-753d-455a-9862-69059bab610a',
   session: {
-    withValidatedSession: (callback) => callback({ session, sessionToken: 'fixture' }, () => {}),
+    withValidatedSession: (callback) =>
+      callback(
+        {
+          session: currentSession,
+          sessionToken: 'fixture',
+          installation: `i1.${context.sessionId}.${'A'.repeat(43)}`,
+        },
+        () => {},
+      ),
   },
   recoveryBackupConfirmation: {
     async confirmRecoveryBackup(input) {
@@ -210,7 +243,12 @@ const workflow = createInitialDeviceBootstrapWorkflow({
         throw new Error('fixture response lost');
       }
       assert.equal(path, '/v1/vault/bootstrap/receipt');
-      assert.deepEqual(body, { request: activation.request, candidateDigest: digest });
+      assert.deepEqual(body, {
+        installation: activation.installation,
+        originSessionId: context.sessionId,
+        request: activation.request,
+        candidateDigest: digest,
+      });
       return {
         status: 200,
         body: {
@@ -240,6 +278,8 @@ try {
   assert.equal(requests, 0);
   assert.deepEqual(await workflow.activate(input), { status: 'emission-uncertain' });
   assert.equal(activation.candidateDigest, digest);
+  assert.equal(activation.credentialSecret, expectedSecret);
+  assert(!Object.hasOwn(activation, 'password'));
   assert.equal(
     activation.request.publicationBase64Url,
     Buffer.from(publication).toString('base64url'),
@@ -256,6 +296,8 @@ try {
       return { publicationBytes: publication, operationMetadata: raw };
     },
   });
+  currentSession = { ...session, sessionId: '51e09e36-3264-44b4-b07c-8e2ead46197b' };
+  await assert.rejects(workflow.replayActivation(input), { code: 'INVALID_INPUT' });
   assert.deepEqual(await workflow.recoverReceipt({ context, local: cold }), {
     status: 'committed',
     source: 'server',

@@ -29,9 +29,8 @@ CRYPTO_QUALIFICATION_MARKERS = (
     b"@open-e2ee/signal-protocol-sdk", b"account-vault-v1.json",
     b"key-envelope-recovery.json", b"native-vault-v1.json", _runtime.CRYPTO_MARKER.strip().encode(),
 )
-CRYPTO_SOURCES = {_runtime.CRYPTO_ENTRY.removeprefix("qualification/"),
-                  "crypto/diagnostics/native-argon2-diagnostics.ts",
-                  "crypto/diagnostics/native-vault-diagnostics.ts"}
+CRYPTO_SOURCES = {_runtime.CRYPTO_ENTRY.removeprefix("qualification/"), "https/password-range.ts"}
+CRYPTO_NATIVE_MARKERS = (b"executeFixturePasswordRange", b"qualificationStoreAccessGroup")
 CERTIFICATE_PAYLOAD = re.compile(
     rb"-----BEGIN (?:(?:(?:TRUSTED|X509) )?CERTIFICATE|(?:[A-Z0-9]+ )*PRIVATE KEY)-----"
     rb"(?:\r?\n|(?:\\r)?\\n)[A-Za-z0-9+/]{32}"
@@ -119,7 +118,7 @@ def check_generated(ios, *, bundle_id=BUNDLE_ID, resources=True):
         check_resources(ios)
 
 
-def check_pod_settings(settings):
+def check_pod_settings(settings, *, crypto=False):
     targets = {entry["target"]: entry["buildSettings"] for entry in settings}
     for name in ("ApplicationHttps", "ExpoSQLite"):
         check(targets[name].get("CONFIGURATION") == "Release", "pod-configuration")
@@ -138,6 +137,7 @@ def check_pod_settings(settings):
         )
     )
     check("BUNNY_HTTPS_QUALIFICATION" not in flags, "qualification-flags")
+    check(bool(re.search(r"\bBUNNY_IOS_PASSWORD_RANGE_FIXTURE\b", flags)) == crypto, "crypto-fixture-flags")
     check(
         not re.search(
             r"BUNNY_HTTPS_URLSESSION_QUALIFICATION|CURL_STATICLIB|libcurl|openssl|(?:^|\s)-l(?:curl|ssl|crypto)\b",
@@ -229,7 +229,7 @@ def inspect_release(
     if crypto:
         check(bundle_id == _runtime.CRYPTO_BUNDLE_ID and laboratory_sources is None, "crypto-inspection-profile")
         laboratory_sources = CRYPTO_SOURCES
-    check_pod_settings(json.loads(pod_settings.read_bytes()))
+    check_pod_settings(json.loads(pod_settings.read_bytes()), crypto=crypto)
     check_bundle_sources(source_map, laboratory_sources=laboratory_sources)
     apps = list((derived / "Build/Products/Release-iphonesimulator").glob("*.app"))
     if not apps:
@@ -295,8 +295,10 @@ def inspect_release(
               and "Foundation.framework/Foundation" in dependencies, "standard-transport-symbols")
     diagnostic_fields = rb"qualificationReason|qualificationStatus|qualificationBytes"
     instrumented_profile = rb"https-qualification/standard-json|BunnyHttpsStandardJson"
-    check(not re.search(diagnostic_fields + b"|" + instrumented_profile, binary.read_bytes()),
-              "qualification-marker")
+    binary_bytes = binary.read_bytes()
+    check(not re.search(diagnostic_fields + b"|" + instrumented_profile, binary_bytes), "qualification-marker")
+    check(all((marker in binary_bytes) == crypto for marker in CRYPTO_NATIVE_MARKERS),
+          "crypto-native-markers")
     js_forbidden = (
         diagnostic_fields + b"|" + instrumented_profile
         if laboratory_sources is None
@@ -315,7 +317,8 @@ def inspect_release(
         "linkMapSha256": digest(maps[0]),
         "ats": "default",
         "transport": "urlsession",
-        "qualificationFlagsResourcesAndDiagnostics": "absent-in-checked-scope",
+        "qualificationFlagsResourcesAndDiagnostics": (
+            "crypto-synthetic-only" if crypto else "absent-in-checked-scope"),
         "sqlcipherReleaseFlags": True, "secureStoreInPodfileLock": True,
     }
     if crypto:
@@ -331,6 +334,7 @@ def main():
     commands.add_parser("generated").add_argument("--crypto-synthetic", action="store_true")
     commands.add_parser("urlsession-sources")
     pods = commands.add_parser("pods")
+    pods.add_argument("--crypto-synthetic", action="store_true")
     pods.add_argument("pod_settings", type=Path)
     release = commands.add_parser("release")
     release.add_argument("--crypto-synthetic", action="store_true")
@@ -348,7 +352,7 @@ def main():
             check_urlsession_sources(MOBILE)
             result = {"verdict": "PASS", "scope": "https-standard-sources", "httpsRuntime": "NOT_RUN"}
         elif args.mode == "pods":
-            check_pod_settings(json.loads(args.pod_settings.read_bytes()))
+            check_pod_settings(json.loads(args.pod_settings.read_bytes()), crypto=crypto)
             result = {"verdict": "PASS", "scope": "release-pod-settings"}
         else:
             result = inspect_release(args.derived, args.source_map, args.pod_settings,

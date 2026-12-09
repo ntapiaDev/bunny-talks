@@ -13,28 +13,52 @@ describe('protected repository request identity', () => {
     getKey: (id: string) => (id === 'test-1' ? key : undefined),
   };
 
-  it('uses Node HMAC-SHA-256 over a domain separated, unambiguous tuple', () => {
-    const fields = ['ordinary-password-change', 'account', null, '1', 'opaque verifier'];
-    const actual = fingerprintRequest(keys, 'test-1', fields);
-    expect(actual).toEqual(
-      createHmac('sha256', key)
-        .update(JSON.stringify(['bunny-talks/vault-repository/request/v1', 'test-1', ...fields]))
-        .digest(),
-    );
-    expect(equalFingerprints(actual, fingerprintRequest(keys, 'test-1', fields))).toBe(true);
-    for (let index = 0; index < fields.length; index++) {
-      const changed = [...fields];
-      changed[index] = 'different';
-      expect(equalFingerprints(actual, fingerprintRequest(keys, 'test-1', changed))).toBe(false);
-    }
-    expect(
-      equalFingerprints(
-        fingerprintRequest(keys, 'test-1', ['a', 'bc']),
-        fingerprintRequest(keys, 'test-1', ['ab', 'c']),
-      ),
-    ).toBe(false);
-    expect(equalFingerprints(actual, new Uint8Array(31))).toBe(false);
-  });
+  it.each(['initial-publication', 'ordinary-password-change'] as const)(
+    'uses Node HMAC-SHA-256 over the %s V1 domain and exact tuple',
+    (kind) => {
+      const fields = ['operation', 'account', null, '1', 'candidate commitment'];
+      const actual = fingerprintRequest(keys, 'test-1', kind, fields);
+      expect(actual).toEqual(
+        createHmac('sha256', key)
+          .update(
+            JSON.stringify([
+              `bunny-talks/vault-operation/${kind}/fingerprint/v1`,
+              'test-1',
+              ...fields,
+            ]),
+          )
+          .digest(),
+      );
+      expect(equalFingerprints(actual, fingerprintRequest(keys, 'test-1', kind, fields))).toBe(
+        true,
+      );
+      expect(
+        equalFingerprints(
+          actual,
+          fingerprintRequest(
+            keys,
+            'test-1',
+            kind === 'initial-publication' ? 'ordinary-password-change' : 'initial-publication',
+            fields,
+          ),
+        ),
+      ).toBe(false);
+      for (let index = 0; index < fields.length; index++) {
+        const changed = [...fields];
+        changed[index] = 'different';
+        expect(equalFingerprints(actual, fingerprintRequest(keys, 'test-1', kind, changed))).toBe(
+          false,
+        );
+      }
+      expect(
+        equalFingerprints(
+          fingerprintRequest(keys, 'test-1', kind, ['a', 'bc']),
+          fingerprintRequest(keys, 'test-1', kind, ['ab', 'c']),
+        ),
+      ).toBe(false);
+      expect(equalFingerprints(actual, new Uint8Array(31))).toBe(false);
+    },
+  );
 
   it('fails closed on missing, short or invalid keys without including input in the error', () => {
     expect(() => requireFingerprintKey(keys, 'missing')).toThrow('KEY_UNAVAILABLE');
@@ -45,6 +69,7 @@ describe('protected repository request identity', () => {
           getKey: () => createSecretKey(randomBytes(31)),
         },
         'short',
+        'ordinary-password-change',
         ['private-input'],
       ),
     ).toThrow(/^KEY_UNAVAILABLE$/);

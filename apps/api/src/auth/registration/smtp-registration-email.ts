@@ -5,7 +5,7 @@ import { parseOpaqueToken } from '../sessions/session-token.js';
 import type { RegistrationEmailTransport } from './postgres-email-registration.js';
 import { SmtpNotSubmittedError } from './postgres-email-registration.js';
 import type { RegistrationConfig } from './registration-config.js';
-import { RegistrationError } from './registration-policy.js';
+import { RegistrationError } from './registration-error.js';
 
 /** Real SMTP only. TLS certificate verification is mandatory, including in development. */
 export class SmtpRegistrationEmail implements RegistrationEmailTransport {

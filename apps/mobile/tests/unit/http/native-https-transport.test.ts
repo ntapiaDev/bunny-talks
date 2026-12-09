@@ -12,7 +12,10 @@ import {
 import type { HttpTransport } from '../../../src/shared/http/application-http';
 import * as applicationHttp from '../../../src/shared/http/application-http';
 import { createApplicationHttpClient } from '../../../src/shared/http/application-http';
-import { createNativeHttpsTransport } from '../../../src/shared/http/native-https-transport';
+import {
+  createNativeHttpsTransport,
+  createNativePasswordRangeTransport,
+} from '../../../src/shared/http/native-https-transport';
 
 vi.mock('expo', () => ({ registerRootComponent: vi.fn(), requireNativeModule: vi.fn() }));
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, Text: vi.fn() }));
@@ -53,6 +56,30 @@ function setup() {
 }
 
 describe('native HTTPS transport adapter', () => {
+  it('uses the dedicated reservation and exposes only the prefix to the password-range bridge', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { native, controller } = setup();
+      const reservePasswordRange = vi.fn(() => 'range-id');
+      const executePasswordRange = vi.fn(() => new Promise<never>(() => {}));
+      const lookup = createNativePasswordRangeTransport(() => ({
+        ...native,
+        reservePasswordRange,
+        executePasswordRange,
+      }));
+      const pending = lookup('ABCDE', controller.signal);
+      expect(reservePasswordRange).toHaveBeenCalledExactlyOnceWith();
+      expect(executePasswordRange).toHaveBeenCalledExactlyOnceWith('range-id', 'ABCDE');
+      expect(native.reserve).not.toHaveBeenCalled();
+      expect(native.execute).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      await expect(pending).resolves.toEqual({ ok: false, kind: 'timeout' });
+      expect(native.cancel).toHaveBeenCalledExactlyOnceWith('range-id');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([new Uint8Array([42]), new Uint8Array([42]).buffer])(
     'passes request policy and returns the complete byte array without a copy',
     async (bytes) => {

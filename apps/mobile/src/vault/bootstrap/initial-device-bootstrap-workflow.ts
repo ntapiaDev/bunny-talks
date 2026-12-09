@@ -1,4 +1,6 @@
 import type { SessionDto } from '@bunny-talks/contracts';
+import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
+import type { CredentialDescriptor } from '@bunny-talks/validation';
 import { loginSchema } from '@bunny-talks/validation';
 import type { BootstrapSessionAccess } from '../../auth/sessions/session-workflow';
 import type { ApplicationHttpResponse } from '../../shared/http/application-http';
@@ -91,6 +93,9 @@ type ActiveOperation = {
   readonly journal: Journal;
   readonly metadata: BootstrapOperationMetadataStore;
   readonly bearerToken: string;
+  readonly installation: string;
+  readonly descriptor: CredentialDescriptor;
+  readonly sessionId: string;
   readonly expiresAt: number;
   readonly requireRevalidation: () => void;
 };
@@ -130,6 +135,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
       source: Source,
       sessionDto: SessionDto,
     ) => Promise<Outcome>,
+    receiptOnly = false,
   ): Promise<Outcome> {
     if (busy) throw new InitialBootstrapWorkflowError('OPERATION_BUSY');
     const { local } = input;
@@ -157,13 +163,19 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
         if (
           dto.accountId !== context.account ||
           dto.deviceId !== context.device ||
-          dto.sessionId !== context.sessionId
+          (!receiptOnly && dto.sessionId !== context.sessionId)
         )
           throw new InitialBootstrapWorkflowError('INVALID_INPUT');
         const operation = {
-          journal: createBootstrapOperationPersistence(metadata, context),
+          journal: createBootstrapOperationPersistence(metadata, {
+            ...context,
+            sessionId: dto.sessionId,
+          }),
           metadata,
           bearerToken: current.sessionToken,
+          sessionId: dto.sessionId,
+          installation: current.installation,
+          descriptor: dto.credentialDescriptor,
           expiresAt: Date.parse(dto.expiresAt),
           requireRevalidation,
         };
@@ -176,19 +188,51 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
     }
   }
 
+  async function verifyForActivation(
+    operation: ActiveOperation,
+    local: LocalBootstrapAttempt,
+    input: Parameters<LocalBootstrapAttempt['verifyActivationPassword']>[0],
+  ) {
+    const proof = await local.verifyActivationPassword({
+      ...input,
+      credentialDescriptor: JSON.stringify(operation.descriptor),
+    });
+    const secret = proof?.credentialSecret;
+    if (!(secret instanceof Uint8Array) || secret.length !== 32) {
+      secret?.fill(0);
+      throw new InitialBootstrapWorkflowError('INVALID_STATE');
+    }
+    try {
+      return { proof, credentialSecret: encodeBase64Url(secret) };
+    } finally {
+      secret.fill(0);
+    }
+  }
+
   async function emit(
     operation: ActiveOperation,
     prepared: PreparedInitialBootstrap,
     raw: string,
-    action: { password: string } | { receipt: true },
+    action: { credentialSecret: string } | { originSessionId: string },
   ): Promise<Outcome> {
     operation.metadata.assertAvailable();
-    const receipt = 'receipt' in action;
+    const receipt = 'originSessionId' in action;
     if (operation.expiresAt <= Date.now()) {
       return { status: receipt ? 'receipt-unavailable' : 'not-sent' };
     }
     const body = {
-      ...(receipt ? {} : { password: action.password }),
+      ...(receipt
+        ? {
+            installation: operation.installation,
+            originSessionId: action.originSessionId,
+          }
+        : {
+            credentialSecret: action.credentialSecret,
+            descriptor: operation.descriptor,
+            installation: operation.installation,
+            originSessionId: operation.sessionId,
+          }),
+
       request: prepared.request,
       candidateDigest: prepared.candidateDigest,
     };
@@ -229,6 +273,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
         raw,
         prepared,
         status === 'rejected' ? { status, code: result.result.code } : { status },
+        receipt,
       );
       operation.metadata.assertAvailable();
       if (saved.status === 'not-written') return { status: 'emission-uncertain' };
@@ -272,18 +317,21 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
               throw new InitialBootstrapWorkflowError('INVALID_STATE');
             }
             const { journal, metadata } = operation;
-            if (await journal.read(dto, publication)) {
+            const previous = await journal.read(dto, publication, true);
+            // Only a preparation that could never have been emitted can change origin here.
+            if (
+              previous &&
+              (previous.record.status !== 'prepared' || previous.record.sessionId === dto.sessionId)
+            ) {
               throw new InitialBootstrapWorkflowError('INVALID_STATE');
             }
             const { account, vaultId } = context;
-            const proof = {
-              ...(await local.verifyActivationPassword({
-                account,
-                vaultId,
-                publicationBytes: Uint8Array.from(publication),
-                password,
-              })),
-            };
+            const { proof, credentialSecret } = await verifyForActivation(operation, local, {
+              account,
+              vaultId,
+              publicationBytes: Uint8Array.from(publication),
+              password,
+            });
             metadata.assertAvailable();
             if (!recoveryKey) throw new InitialBootstrapWorkflowError('INVALID_STATE');
             let operationId: string;
@@ -311,7 +359,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
             }
             let raw: string;
             try {
-              const saved = await journal.create(prepared, dto);
+              const saved = await journal.create(prepared, dto, previous?.raw);
               if (saved.status !== 'saved') return { status: 'not-sent' };
               const emitting = await journal.transition(saved.raw, prepared, {
                 status: 'emission-uncertain',
@@ -322,7 +370,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
               if (error instanceof LocalStoreCloseError) throw error;
               return { status: 'not-sent' };
             }
-            return emit(operation, prepared, raw, { password });
+            return emit(operation, prepared, raw, { credentialSecret });
           },
         );
       } finally {
@@ -331,29 +379,42 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
     },
 
     recoverReceipt(input: BootstrapInput<ReceiptMetadata>): Promise<Outcome> {
-      return run(input, snapshotReceiptSource, async (operation, _context, source, dto) => {
-        const { journal } = operation;
-        let saved: Awaited<ReturnType<Journal['read']>>;
-        if ('readAttempt' in source) {
-          const existing = await source.readAttempt();
-          saved = journal.restore(existing.operationMetadata, dto, existing.publicationBytes);
-        } else {
-          saved = await journal.read(dto, source.publication);
-        }
-        if (!saved) throw new InitialBootstrapWorkflowError('OPERATION_NOT_FOUND');
-        operation.metadata.assertAvailable();
-        const { record } = saved;
-        if (record.status === 'committed') return { status: 'committed', source: 'local-journal' };
-        if (record.status === 'rejected') {
-          return {
-            status: 'rejected',
-            source: 'local-journal',
-            ...(record.version === 2 ? { code: record.code } : {}),
-          };
-        }
-        if (record.status === 'prepared') return { status: 'not-sent' };
-        return emit(operation, saved.prepared, saved.raw, { receipt: true });
-      });
+      return run(
+        input,
+        snapshotReceiptSource,
+        async (operation, _context, source, dto) => {
+          const { journal } = operation;
+          let saved: Awaited<ReturnType<Journal['read']>>;
+          if ('readAttempt' in source) {
+            const existing = await source.readAttempt();
+            saved = journal.restore(
+              existing.operationMetadata,
+              dto,
+              existing.publicationBytes,
+              true,
+            );
+          } else {
+            saved = await journal.read(dto, source.publication, true);
+          }
+          if (!saved) throw new InitialBootstrapWorkflowError('OPERATION_NOT_FOUND');
+          operation.metadata.assertAvailable();
+          const { record } = saved;
+          if (record.status === 'committed')
+            return { status: 'committed', source: 'local-journal' };
+          if (record.status === 'rejected') {
+            return {
+              status: 'rejected',
+              source: 'local-journal',
+              code: record.code,
+            };
+          }
+          if (record.status === 'prepared') return { status: 'not-sent' };
+          return emit(operation, saved.prepared, saved.raw, {
+            originSessionId: record.sessionId,
+          });
+        },
+        true,
+      );
     },
 
     async replayActivation(
@@ -374,7 +435,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
           if (!saved || saved.record.status === 'committed' || saved.record.status === 'rejected') {
             throw new InitialBootstrapWorkflowError('INVALID_STATE');
           }
-          const proof = await local.verifyActivationPassword({
+          const { proof, credentialSecret } = await verifyForActivation(operation, local, {
             account: context.account,
             vaultId: context.vaultId,
             publicationBytes: Uint8Array.from(publication),
@@ -396,7 +457,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
             if (error instanceof LocalStoreCloseError) throw error;
             return { status: 'not-sent' };
           }
-          return emit(operation, saved.prepared, raw, { password });
+          return emit(operation, saved.prepared, raw, { credentialSecret });
         },
       );
     },

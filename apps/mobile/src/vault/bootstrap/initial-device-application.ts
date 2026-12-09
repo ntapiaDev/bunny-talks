@@ -1,12 +1,15 @@
 import * as Crypto from 'expo-crypto';
-import { registrationCompleteSchema, registrationRequestSchema } from '@bunny-talks/validation';
+import { createPasswordCheck } from '../../auth/password-check.js';
 import { createExpoSessionPersistence } from '../../auth/sessions/expo-session-storage.js';
 import type { SessionValidationStep } from '../../auth/sessions/session-workflow.js';
 import {
   createSessionWorkflow,
   SessionValidationProgress,
 } from '../../auth/sessions/session-workflow.js';
-import { createMobileApplicationHttpClient } from '../../shared/http/http-composition.js';
+import {
+  createMobileApplicationHttpClient,
+  mobilePasswordRange,
+} from '../../shared/http/http-composition.js';
 import type {
   InitialBootstrapContext,
   OperationJournalDiscovery,
@@ -84,12 +87,20 @@ export function createInitialDeviceApplication(config: {
   readonly recoveryBackupConfirmation: CancellableRecoveryConfirmation;
 }) {
   const http: ApplicationHttp = createMobileApplicationHttpClient(config);
+  const passwordCheck = createPasswordCheck((prefix, signal) =>
+    mobilePasswordRange(prefix, signal),
+  );
   const persistence = createExpoSessionPersistence(config.origin);
   const sessions = createSessionWorkflow((request) => http.request(request), persistence, {
     random: (bytes) => {
       Crypto.getRandomValues(bytes);
     },
     uuid: () => Crypto.randomUUID(),
+    passwordApproved: passwordCheck.approved,
+    async deriveCredential(password, descriptor) {
+      const { deriveMobileCredential } = await import('../../auth/expo-credential.js');
+      return deriveMobileCredential(password, descriptor);
+    },
   });
   let owner: AttemptOwner | undefined;
   let localInitializer: Promise<OpenLocalBootstrap> | undefined;
@@ -97,7 +108,6 @@ export function createInitialDeviceApplication(config: {
   let activeOperation: Promise<unknown> | undefined;
   let closePromise: Promise<void> | undefined;
   let closeFailure: Error | undefined;
-  const registrations = new Set<Promise<unknown>>();
 
   const requireOpen = () => {
     if (closePromise) throw codedError('INITIAL_DEVICE_APPLICATION_CLOSED');
@@ -293,60 +303,26 @@ export function createInitialDeviceApplication(config: {
     return attempt.cleanup;
   };
 
-  const runRegistration = <T>(work: () => Promise<T>): Promise<T> => {
-    requireOpen();
-    const operation = Promise.resolve()
-      .then(() => {
-        requireOpen();
-        return work();
-      })
-      .finally(() => {
-        registrations.delete(operation);
-      });
-    registrations.add(operation);
-    return operation;
-  };
-
   return {
-    async requestEmailVerification(input: unknown) {
+    checkNewPassword(password: string) {
       requireOpen();
-      const parsed = registrationRequestSchema.safeParse(input);
-      if (!parsed.success) throw codedError('INVALID_REGISTRATION_INPUT');
-      return runRegistration(async () => {
-        const response = await http.requestWithStatus({
-          path: '/v1/auth/registration/request',
-          method: 'POST',
-          body: parsed.data,
-          expectedStatuses: [202],
-        });
-        if (
-          !response.body ||
-          typeof response.body !== 'object' ||
-          (response.body as { status?: unknown }).status !== 'accepted'
-        ) {
-          throw codedError('INVALID_REGISTRATION_RESPONSE');
-        }
-        return { status: 'accepted' as const };
-      });
+      return passwordCheck.check(password);
+    },
+    confirmNewPassword(password: string) {
+      requireOpen();
+      return passwordCheck.confirm(password);
+    },
+    cancelPasswordCheck: passwordCheck.cancel,
+    async requestEmailVerification(input: unknown) {
+      if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
+      return runOperation(() => sessions.requestRegistration(input));
     },
 
-    async completeEmailVerification(input: unknown) {
-      requireOpen();
-      const parsed = registrationCompleteSchema.safeParse(input);
-      if (!parsed.success) throw codedError('INVALID_REGISTRATION_INPUT');
-      return runRegistration(async () => {
-        const response = await http.requestWithStatus({
-          path: '/v1/auth/registration/complete',
-          method: 'POST',
-          body: parsed.data,
-          expectedStatuses: [200],
-        });
-        const body = response.body as { status?: unknown } | undefined;
-        if (!body || body.status !== 'account-created') {
-          throw codedError('INVALID_REGISTRATION_RESPONSE');
-        }
-        return { status: 'account-created' as const };
-      });
+    async completeEmailVerification(input: unknown, retry?: { readonly confirmed: true }) {
+      if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
+      const result = await runOperation(() => sessions.completeRegistration(input, retry));
+      passwordCheck.cancel();
+      return result;
     },
 
     async login(input: unknown) {
@@ -521,7 +497,17 @@ export function createInitialDeviceApplication(config: {
             const initialize = await loadLocalInitializer();
             requireCurrent();
             if (observe) step = 'local-crypto';
-            const opening = initialize(context, access);
+            const request =
+              access.mode === 'create'
+                ? await sessions.bootstrapSession.withValidatedSession(async (current) => {
+                    return {
+                      ...access,
+                      credentialDescriptor: JSON.stringify(current.session.credentialDescriptor),
+                    };
+                  })
+                : access;
+            requireCurrent();
+            const opening = initialize(context, request);
             // The initializer takes its working copy synchronously before its first await.
             if (key instanceof Uint8Array) key.fill(0);
             key = undefined;
@@ -611,12 +597,9 @@ export function createInitialDeviceApplication(config: {
     abandonLocalAttempt,
 
     close() {
+      passwordCheck.cancel();
       closePromise ??= Promise.resolve().then(async () => {
-        const results = await Promise.allSettled([
-          abandonLocalAttempt(),
-          activeOperation,
-          ...registrations,
-        ]);
+        const results = await Promise.allSettled([abandonLocalAttempt(), activeOperation]);
         // Operation outcomes remain available through their own promises. Only cleanup can fail close.
         const cleanup = results[0];
         if (cleanup.status === 'rejected') throw cleanup.reason;

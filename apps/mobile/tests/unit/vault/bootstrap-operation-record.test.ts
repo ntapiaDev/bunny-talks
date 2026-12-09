@@ -22,20 +22,19 @@ const binding = {
   expectedCredentialRevision: '9223372036854775807',
   candidateDigest: 'A'.repeat(43),
 };
-const v1 = { version: 1, ...binding, status: 'emission-uncertain' };
-const v2 = { version: 2, ...binding, status: 'rejected', code: 'INVALID_PUBLICATION' };
-const canonical = JSON.stringify(v1);
+const pending = { format: 'bootstrap-operation-v1', ...binding, status: 'emission-uncertain' };
+const rejected = { ...pending, status: 'rejected', code: 'INVALID_PUBLICATION' };
+const canonical = JSON.stringify(pending);
 
 it.each([
-  ['largest V1', v1, 706, 'operation-prepared-or-uncertain'],
-  ['legacy rejection', { ...v1, status: 'rejected' }, 696, 'terminal-historical'],
-  ['conflict', { ...v1, status: 'conflict' }, 696, 'terminal-historical'],
-  ['largest V2', v2, 725, 'terminal-historical'],
+  ['uncertain', pending, 'operation-prepared-or-uncertain'],
+  ['conflict', { ...pending, status: 'conflict' }, 'terminal-historical'],
+  ['rejected', rejected, 'terminal-historical'],
 ] as const)(
   'reads the canonical %s journal through persistence and discovery',
-  (_scenario, record, length, status) => {
+  (_scenario, record, status) => {
     const raw = JSON.stringify(record);
-    expect(raw).toHaveLength(length);
+
     expect(parseBootstrapOperationRecord(raw, context)).toEqual(record);
     expect(classifyOperationJournal(storeContext, sessionId, raw)).toEqual({
       status,
@@ -47,22 +46,29 @@ it.each([
 it.each([
   ['invalid JSON', '{', 'partial'],
   ['incomplete binding', '{}', 'partial'],
-  ['empty session', JSON.stringify({ ...v1, sessionId: '' }), 'partial'],
+  ['empty session', JSON.stringify({ ...pending, sessionId: '' }), 'partial'],
   [
     'missing digest with session',
-    JSON.stringify({ ...v1, candidateDigest: undefined }),
+    JSON.stringify({ ...pending, candidateDigest: undefined }),
     'divergent',
   ],
-  ['different session', JSON.stringify({ ...v1, sessionId: binding.operationId }), 'divergent'],
-  ['different account', JSON.stringify({ ...v1, account: 'different' }), 'divergent'],
-  ['different device', JSON.stringify({ ...v1, device: 'different' }), 'divergent'],
-  ['different vault', JSON.stringify({ ...v1, vaultId: `${'A'.repeat(21)}Q` }), 'divergent'],
+  ['different account', JSON.stringify({ ...pending, account: 'different' }), 'divergent'],
+  ['different device', JSON.stringify({ ...pending, device: 'different' }), 'divergent'],
+  ['different vault', JSON.stringify({ ...pending, vaultId: `${'A'.repeat(21)}Q` }), 'divergent'],
   ['noncanonical whitespace', `${canonical} `, 'divergent'],
   ['duplicate field', canonical.replace('{', '{"version":1,'), 'divergent'],
-  ['unknown field', JSON.stringify({ ...v1, extra: true }), 'divergent'],
-  ['unknown version', JSON.stringify({ ...v1, version: 3 }), 'divergent'],
-  ['V2 without code', JSON.stringify({ ...v2, code: undefined }), 'divergent'],
-  ['unsupported V2 code', JSON.stringify({ ...v2, code: 'IDEMPOTENCY_MISMATCH' }), 'divergent'],
+  ['unknown field', JSON.stringify({ ...pending, extra: true }), 'divergent'],
+  [
+    'unknown or obsolete format',
+    JSON.stringify({ ...pending, format: undefined, version: 2, receiptVersion: 2 }),
+    'divergent',
+  ],
+  ['rejection without code', JSON.stringify({ ...rejected, code: undefined }), 'divergent'],
+  [
+    'unsupported rejection code',
+    JSON.stringify({ ...rejected, code: 'IDEMPOTENCY_MISMATCH' }),
+    'divergent',
+  ],
   ['noncanonical journal at the limit', canonical.padEnd(4096), 'divergent'],
 ] as const)('refuses %s consistently', (_scenario, raw, status) => {
   expect(parseBootstrapOperationRecord(raw, context)).toBeUndefined();

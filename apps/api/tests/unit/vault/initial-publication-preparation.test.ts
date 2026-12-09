@@ -35,13 +35,14 @@ function fixture() {
     vault,
     transaction,
     request,
+    origin: { deviceId: randomUUID(), sessionId: randomUUID() },
     digest: publicationDigest(Buffer.from(vector.publication)),
   };
 }
 describe('initial publication preparation for trusted transaction composition', () => {
   it('snapshots the strict request and exact decoded bytes without opening a transaction', () => {
     const f = fixture();
-    const prepared = f.vault.prepareInitialPublication(f.request, f.digest);
+    const prepared = f.vault.prepareInitialPublication(f.request, f.digest, f.origin);
     const id = f.request.operationId;
     f.request.operationId = randomUUID();
     f.request.publicationBase64Url = 'e30';
@@ -49,6 +50,7 @@ describe('initial publication preparation for trusted transaction composition', 
     expect(Buffer.from(prepared.candidate.bytes).toString()).toBe(vector.publication);
     expect(prepared.candidate.digest).toBe(f.digest);
     expect(prepared.identity.kind).toBe('initial-publication');
+    expect(prepared.fields.slice(-3)).toEqual([f.origin.deviceId, f.origin.sessionId, f.digest]);
     expect(f.transaction).not.toHaveBeenCalled();
   });
   it.each(['extra-field', 'digest', 'structure', 'context'] as const)(
@@ -67,7 +69,7 @@ describe('initial publication preparation for trusted transaction composition', 
           : kind === 'structure'
             ? publicationDigest(Buffer.from('{}'))
             : f.digest;
-      expect(() => f.vault.prepareInitialPublication(request, digest)).toThrow(
+      expect(() => f.vault.prepareInitialPublication(request, digest, f.origin)).toThrow(
         kind === 'extra-field' ? 'INVALID_INPUT' : 'INVALID_PUBLICATION',
       );
       expect(f.transaction).not.toHaveBeenCalled();

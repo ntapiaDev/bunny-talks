@@ -13,15 +13,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../scripts/local-env.mjs';
 import { createHttpApplication } from '../../../src/application.js';
+import { credentialFields } from '../../../src/auth/credential-v1.js';
 import { PostgresSessionRepository } from '../../../src/auth/sessions/postgres-session-repository.js';
 import { SessionModule } from '../../../src/auth/sessions/session.module.js';
-import { SessionHttpService } from '../../../src/auth/sessions/session-http.service.js';
 import { readHttpConfig } from '../../../src/config.js';
 import { configureHttpTransport } from '../../../src/http-transport.js';
 import { Database } from '../../../src/shared/database/database.js';
 import { DatabaseModule } from '../../../src/shared/database/database.module.js';
 import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
-import { legacySessionFixture } from '../../support/legacy-session-fixture.js';
+import { issuedSessionFixture } from '../../support/issued-session-fixture.js';
+import { fixtureDescriptor } from '../../support/login-fixture.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';
 import { fixtureBodyLimit, HttpInputFixtureModule } from './fixtures/http-input-fixture.js';
 
@@ -79,10 +80,15 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     const accountId = `http-fixture:${randomUUID()}`;
     await client.account.create({ data: { id: accountId } });
     await client.passwordCredential.create({
-      data: { accountId, verifier: 'fixture-verifier-not-a-password', revision: 1n },
+      data: {
+        accountId,
+        verifier: 'fixture-verifier-not-a-password',
+        revision: 1n,
+        ...credentialFields(fixtureDescriptor),
+      },
     });
     const date = options.expired ? new Date(Date.now() - 31 * 86400000) : new Date();
-    const result = await legacySessionFixture(client, accountId, undefined, date);
+    const result = await issuedSessionFixture(client, accountId, date);
     secrets.push(result.token);
     if (options.authorized) {
       // Trusted storage fixture only. No HTTP API may set server authorization.
@@ -153,8 +159,18 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
   });
   it('keeps registration unavailable without SMTP configuration while preserving public input validation', async () => {
     for (const [action, body] of [
-      ['request', { email: 'a@example.com' }],
-      ['complete', { email: 'a@example.com', token: 'invalid', password: 'long enough password' }],
+      ['request', { email: 'a@example.com', installationCommitment: 'A'.repeat(43) }],
+      [
+        'complete',
+        {
+          email: 'a@example.com',
+          token: 'invalid',
+          installation: `i1.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.${'A'.repeat(43)}`,
+          operationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          descriptor: { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) },
+          credentialSecret: 'A'.repeat(43),
+        },
+      ],
     ] as const) {
       const response = await call(`/v1/auth/registration/${action}`, {
         method: 'POST',
@@ -182,7 +198,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
       expect(JSON.parse(response.body)).toEqual({ error: { code: 'UNAUTHORIZED' } });
     }
   });
-  it('rejects the right session ID with an incorrect canonical secret', async () => {
+  it('rejects the right access operation ID with an incorrect canonical secret', async () => {
     const f = await fixture();
     await unauthorized(
       await call('/v1/session', {
@@ -211,14 +227,10 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
   });
   it('rejects inactivity expiration without extending the session', async () => {
     const f = await fixture();
-    const idle = await legacySessionFixture(
-      client,
-      f.accountId,
-      undefined,
-      new Date(Date.now() - 2000),
-      10000,
-      1000,
-    );
+    const idle = await issuedSessionFixture(client, f.accountId, new Date(Date.now() - 2000), {
+      absoluteMs: 10000,
+      idleSeconds: 1,
+    });
     await unauthorized(await call('/v1/session', { token: idle.token }));
     expect(
       (await client.session.findUniqueOrThrow({ where: { id: idle.session.id } })).lastSeenAt,
@@ -230,7 +242,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
   });
   it('rejects revoked sessions', async () => {
     const f = await fixture();
-    await repository.revokeCurrent(f.token);
+    await client.session.update({ where: { id: f.session.id }, data: { revokedAt: new Date() } });
     await unauthorized(await call('/v1/session', { token: f.token }));
   });
   it('rejects revoked devices', async () => {
@@ -252,6 +264,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
         deviceState: authorized ? 'authorized' : 'pending',
         expiresAt: f.session.expiresAt.toISOString(),
         credentialRevision: '1',
+        credentialDescriptor: fixtureDescriptor,
       });
       const stored = await client.session.findUniqueOrThrow({ where: { id: f.session.id } });
       expect(stored.lastSeenAt).toEqual(f.session.lastSeenAt);
@@ -310,47 +323,6 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
       ).status,
     ).toBe(400);
   });
-  it('revokes only the current session, preserving other sessions, devices and authorization', async () => {
-    const a = await fixture({ authorized: true });
-    const b = await fixture();
-    const second = await legacySessionFixture(client, a.accountId, a.session.deviceId);
-    const otherDevice = await legacySessionFixture(client, a.accountId);
-    const response = await call('/v1/session', { method: 'DELETE', token: a.token });
-    expect(response.status).toBe(204);
-    expect(await response.text()).toBe('');
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    await unauthorized(await call('/v1/session', { token: a.token }));
-    await unauthorized(await call('/v1/session', { token: a.token, method: 'DELETE' }));
-    for (const token of [second.token, otherDevice.token, b.token])
-      expect((await call('/v1/session', { token })).status).toBe(200);
-    const device = await client.device.findUniqueOrThrow({ where: { id: a.session.deviceId } });
-    expect(device.revokedAt).toBeNull();
-    expect(device.authorizedAt).not.toBeNull();
-  });
-  it('checks revocation again under the mutation lock', async () => {
-    const f = await fixture();
-    const service = app.get(SessionHttpService);
-    const revoke = service.revokeCurrent.bind(service);
-    const spy = vi.spyOn(service, 'revokeCurrent').mockImplementationOnce(async (token) => {
-      await repository.revokeCurrent(token);
-      await revoke(token);
-    });
-    try {
-      await unauthorized(await call('/v1/session', { token: f.token, method: 'DELETE' }));
-    } finally {
-      spy.mockRestore();
-    }
-  });
-  it('serializes simultaneous HTTP revocations: only one succeeds', async () => {
-    const f = await fixture();
-    const responses = await Promise.all([
-      call('/v1/session', { token: f.token, method: 'DELETE' }),
-      call('/v1/session', { token: f.token, method: 'DELETE' }),
-    ]);
-    expect(responses.map((response) => response.status).sort()).toEqual([204, 401]);
-    await Promise.all(responses.map((response) => response.arrayBuffer()));
-    await unauthorized(await call('/v1/session', { token: f.token }));
-  });
   it('allows the coherent read before revocation commits and rejects the next read', async () => {
     const f = await fixture();
     let release!: () => void;
@@ -389,33 +361,6 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     }
     expect((await call('/v1/session', { token: f.token })).status).toBe(200);
   });
-  it('reports transaction lock timeouts as uncertain, never as invalid credentials', async () => {
-    const f = await fixture();
-    let release!: () => void;
-    let reached!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const ready = new Promise<void>((resolve) => {
-      reached = resolve;
-    });
-    const transaction = client.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${f.accountId} FOR UPDATE`;
-      reached();
-      await gate;
-    });
-    await ready;
-    const start = performance.now();
-    try {
-      const response = await call('/v1/session', { token: f.token, method: 'DELETE' });
-      expect(response.status).toBe(503);
-      expect(await response.json()).toEqual({ error: { code: 'OUTCOME_UNKNOWN' } });
-      expect(performance.now() - start).toBeGreaterThanOrEqual(900);
-    } finally {
-      release();
-      await transaction;
-    }
-  });
   it('disables caching, CORS and implicit HEAD/OPTIONS and ignores forwarded headers', async () => {
     const f = await fixture();
     const response = await call('/v1/session', {
@@ -431,10 +376,10 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     expect(response.headers.get('etag')).toBeNull();
     expect(response.headers.get('access-control-allow-origin')).toBeNull();
     expect(app.getHttpAdapter().getInstance().get('trust proxy')).toBe(false);
-    for (const method of ['HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH']) {
+    for (const method of ['HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE']) {
       const rejected = await call('/v1/session', { token: f.token, method });
       expect(rejected.status).toBe(405);
-      expect(rejected.headers.get('allow')).toBe('GET, DELETE');
+      expect(rejected.headers.get('allow')).toBe('GET');
       await rejected.arrayBuffer();
     }
   });
@@ -527,10 +472,10 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
           )
         ).status,
       ).toBe(413);
-      for (const method of ['HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH']) {
+      for (const method of ['HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE']) {
         const response = await call(path, { method });
         expect(response.status).toBe(405);
-        expect(response.headers.get('allow')).toBe(path === '/health/live' ? 'GET' : 'GET, DELETE');
+        expect(response.headers.get('allow')).toBe('GET');
         await response.arrayBuffer();
       }
     },
@@ -550,7 +495,7 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
     }
     for (const path of ['/v1/session/', '/V1/session']) {
       const f = await fixture();
-      for (const method of ['GET', 'HEAD', 'DELETE']) {
+      for (const method of ['GET', 'HEAD']) {
         const response = await call(path, { method });
         expect(response.status).toBe(401);
         await response.arrayBuffer();
@@ -565,10 +510,8 @@ describe('real Nest HTTP and PostgreSQL 18.7', () => {
         expect(response.status).toBe(404);
         await response.arrayBuffer();
       }
-      const revoked = await call(path, { method: 'DELETE', token: f.token });
-      expect(revoked.status).toBe(204);
-      await revoked.arrayBuffer();
-      await unauthorized(await call(path, { token: f.token }));
+      expect((await call(path, { method: 'DELETE', token: f.token })).status).toBe(404);
+      expect((await call(path, { token: f.token })).status).toBe(200);
     }
     for (const path of ['/health/live/extra', '/v1/session/extra']) {
       const response = await call(path);

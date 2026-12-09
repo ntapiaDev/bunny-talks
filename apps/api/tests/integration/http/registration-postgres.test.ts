@@ -1,26 +1,29 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import process from 'node:process';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { credentialDescriptorSchema } from '@bunny-talks/validation';
 import type { PrismaClient } from '../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../scripts/local-env.mjs';
-import { verifyPassword } from '../../../src/auth/password-verifier.js';
+import { verifyCredentialSecret } from '../../../src/auth/password-verifier.js';
 import { PostgresEmailRegistration } from '../../../src/auth/registration/postgres-email-registration.js';
 import { PostgresRegistrationLimits } from '../../../src/auth/registration/postgres-registration-limits.js';
-import type { PasswordBlocklist } from '../../../src/auth/registration/registration-policy.js';
-import { RegistrationError } from '../../../src/auth/registration/registration-policy.js';
+import { RegistrationError } from '../../../src/auth/registration/registration-error.js';
 import { generateOpaqueToken } from '../../../src/auth/sessions/session-token.js';
 import { expectKnownLengthResponse } from '../../support/known-length-response.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';
 import {
   CapturingRegistrationEmail,
   registrationApplication,
+  registrationInstallation,
+  registrationReceipt as receipt,
+  registrationRequest,
   registrationTestConfig,
 } from '../../support/registration-fixture.js';
 
 loadLocalEnv();
 const path = '/v1/auth/registration';
-const password = '  exact HTTP registration e\u0301 😀 password  ';
+const originalPassword = '  exact HTTP registration e\u0301 😀 password  ';
 
 describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
   let db: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -28,15 +31,15 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
   let app: NestExpressApplication;
   let base: string;
   let transport: CapturingRegistrationEmail;
-  let policyUnavailable = false;
-  const blocklist: PasswordBlocklist = {
-    async isBlocked(value) {
-      if (policyUnavailable) throw new Error(`policy fixture secret ${value}`);
-      return value === 'known compromised password';
-    },
-  };
+  const installations = new Map<string, ReturnType<typeof registrationInstallation>>();
+  function forEmail(email: string) {
+    const canonical = email.toLowerCase();
+    const existing = installations.get(canonical) ?? registrationInstallation();
+    installations.set(canonical, existing);
+    return existing;
+  }
   const logs: string[] = [];
-  const secrets: string[] = [password];
+  const secrets: string[] = [originalPassword];
   let output: ReturnType<typeof vi.spyOn>;
   let errors: ReturnType<typeof vi.spyOn>;
   beforeAll(async () => {
@@ -57,11 +60,10 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     db = await createTestDatabase();
     client = db.createClient();
     transport = new CapturingRegistrationEmail();
-    app = await registrationApplication(db.url, transport, blocklist);
+    app = await registrationApplication(db.url, transport);
     base = await app.getUrl();
   }, 30000);
   beforeEach(async () => {
-    policyUnavailable = false;
     transport.unavailable = false;
     transport.uncertain = false;
     await client.registrationBudget.deleteMany();
@@ -77,6 +79,16 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     }
   });
   async function post(action: string, body: unknown, origin = base) {
+    if (
+      action === 'request' &&
+      body &&
+      typeof body === 'object' &&
+      Object.keys(body).length === 1 &&
+      'email' in body &&
+      typeof body.email === 'string'
+    ) {
+      body = registrationRequest(body.email, forEmail(body.email));
+    }
     return fetch(`${origin}${path}/${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -92,7 +104,16 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     const message = transport.messages.at(-1)!;
     expect(message.to).toBe(email);
     secrets.push(message.token);
-    return { email, token: message.token, password };
+    return prepare(email, message.token);
+  }
+  async function prepare(email: string, token: string, origin = base) {
+    const proof = { email, token, installation: forEmail(email).installation };
+    const response = await post('prepare', proof, origin);
+    expect(response.status).toBe(200);
+    const descriptor = credentialDescriptorSchema.parse(await response.json());
+    const credentialSecret = randomBytes(32).toString('base64url');
+    secrets.push(credentialSecret, proof.installation);
+    return { ...proof, descriptor, credentialSecret, operationId: randomUUID() };
   }
   async function failure(response: Response, status: number, code: string) {
     expect(response.status).toBe(status);
@@ -173,7 +194,7 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
           expect(row.submissionState).toBe('uncertain');
           expect(transport.messages).toHaveLength(submitted + 1);
           const token = transport.messages.at(-1)!.token;
-          const completed = await post('complete', { email, token, password });
+          const completed = await post('complete', await prepare(email, token));
           expect(completed.status).toBe(200);
           expect(await completed.json()).toEqual({ status: 'account-created' });
         }
@@ -197,7 +218,7 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     await failure(await post('request', body), 400, 'BAD_REQUEST');
     expect(transport.messages.length).toBe(count);
   });
-  it('creates the verified account, original email and Argon2id verifier atomically without device/session/vault', async () => {
+  it('creates the verified account, original email and Argon2id verifier with the designated pending device and without session or vault', async () => {
     const input = await intention();
     const before = await client.account.count();
     const response = await post('complete', { ...input, email: input.email.toLowerCase() });
@@ -213,10 +234,9 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     const credential = await client.passwordCredential.findUniqueOrThrow({
       where: { accountId: identity.accountId },
     });
-    expect(await verifyPassword(password, credential.verifier)).toBe(true);
+    expect(await verifyCredentialSecret(input.credentialSecret, credential.verifier)).toBe(true);
     for (const count of [
       await client.session.count(),
-      await client.device.count(),
       await client.vaultState.count(),
       await client.vaultPublication.count(),
       await client.vaultOperation.count(),
@@ -228,6 +248,13 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     });
     expect(stored.accountId).toBe(identity.accountId);
     expect(stored.completedAt).not.toBeNull();
+    expect(
+      await client.device.findUniqueOrThrow({ where: { id: stored.bootstrapDeviceId! } }),
+    ).toMatchObject({
+      accountId: identity.accountId,
+      installationId: input.installation.split('.')[1],
+      authorizedAt: null,
+    });
   });
   it('returns identical acknowledgements for existing identity, case variants and pending requests without extra sends', async () => {
     const input = await intention();
@@ -244,7 +271,7 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     expect(transport.messages.length).toBe(sent);
   });
   it('suppresses concurrent case variants atomically across two real API instances', async () => {
-    const second = await registrationApplication(db.url, transport, blocklist);
+    const second = await registrationApplication(db.url, transport);
     try {
       const email = `${randomUUID()}@Example.com`;
       const sent = transport.messages.length;
@@ -279,59 +306,66 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     const expired = new PostgresEmailRegistration(
       client,
       transport,
-      blocklist,
       () => new Date(Date.now() - 1800001),
     );
     const email = `${randomUUID()}@example.com`;
-    await expired.requestVerification(email);
+    await expired.requestVerification(registrationRequest(email, forEmail(email)));
     await failure(
-      await post('complete', { email, token: transport.messages.at(-1)!.token, password }),
+      await post('complete', {
+        ...input,
+        email,
+        installation: forEmail(email).installation,
+        token: transport.messages.at(-1)!.token,
+      }),
       400,
       'INVALID_VERIFICATION',
     );
   });
-  it('rejects short, oversized UTF-8, invalid Unicode and compromised passwords without consuming proof', async () => {
+  it('rejects legacy bodies and duplicates before a credential can be created', async () => {
     const input = await intention();
-    for (const value of [
-      'too short',
-      '😀'.repeat(257),
-      '\ud800'.repeat(15),
-      'known compromised password',
-    ]) {
-      await failure(
-        await post('complete', { ...input, password: value }),
-        422,
-        'PASSWORD_REJECTED',
-      );
-    }
-    const row = await client.emailRegistration.findUniqueOrThrow({
-      where: { id: input.token.split('.')[1]! },
+    const before = await client.account.count();
+    await failure(
+      await post('complete', {
+        email: input.email,
+        token: input.token,
+        password: originalPassword,
+      }),
+      400,
+      'BAD_REQUEST',
+    );
+    const duplicate = await fetch(`${base}${path}/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input).replace('"version":1', '"version":1,"version":1'),
     });
-    expect(row.accountId).toBeNull();
-  });
-  it('fails closed when compromise checking is unavailable, then allows retry', async () => {
-    const input = await intention();
-    policyUnavailable = true;
-    await failure(await post('complete', input), 503, 'PASSWORD_CHECK_UNAVAILABLE');
-    policyUnavailable = false;
-    expect((await post('complete', input)).status).toBe(200);
+    await failure(duplicate, 400, 'BAD_REQUEST');
+    await failure(
+      await post('complete', { ...input, credentialSecret: 'A'.repeat(42) + 'B' }),
+      400,
+      'BAD_REQUEST',
+    );
+    await failure(
+      await post('complete', { ...input, installation: registrationInstallation().installation }),
+      400,
+      'INVALID_VERIFICATION',
+    );
+    expect(await client.account.count()).toBe(before);
   });
   it('replays a lost response after app restart without rechecking password or mutating its verifier', async () => {
     const input = await intention();
     expect((await post('complete', input)).status).toBe(200);
     const before = await client.passwordCredential.findMany();
-    policyUnavailable = true;
-    const second = await registrationApplication(db.url, transport, blocklist);
+    const second = await registrationApplication(db.url, transport);
     try {
-      const replay = await post('complete', input, await second.getUrl());
+      const replay = await post('receipt', receipt(input), await second.getUrl());
       expect(replay.status).toBe(200);
       expect(await replay.json()).toEqual({ status: 'account-created' });
       const changed = await post(
         'complete',
-        { ...input, password: 'another long password' },
+        { ...input, credentialSecret: randomBytes(32).toString('base64url') },
         await second.getUrl(),
       );
-      expect(changed.status).toBe(200);
+      expect(changed.status).toBe(409);
       expect(await client.passwordCredential.findMany()).toEqual(before);
     } finally {
       await second.close();
@@ -341,10 +375,10 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     const input = await intention();
     const before = await client.account.count();
     const responses = await Promise.all([post('complete', input), post('complete', input)]);
-    for (const response of responses) {
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ status: 'account-created' });
-    }
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(await (await post('receipt', receipt(input))).json()).toEqual({
+      status: 'account-created',
+    });
     expect(await client.account.count()).toBe(before + 1);
   });
   it('distinguishes global SMTP unavailability from admission and hides an uncertain submission', async () => {
@@ -375,7 +409,7 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
   });
   it('limits requests by the actual socket source despite spoofed forwarding headers', async () => {
     const config = registrationTestConfig();
-    const limited = await registrationApplication(db.url, transport, blocklist, {
+    const limited = await registrationApplication(db.url, transport, {
       ...config,
       limits: { ...config.limits, requestsPerSource: 2 },
     });
@@ -385,7 +419,7 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
         const response = await fetch(`${origin}${path}/request`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `192.0.2.${index}` },
-          body: JSON.stringify({ email: `${randomUUID()}@example.com` }),
+          body: JSON.stringify(registrationRequest(`${randomUUID()}@example.com`)),
         });
         expect(response.status).toBe(index < 2 ? 202 : 429);
         await response.arrayBuffer();
@@ -437,7 +471,7 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     } finally {
       spy.mockRestore();
     }
-    const replay = await post('complete', input);
+    const replay = await post('receipt', receipt(input));
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual({ status: 'account-created' });
   });
@@ -447,8 +481,8 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     expect((await post('complete', completed)).status).toBe(200);
     const config = registrationTestConfig();
     const limits = new PostgresRegistrationLimits(client, config);
-    for (let count = 0; count < config.limits.hashesPerMinute * 2 - 1; count++)
-      await (await limits.acquire('policy')).release();
+    for (let count = 0; count < config.limits.hashesPerMinute - 1; count++)
+      await (await limits.acquire('complete')).release();
 
     // Historical rows can still exist in deployments upgraded from the previous admission policy.
     const startedAt = new Date();
@@ -469,13 +503,13 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
       'INVALID_VERIFICATION',
     );
     expect(await client.receiptBudget.count()).toBe(0);
-    const replay = await post('complete', completed);
+    const replay = await post('receipt', receipt(completed));
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual({ status: 'account-created' });
     expect(await client.account.count()).toBe(count);
   });
-  it('protects transport boundaries, methods and routing aliases on both new routes', async () => {
-    for (const action of ['request', 'complete']) {
+  it('protects transport boundaries, methods and routing aliases on all registration routes', async () => {
+    for (const action of ['request', 'prepare', 'complete', 'receipt']) {
       for (const alias of [
         `${path}/${action}/`,
         `${path.toUpperCase()}/${action}`,
@@ -517,7 +551,6 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
       '/v1/vault',
       '/v1/devices',
       '/v1/accounts',
-      '/v1/auth/registration/receipt',
     ])
       expect((await fetch(`${base}${route}`, { method: 'POST' })).status).toBe(404);
   });
@@ -557,7 +590,7 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
   });
   it('pads unknown, pending, existing and uncertain-delivery requests to the same configured floor', async () => {
     const config = { ...registrationTestConfig(), requestFloorMs: 200 };
-    const padded = await registrationApplication(db.url, transport, blocklist, config);
+    const padded = await registrationApplication(db.url, transport, config);
     try {
       const origin = await padded.getUrl();
       const email = `${randomUUID()}@example.com`;
@@ -572,7 +605,9 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
       await request();
       const token = transport.messages.at(-1)!.token;
       await request();
-      expect((await post('complete', { email, token, password }, origin)).status).toBe(200);
+      expect((await post('complete', await prepare(email, token, origin), origin)).status).toBe(
+        200,
+      );
       await request();
       transport.uncertain = true;
       const start = performance.now();

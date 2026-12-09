@@ -192,7 +192,8 @@ describe('architectural dependency boundaries', () => {
       'auth/password-verifier.ts',
       'auth/verified-login.ts',
       'auth/authentication-error.ts',
-      'auth/registration/registration-policy.ts',
+      'auth/registration/registration-error.ts',
+      'auth/credential-v1.ts',
       'auth/reauthentication/reauthentication-intent.ts',
       'auth/sessions/session-token.ts',
       'auth/sessions/session-lifecycle.ts',
@@ -283,6 +284,7 @@ describe('architectural dependency boundaries', () => {
     const reauthentication = join(auth, 'reauthentication');
     const bootstrapAuthFiles = [
       'authentication-error.ts',
+      'credential-v1.ts',
       'password-verifier.ts',
       'sessions/postgres-session-repository.ts',
       'sessions/session-authentication.ts',

@@ -1,5 +1,6 @@
 """Exercise the C1 workflow and worker without invoking Apple tooling."""
 
+from contextlib import nullcontext
 import importlib.util
 import json
 import os
@@ -27,6 +28,24 @@ PID = 2468
 SECRET = "fixture-token-private-abcdef"
 BINARY = b"synthetic Mach-O"
 BUNDLE = b"synthetic Hermes bundle"
+KEYCHAIN_GROUP = "ABCDE12345.fr.bunnytalks.mobile.cryptoqualification"
+
+
+def receiver_snapshot():
+    cases = runtime.PASSWORD_RANGE_CASES
+    connections = [{"id": number, "destination": "A", "tls": "TLSv1.3", "closedAtMs": 3000}
+                   for number in range(len(cases))]
+    events = []
+    for number, name in enumerate(cases):
+        events.append({"path": name, "destination": "A", "passwordRangeRequest": True,
+                       "connectionId": number if name != "cut-reused" else number - 1,
+                       "startedAtMs": 1000 if name == "deadline" else 2600,
+                       "closed": True, "finished": name not in ("deadline", "cancel", "cut-after-headers", "cut-reused"),
+                       "responseStarted": name != "cut-reused", "headersSent": name != "cut-reused",
+                       "configuredFraming": "chunked" if name == "oversize" else "length",
+                       "responseStatus": 307 if name == "redirect" else 200,
+                       "fixtureCut": name in ("cut-after-headers", "cut-reused")})
+    return {"events": events, "connections": connections, "overflow": False}
 
 
 def workflow_shell(name, workflow=WORKFLOW):
@@ -40,7 +59,6 @@ class FakeTools:
         self.home = home
         self.fault = fault
         self.bundle_id = bundle_id
-        self.scratch = scratch
         self.pid = PID
         self.device_set = scratch / "simulators"
         self.built_app = scratch / "DerivedData/Build/Products/Release-iphonesimulator/BunnyTalks.app"
@@ -221,8 +239,12 @@ class FakeTools:
                 if self.bundle_id == runtime.CRYPTO_BUNDLE_ID:
                     self.pid += 1
                     phase = args[-1]
-                    counts = {"vault": [1, 2, 1], "reopen": [1]}.get(phase, [])
-                    row = {"phase": phase, "verdict": "PASS", "kdfs": counts, "durationMs": 500}
+                    row = {"phase": phase, "verdict": "PASS", "durationMs": 500}
+                    if phase == "hibp":
+                        row.update(provider="PASS", explicitDecisions=True,
+                                   fixtureCases=[True] * len(runtime.PASSWORD_RANGE_CASES))
+                    else:
+                        row["keychainGroup"] = KEYCHAIN_GROUP
                     if phase == "vault" and self.fault == "vault-failed":
                         row["verdict"] = "FAIL"
                     (self.scratch / f"{phase}.log").write_text(
@@ -289,7 +311,10 @@ class RuntimeTest(unittest.TestCase):
         with patch.object(runtime.Path, "home", return_value=home), \
              patch.object(runtime, "process_path", side_effect=tools.process_path), \
              patch.object(runtime.time, "monotonic", side_effect=lambda: 0 if crypto else next(ticks)), \
-             patch.object(runtime.time, "sleep"):
+             patch.object(runtime.time, "sleep"), \
+             patch.object(runtime.RuntimeRun, "password_range_fixture", return_value=nullcontext(Mock(
+                 poll=Mock(return_value=None)))), \
+             patch.object(runtime, "password_range_snapshot", side_effect=receiver_snapshot):
             code = runtime.RuntimeRun(scratch, proof, env, tools, crypto=crypto).run()
         report = json.loads(proof.read_text())
         for stage in runtime.OUT_OF_SCOPE:
@@ -827,7 +852,9 @@ class RuntimeTest(unittest.TestCase):
             self.assertEqual(report["stages"][stage], {"verdict": "NOT_RUN"})
         phases = report["evidence"]["phases"]
         self.assertNotEqual(phases["vault"]["pid"], phases["reopen"]["pid"])
-        self.assertEqual(phases["vault"]["kdfs"], [1, 2, 1])
+        self.assertEqual(phases["reopen"]["keychainGroup"], KEYCHAIN_GROUP)
+        self.assertEqual(phases["hibp"]["provider"], "PASS")
+        self.assertTrue(report["evidence"]["hibpWire"]["reusedConnection"])
         self.assertEqual(sum(call[:2] == ("xcodebuild", "build") for call in tools.calls), 1)
         other_campaign_tools = {("xcrun", "xctrace"), ("xcodebuild", "build-for-testing"),
                                 ("xcodebuild", "test-without-building")}
@@ -849,7 +876,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(report["stages"]["reopen"]["verdict"], "NOT_RUN")
         self.assertEqual(report["stages"]["cleanup"]["verdict"], "PASS")
         phases = report["evidence"]["phases"]
-        self.assertEqual(set(phases), {"vault", "admission", "abandon"})
+        self.assertEqual(set(phases), {"vault", "hibp"})
 
     def test_crypto_observation_error_survives_log_reader_cleanup_failure(self):
         reader = Mock()
@@ -868,14 +895,29 @@ class RuntimeTest(unittest.TestCase):
 class CryptoRuntimeTest(unittest.TestCase):
     def test_only_accepts_a_single_sanitized_result_for_the_requested_phase(self):
         marker = runtime.CRYPTO_MARKER
-        row = {"phase": "reopen", "verdict": "PASS", "kdfs": [1], "durationMs": 5}
+        row = {"phase": "reopen", "verdict": "PASS", "keychainGroup": KEYCHAIN_GROUP, "durationMs": 5}
         self.assertEqual(runtime.crypto_phase_result([marker + "DONE " + json.dumps(row)], "reopen"), row)
-        for invalid in ({**row, "phase": "vault"}, {**row, "private": SECRET}, {**row, "kdfs": [True]}):
+        for invalid in ({**row, "phase": "vault"}, {**row, "private": SECRET},
+                        {**row, "keychainGroup": runtime.BUNDLE_ID}):
             with self.assertRaises(runtime.StageError):
                 runtime.crypto_phase_result([marker + "DONE " + json.dumps(invalid)], "reopen")
         with self.assertRaises(runtime.StageError) as caught:
             runtime.crypto_phase_result([marker + "DONE " + json.dumps(row)] * 2, "reopen")
         self.assertEqual(caught.exception.record["verdict"], "INCONCLUSIVE")
+
+    def test_receiver_rejects_reemission_and_requires_socket_evidence(self):
+        wire = receiver_snapshot()
+        self.assertEqual(runtime.password_range_wire(wire)[1], "PASS")
+        wire["events"].append(wire["events"][-1].copy())
+        self.assertEqual(runtime.password_range_wire(wire)[1:], ("FAIL", "hibp-unexpected-emission"))
+        wire["events"].pop()
+        wire["events"][-1]["connectionId"] = len(wire["events"]) - 1
+        self.assertEqual(runtime.password_range_wire(wire)[1:],
+                         ("INCONCLUSIVE", "hibp-reused-connection-unconfirmed"))
+        wire["connections"][4]["closedAtMs"] = None
+        self.assertEqual(runtime.password_range_wire(wire)[1:], ("FAIL", "hibp-held-trajectory-not-closed"))
+        wire["events"][0]["passwordRangeRequest"] = False
+        self.assertEqual(runtime.password_range_wire(wire)[1:], ("FAIL", "hibp-unexpected-emission"))
 
     def test_profile_only_selects_fixed_synthetic_build_environment_and_signing(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -928,6 +970,7 @@ class CryptoRuntimeTest(unittest.TestCase):
                 report = json.loads((root / "bunny-ios-c1-proof/report.json").read_text())
                 worker = runtime.RuntimeRun(root, root / "report.json", {}, crypto=profile == "crypto-synthetic")
                 self.assertEqual(report["scope"], worker.report["scope"])
+                self.assertFalse(report["complete"])
                 self.assertEqual(report["stages"], worker.stages)
 
 

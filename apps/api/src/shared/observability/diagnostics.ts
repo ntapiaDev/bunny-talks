@@ -12,6 +12,9 @@ type Route = 'health' | 'login' | 'registration' | 'session' | 'bootstrap' | 'ot
 const routes = new Map<string, Route>([
   ['/health/live', 'health'],
   ['/v1/auth/login', 'login'],
+  ['/v1/auth/login/descriptor', 'login'],
+  ['/v1/auth/registration/prepare', 'registration'],
+  ['/v1/auth/registration/receipt', 'registration'],
   ['/v1/auth/registration/request', 'registration'],
   ['/v1/auth/registration/complete', 'registration'],
   ['/v1/session', 'session'],

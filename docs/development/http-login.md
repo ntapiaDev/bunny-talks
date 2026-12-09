@@ -1,5 +1,13 @@
 # Connexion HTTP — Jalon 4.4C2B
 
+## Contrat synthétique J1-F.2
+
+`POST /v1/auth/login/descriptor` reçoit uniquement `email`. Le serveur retourne un descripteur V1 utilisable ou un descripteur factice stable. Le HMAC du sel factice utilise une sous-clé dédiée dérivée par domaine de `LOGIN_HMAC_KEY`, stable entre réplicas et redémarrages. La lecture a ses propres budgets source et global, sans compteur par adresse.
+
+`POST /v1/auth/login` attend `email`, `descriptor`, `credentialSecret`, `installation` et `candidates`. L’installation `i1` est obligatoire et sa grammaire est validée avant KDF. Le serveur compare les 32 octets décodés au PHC, avec un chemin factice borné pour les refus génériques. La transaction J1-D relit le schéma, le descripteur, la révision, le PHC et le bail. La liaison d’amorçage est fixée par le premier résultat durable d’amorçage. Toute autre installation neuve reçoit au plus une session en attente. La réponse contient une génération d’accès `a1`. Le corps est strict et exige le secret dérivé. [Contrat d’amorçage F.2](http-initial-device-bootstrap.md#frontière-synthétique-j1-f2)
+
+Les exemples et observations historiques ci-dessous gardent leur portée d’origine. [Contrat cible](../security/authentication-j1.md#3-échanges-et-reprise)
+
 Le login J1-D réutilise la vérification du mot de passe et l’admission distribuée de J1-C. Le corps strict contient `email`, `password`, `installation` et `candidates`. L’unique émission renvoie le reçu d’une session logique. Les Bearers `s1` déjà émis continuent de suivre leurs échéances et leurs droits historiques. Les fenêtres J1-C et huit appareils `s2` en attente bornent les créations actives. Une preuve exacte permet le retour sur un appareil déjà reconnu, selon son autorisation et son état. [Contrat HTTP J1-D](http-sessions.md#session-logique-j1-d) · [Contrat cible J1](../security/authentication-j1.md)
 
 Les sections suivantes conservent le contrat et les résultats du lot historique dans leur périmètre d’origine.

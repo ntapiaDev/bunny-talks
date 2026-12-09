@@ -48,7 +48,7 @@ export async function cleanupSessionIssuances(tx: Prisma.TransactionClient) {
 }
 
 function candidateDigests(candidates: SessionCandidates) {
-  const access = parseOpaqueToken(candidates.access, 's2');
+  const access = parseOpaqueToken(candidates.access, 'a1');
   const refresh = parseOpaqueToken(candidates.refresh, 'f1');
   if (access.id !== refresh.id || candidates.access.slice(-43) === candidates.refresh.slice(-43))
     throw new SessionError('INVALID_INPUT');
@@ -67,8 +67,8 @@ function canSubmit(preparedAt: Date, now: Date) {
 
 function receipt(session: Session, device: Device): SessionIssueReceipt {
   return {
-    operationId: session.accessOperationId!,
-    generation: session.generation!,
+    operationId: session.accessOperationId,
+    generation: session.generation,
     session: {
       sessionId: session.id,
       accountId: session.accountId,
@@ -94,7 +94,7 @@ function usableSession(session: Session, device: Device, epoch: bigint, now: Dat
 
 async function currentSession(tx: Prisma.TransactionClient, device: Device) {
   return tx.session.findFirst({
-    where: { deviceId: device.id, generation: { not: null }, revokedAt: null },
+    where: { deviceId: device.id, revokedAt: null },
   });
 }
 
@@ -120,19 +120,19 @@ async function issue(
       matchesHash(current.refreshHash, candidates.refreshHash))
   )
     throw new SessionError('CONFLICT');
-  if (current?.accessPreparedAt) {
+  if (current) {
     const replayUntil = new Date(current.accessPreparedAt.getTime() + submissionMs);
     if (replayUntil > now) {
       // The current row is the receipt. Keep the replaced binding only through its submission window.
       await tx.sessionIssuance.createMany({
         data: {
-          id: current.accessOperationId!,
+          id: current.accessOperationId,
           accountId: device.accountId,
           deviceId: device.id,
           sessionId: current.id,
-          generation: current.generation!,
-          accessHash: current.tokenHash!,
-          refreshHash: current.refreshHash!,
+          generation: current.generation,
+          accessHash: current.tokenHash,
+          refreshHash: current.refreshHash,
           preparedAt: current.accessPreparedAt,
           expiresAt: replayUntil,
         },
@@ -310,12 +310,10 @@ export class PostgresSessionIssuance {
             issued.accountId !== device.accountId ||
             !matchesHash(issued.tokenHash, candidates.accessHash) ||
             !matchesHash(issued.refreshHash, candidates.refreshHash) ||
-            (issued.accessPreparedAt &&
-              issued.accessPreparedAt.getTime() !== candidates.preparedAt.getTime())
+            issued.accessPreparedAt.getTime() !== candidates.preparedAt.getTime()
           )
             throw new SessionError('INVALID_SESSION');
           if (!usableSession(issued, device, epoch, now)) return { status: 'superseded' };
-          if (!issued.accessPreparedAt) throw new SessionError('CONFLICT');
           return { status: 'committed', receipt: receipt(issued, device) };
         }
         const replaced = await tx.sessionIssuance.findUnique({ where: { id: candidates.id } });

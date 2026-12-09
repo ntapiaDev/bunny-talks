@@ -2,19 +2,26 @@ import { Buffer } from 'node:buffer';
 import { createSecretKey, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InitialVaultPublication } from '@bunny-talks/contracts';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
+import { PostgresLoginCredentials } from '../../../../src/auth/login/postgres-login-credentials.js';
+import { PostgresLoginLimits } from '../../../../src/auth/login/postgres-login-limits.js';
 import * as passwords from '../../../../src/auth/password-verifier.js';
+import { withSessionAccountLock } from '../../../../src/auth/sessions/postgres-session-lock.js';
 import { PostgresSessionRepository } from '../../../../src/auth/sessions/postgres-session-repository.js';
+import { VerifiedLogin } from '../../../../src/auth/verified-login.js';
 import { PostgresInitialDeviceBootstrap } from '../../../../src/vault/bootstrap/postgres-initial-device-bootstrap.js';
 import { PostgresVaultRepository } from '../../../../src/vault/postgres-vault-repository.js';
 import { publicationDigest } from '../../../../src/vault/publication-digest.js';
+import { issuedSessionFixture } from '../../../support/issued-session-fixture.js';
 import {
-  legacySessionFixture,
-  legacySessionToken,
-} from '../../../support/legacy-session-fixture.js';
+  fixtureCredential,
+  installationCandidates,
+  loginTestConfig,
+  registeredLoginAccount,
+} from '../../../support/login-fixture.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';
 
 loadLocalEnv();
@@ -33,6 +40,15 @@ const keys = {
   getKey: (id: string) => (id === 'test-bootstrap' ? key : undefined),
 };
 const password = 'bootstrap-test-password';
+const authorities = new Map<
+  string,
+  {
+    descriptor: Awaited<ReturnType<typeof registeredLoginAccount>>['descriptor'];
+    installation: string;
+    originSessionId: string;
+    credentialSecret: string;
+  }
+>();
 const encode = (value: string) => Buffer.from(value).toString('base64url');
 const digest = (value: string) => publicationDigest(Buffer.from(value));
 function gate() {
@@ -54,9 +70,14 @@ function publication(account: string, generation = 1) {
   v.header.account = account;
   v.manifest.generation = generation;
   for (const name of ['passwordEnvelope', 'recoveryEnvelope'] as const) {
-    const e = JSON.parse(v[name]) as { header: { account: string; revision: number } };
+    const e = JSON.parse(v[name]) as {
+      header: { account: string; revision: number; salt: string };
+    };
     e.header.account = account;
-    if (name === 'passwordEnvelope') e.header.revision = generation;
+    if (name === 'passwordEnvelope') {
+      e.header.revision = generation;
+      e.header.salt = authorities.get(account)?.descriptor.salt ?? e.header.salt;
+    }
     v[name] = JSON.stringify(e);
   }
   return JSON.stringify(v);
@@ -98,6 +119,24 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
   let sessions: PostgresSessionRepository;
   let service: PostgresInitialDeviceBootstrap;
   let verifier: string;
+  const activeBody = (request: InitialVaultPublication, candidateDigest: string, value: string) => {
+    const authority = authorities.get(request.account)!;
+    return {
+      ...authority,
+      request,
+      candidateDigest,
+      credentialSecret: value === password ? authority.credentialSecret : fixtureCredential(value),
+    };
+  };
+  const receiptBody = (request: InitialVaultPublication, candidateDigest: string) => {
+    const authority = authorities.get(request.account)!;
+    return {
+      installation: authority.installation,
+      originSessionId: authority.originSessionId,
+      request,
+      candidateDigest,
+    };
+  };
   let now = Date.now();
   const clock = () => new Date(now);
   beforeAll(async () => {
@@ -106,28 +145,52 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     vault = new PostgresVaultRepository(client, keys);
     sessions = new PostgresSessionRepository(client, clock);
     service = new PostgresInitialDeviceBootstrap(client, vault, clock);
-    verifier = await passwords.createPasswordVerifier(password);
+    verifier = await passwords.createCredentialVerifier(fixtureCredential(password));
   }, 30_000);
   afterAll(async () => {
     await db?.dispose();
   });
+  beforeEach(async () => {
+    now = Date.now();
+    authorities.clear();
+    await client.loginBudget.deleteMany();
+  });
+
+  async function issue(owner: Awaited<ReturnType<typeof registeredLoginAccount>>) {
+    const credential = await new PostgresLoginCredentials(client).find(owner.email.toLowerCase());
+    const verified = await VerifiedLogin.verify(
+      owner.credentialSecret,
+      owner.descriptor,
+      credential,
+    );
+    if (!verified) throw new Error('Invalid bootstrap test fixture');
+    const lease = await new PostgresLoginLimits(client, loginTestConfig()).acquire();
+    const prepared = installationCandidates();
+    prepared.candidates.preparedAt = now;
+    try {
+      const result = await sessions.createAfterLogin(verified, lease.id, {
+        ...prepared,
+        installation: owner.installation,
+      });
+      return {
+        session: { id: result.session.sessionId, deviceId: result.session.deviceId },
+        token: prepared.candidates.access,
+      };
+    } finally {
+      await lease.release();
+    }
+  }
 
   async function fixture() {
-    const account = randomUUID();
-    await client.account.create({
-      data: {
-        id: account,
-        credential: { create: { verifier } },
-        emailIdentity: {
-          create: {
-            canonical: `${account}@example.com`,
-            display: `${account}@example.com`,
-            verifiedAt: clock(),
-          },
-        },
-      },
+    const owner = await registeredLoginAccount(client, true, clock());
+    const account = owner.accountId;
+    const session = await issue(owner);
+    authorities.set(account, {
+      descriptor: owner.descriptor,
+      installation: owner.installation,
+      originSessionId: session.session.id,
+      credentialSecret: owner.credentialSecret,
     });
-    const session = await legacySessionFixture(client, account, undefined, clock());
     const text = publication(account);
     const request: InitialVaultPublication = {
       transportVersion: 1,
@@ -140,16 +203,21 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     };
     return {
       account,
+      owner,
       session,
       text,
       request,
       digest: digest(text),
-      activate: () => service.activate(session.token, password, request, digest(text)),
-      recover: () => service.recoverReceipt(session.token, request, digest(text)),
+      activate: () => service.activate(session.token, activeBody(request, digest(text), password)),
+      recover: () => service.recoverReceipt(session.token, receiptBody(request, digest(text))),
     };
   }
   async function snapshot(accountId: string) {
     return {
+      registration: await client.emailRegistration.findUnique({
+        where: { accountId },
+        select: { bootstrapSessionId: true },
+      }),
       vault: await client.vaultState.findUnique({ where: { accountId } }),
       publications: await client.vaultPublication.findMany({
         where: { accountId },
@@ -182,8 +250,9 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
 
   it('activates a verified new account atomically, preserving exact bytes and all sessions', async () => {
     const f = await fixture();
-    const other = await legacySessionFixture(client, f.account, undefined, clock());
+    const other = await issuedSessionFixture(client, f.account, clock());
     const before = await snapshot(f.account);
+    expect(before.registration?.bootstrapSessionId).toBeNull();
     expect((await sessions.read(f.session.token)).deviceState).toBe('pending');
     const result = await f.activate();
     expect(result).toMatchObject({
@@ -192,6 +261,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       publicationDigest: f.digest,
     });
     const after = await snapshot(f.account);
+    expect(after.registration?.bootstrapSessionId).toBe(f.session.session.id);
     expect(after.sessions).toEqual(before.sessions);
     expect(after.credential).toEqual(before.credential);
     expect(after.publications).toHaveLength(1);
@@ -201,6 +271,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
         accountId: f.account,
         operationId: f.request.operationId,
         deviceId: f.session.session.deviceId,
+        originSessionId: f.session.session.id,
       },
     ]);
     expect(after.receipts[0]!.status).toBe('COMMITTED');
@@ -228,9 +299,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       await expect(
         service.activate(
           f.session.token,
-          kind === 'wrong-password' ? 'wrong' : password,
-          f.request,
-          f.digest,
+          activeBody(f.request, f.digest, kind === 'wrong-password' ? 'wrong' : password),
         ),
       ).rejects.toMatchObject({
         code: 'INVALID_AUTHENTICATION',
@@ -252,7 +321,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     const f = await fixture();
     let token: unknown = f.session.token;
     if (kind === 'absent') token = undefined;
-    if (kind === 'unknown') token = legacySessionToken().token;
+    if (kind === 'unknown') token = installationCandidates().candidates.access;
     if (kind === 'wrong-secret')
       token = f.session.token.slice(0, 40) + randomBytes(32).toString('base64url');
     if (kind === 'expired')
@@ -262,13 +331,17 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       });
     if (kind === 'expired') now++;
     if (kind === 'idle') now += 7 * 86400000;
-    if (kind === 'session-revoked') await sessions.revokeCurrent(token);
+    if (kind === 'session-revoked')
+      await client.session.update({
+        where: { id: f.session.session.id },
+        data: { revokedAt: clock() },
+      });
     if (kind === 'device-revoked')
       await sessions.revokeDevicesAfterAuthorization(f.account, [f.session.session.deviceId]);
     const before = await snapshot(f.account);
     for (const work of [
-      () => service.activate(token, password, f.request, f.digest),
-      () => service.recoverReceipt(token, f.request, f.digest),
+      () => service.activate(token, activeBody(f.request, f.digest, password)),
+      () => service.recoverReceipt(token, receiptBody(f.request, f.digest)),
     ]) {
       await expect(work()).rejects.toMatchObject({
         code: 'INVALID_SESSION',
@@ -282,7 +355,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     const f = await fixture();
     const before = await snapshot(f.account);
     const mock = vi
-      .spyOn(passwords, 'verifyPassword')
+      .spyOn(passwords, 'verifyCredentialSecret')
       .mockRejectedValueOnce(new passwords.PasswordVerifierError('CRYPTO_UNAVAILABLE'));
     try {
       await expect(f.activate()).rejects.toMatchObject({
@@ -301,20 +374,24 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       const f = await fixture();
       const entered = gate();
       const release = gate();
-      const original = passwords.verifyPassword;
-      const mock = vi.spyOn(passwords, 'verifyPassword').mockImplementationOnce(async (p, v) => {
-        const valid = await original(p, v);
-        entered.resolve();
-        await release.promise;
-        return valid;
-      });
+      const original = passwords.verifyCredentialSecret;
+      const mock = vi
+        .spyOn(passwords, 'verifyCredentialSecret')
+        .mockImplementationOnce(async (p, v) => {
+          const valid = await original(p, v);
+          entered.resolve();
+          await release.promise;
+          return valid;
+        });
       const attempt = f.activate();
       const outcome = expect(attempt).rejects.toThrow();
       try {
         await entered.promise;
         // A separate connection acquires the same account lock while the KDF is suspended.
         const replacement =
-          kind === 'verifier' ? await passwords.createPasswordVerifier(password) : verifier;
+          kind === 'verifier'
+            ? await passwords.createCredentialVerifier(fixtureCredential(password))
+            : verifier;
         await db.createClient().$transaction(async (tx) => {
           await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${f.account} FOR UPDATE`;
           if (kind === 'revision')
@@ -367,7 +444,10 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       if (kind === 'revision-format') request.expectedCredentialRevision = '01';
       const before = await snapshot(f.account);
       await expect(
-        service.activate(f.session.token, password, request, candidateDigest),
+        service.activate(f.session.token, {
+          ...activeBody(f.request, candidateDigest, password),
+          request,
+        }),
       ).rejects.toThrow();
       expect(await snapshot(f.account)).toEqual(before);
     },
@@ -383,7 +463,10 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
         expectedCredentialRevision: kind === 'credential-revision' ? '2' : '1',
         publicationBase64Url: encode(text),
       };
-      const result = await service.activate(f.session.token, password, request, digest(text));
+      const result = await service.activate(
+        f.session.token,
+        activeBody(request, digest(text), password),
+      );
       expect(result).toMatchObject({
         status: 'rejected',
         code: kind === 'credential-revision' ? 'VERSION_CONFLICT' : 'INVALID_TRANSITION',
@@ -393,16 +476,23 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       expect(before.publications).toHaveLength(0);
       expect(before.devices[0]!.authorizedAt).toBeNull();
       expect(before.bindings).toHaveLength(1);
-      expect(await service.recoverReceipt(f.session.token, request, digest(text))).toEqual(result);
-      expect(await service.activate(f.session.token, password, request, digest(text))).toEqual(
-        result,
-      );
+      expect(before.registration?.bootstrapSessionId).toBe(f.session.session.id);
+      expect(
+        await service.recoverReceipt(f.session.token, receiptBody(request, digest(text))),
+      ).toEqual(result);
+      expect(
+        await service.activate(f.session.token, activeBody(request, digest(text), password)),
+      ).toEqual(result);
       expect(await snapshot(f.account)).toEqual(before);
       const next = { ...f.request, operationId: randomUUID() };
-      expect(await service.activate(f.session.token, password, next, f.digest)).toMatchObject({
+      expect(
+        await service.activate(f.session.token, activeBody(next, f.digest, password)),
+      ).toMatchObject({
         status: 'committed',
       });
-      expect(await service.recoverReceipt(f.session.token, request, digest(text))).toEqual(result);
+      expect(
+        await service.recoverReceipt(f.session.token, receiptBody(request, digest(text))),
+      ).toEqual(result);
     },
   );
 
@@ -416,9 +506,11 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       new PostgresVaultRepository(recreated, keys),
       clock,
     );
-    const mock = vi.spyOn(passwords, 'verifyPassword');
+    const mock = vi.spyOn(passwords, 'verifyCredentialSecret');
     try {
-      expect(await recovering.recoverReceipt(f.session.token, f.request, f.digest)).toEqual(result);
+      expect(
+        await recovering.recoverReceipt(f.session.token, receiptBody(f.request, f.digest)),
+      ).toEqual(result);
       expect(mock).not.toHaveBeenCalled();
     } finally {
       mock.mockRestore();
@@ -435,15 +527,129 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       where: { accountId: f.account },
       data: { revision: 2 },
     });
-    const renewed = await legacySessionFixture(
-      client,
-      f.account,
-      f.session.session.deviceId,
-      clock(),
-    );
-    await sessions.revokeCurrent(f.session.token);
+    await client.session.update({
+      where: { id: f.session.session.id },
+      data: { revokedAt: clock() },
+    });
+    const renewed = await issue(f.owner);
     await expect(f.recover()).rejects.toThrow('INVALID_SESSION');
-    expect(await service.recoverReceipt(renewed.token, f.request, f.digest)).toEqual(result);
+    expect(await service.recoverReceipt(renewed.token, receiptBody(f.request, f.digest))).toEqual(
+      result,
+    );
+  });
+
+  it('anchors a fresh first attempt after login replaces a logical session', async () => {
+    const f = await fixture();
+    const device = await client.device.findUniqueOrThrow({
+      where: { id: f.session.session.deviceId },
+    });
+    now = device.pendingUntil!.getTime();
+    const replacement = await issue(f.owner);
+    expect(replacement.session.deviceId).toBe(f.session.session.deviceId);
+    expect(replacement.session.id).not.toBe(f.session.session.id);
+    const before = await snapshot(f.account);
+    expect(before.bindings).toHaveLength(0);
+    expect(before.registration?.bootstrapSessionId).toBeNull();
+    const request = { ...f.request, operationId: randomUUID() };
+    await expect(
+      service.activate(replacement.token, {
+        ...activeBody(request, f.digest, password),
+        originSessionId: replacement.session.id,
+      }),
+    ).resolves.toMatchObject({ status: 'committed' });
+    const after = await snapshot(f.account);
+    expect(after.registration?.bootstrapSessionId).toBe(replacement.session.id);
+    expect(after.bindings).toMatchObject([
+      { operationId: request.operationId, originSessionId: replacement.session.id },
+    ]);
+  });
+
+  it('fences an in-flight emission when login replaces its session before commit', async () => {
+    const f = await fixture();
+    const entered = gate();
+    const release = gate();
+    const verify = passwords.verifyCredentialSecret;
+    const spy = vi
+      .spyOn(passwords, 'verifyCredentialSecret')
+      .mockImplementationOnce(async (...args) => {
+        const verified = await verify(...args);
+        entered.resolve();
+        await release.promise;
+        return verified;
+      });
+    const old = f.activate();
+    const denied = expect(old).rejects.toThrow('INVALID_SESSION');
+    try {
+      await entered.promise;
+      expect(await f.recover()).toMatchObject({ status: 'unknown' });
+      expect((await snapshot(f.account)).registration?.bootstrapSessionId).toBeNull();
+      const device = await client.device.findUniqueOrThrow({
+        where: { id: f.session.session.deviceId },
+      });
+      now = device.pendingUntil!.getTime();
+      const replacement = await issue(f.owner);
+      const competing = new PostgresInitialDeviceBootstrap(db.createClient(), vault, clock);
+      const fresh = { ...f.request, operationId: randomUUID() };
+      await expect(
+        competing.activate(replacement.token, {
+          ...activeBody(fresh, f.digest, password),
+          originSessionId: replacement.session.id,
+        }),
+      ).resolves.toMatchObject({ status: 'committed' });
+      release.resolve();
+      await denied;
+      const after = await snapshot(f.account);
+      expect(after.receipts).toMatchObject([{ operationId: fresh.operationId }]);
+      expect(after.bindings).toMatchObject([
+        { operationId: fresh.operationId, originSessionId: replacement.session.id },
+      ]);
+      expect(after.registration?.bootstrapSessionId).toBe(replacement.session.id);
+    } finally {
+      release.resolve();
+      await old.catch(() => undefined);
+      spy.mockRestore();
+    }
+  });
+
+  it('retains the origin of a durable rejection across replacement sessions', async () => {
+    const f = await fixture();
+    const rejected = { ...f.request, expectedCredentialRevision: '2' };
+    const result = await service.activate(
+      f.session.token,
+      activeBody(rejected, f.digest, password),
+    );
+    expect(result).toMatchObject({ status: 'rejected' });
+    await client.session.update({
+      where: { id: f.session.session.id },
+      data: { revokedAt: clock() },
+    });
+    const replacement = await issue(f.owner);
+    const before = await snapshot(f.account);
+    expect(before.registration?.bootstrapSessionId).toBe(f.session.session.id);
+    const lookup = {
+      request: rejected,
+      candidateDigest: f.digest,
+      originSessionId: f.session.session.id,
+      installation: f.owner.installation,
+    };
+    await expect(service.recoverReceipt(replacement.token, lookup)).resolves.toEqual(result);
+    const wrongProof = lookup.installation.slice(0, 40) + randomBytes(32).toString('base64url');
+    await expect(
+      service.recoverReceipt(replacement.token, { ...lookup, installation: wrongProof }),
+    ).rejects.toThrow('INVALID_AUTHENTICATION');
+    await expect(
+      service.recoverReceipt(replacement.token, {
+        ...lookup,
+        originSessionId: replacement.session.id,
+      }),
+    ).rejects.toThrow('INVALID_AUTHENTICATION');
+    await expect(
+      service.activate(replacement.token, {
+        ...activeBody(f.request, f.digest, password),
+        originSessionId: replacement.session.id,
+      }),
+    ).rejects.toThrow('INVALID_AUTHENTICATION');
+    expect(await snapshot(f.account)).toEqual(before);
   });
 
   it('never creates an absent receipt through the recovery path, before or after activation', async () => {
@@ -454,8 +660,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       expect(
         await service.recoverReceipt(
           f.session.token,
-          { ...f.request, operationId: randomUUID() },
-          f.digest,
+          receiptBody({ ...f.request, operationId: randomUUID() }, f.digest),
         ),
       ).toEqual({ transportVersion: 1, status: 'unknown' });
       expect(await snapshot(f.account)).toEqual(before);
@@ -474,18 +679,19 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       },
     ]) {
       expect(
-        await service.recoverReceipt(f.session.token, changed.request, changed.digest),
+        await service.recoverReceipt(f.session.token, receiptBody(changed.request, changed.digest)),
       ).toMatchObject({ status: 'rejected', code: 'IDEMPOTENCY_MISMATCH' });
       expect(
-        await service.activate(f.session.token, password, changed.request, changed.digest),
+        await service.activate(
+          f.session.token,
+          activeBody(changed.request, changed.digest, password),
+        ),
       ).toMatchObject({ status: 'rejected', code: 'IDEMPOTENCY_MISMATCH' });
     }
     await expect(
       service.activate(
         f.session.token,
-        password,
-        { ...f.request, operationId: randomUUID() },
-        f.digest,
+        activeBody({ ...f.request, operationId: randomUUID() }, f.digest, password),
       ),
     ).rejects.toThrow('NOT_ELIGIBLE');
     expect(await snapshot(f.account)).toEqual(before);
@@ -496,15 +702,16 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     async (committed) => {
       const f = await fixture();
       if (!committed) f.request = { ...f.request, expectedCredentialRevision: '2' };
-      await service.activate(f.session.token, password, f.request, f.digest);
-      const other = await legacySessionFixture(client, f.account, undefined, clock());
+      await service.activate(f.session.token, activeBody(f.request, f.digest, password));
+      const { installation } = installationCandidates();
+      const other = await issue({ ...f.owner, installation });
       const before = await snapshot(f.account);
-      await expect(service.recoverReceipt(other.token, f.request, f.digest)).rejects.toThrow(
-        'REPLAY_FORBIDDEN',
-      );
-      await expect(service.activate(other.token, password, f.request, f.digest)).rejects.toThrow(
-        'REPLAY_FORBIDDEN',
-      );
+      await expect(
+        service.recoverReceipt(other.token, receiptBody(f.request, f.digest)),
+      ).rejects.toThrow('INVALID_AUTHENTICATION');
+      await expect(
+        service.activate(other.token, activeBody(f.request, f.digest, password)),
+      ).rejects.toThrow('INVALID_AUTHENTICATION');
       expect(await snapshot(f.account)).toEqual(before);
     },
   );
@@ -513,13 +720,16 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     const f = await fixture();
     await f.activate();
     await sessions.revokeDevicesAfterAuthorization(f.account, [f.session.session.deviceId]);
-    const next = await legacySessionFixture(client, f.account, undefined, clock());
+    const next = await issuedSessionFixture(client, f.account, clock());
     const before = await snapshot(f.account);
     await expect(f.recover()).rejects.toThrow('INVALID_SESSION');
     await expect(f.activate()).rejects.toThrow('INVALID_SESSION');
     await expect(
-      service.activate(next.token, password, { ...f.request, operationId: randomUUID() }, f.digest),
-    ).rejects.toThrow('NOT_ELIGIBLE');
+      service.activate(
+        next.token,
+        activeBody({ ...f.request, operationId: randomUUID() }, f.digest, password),
+      ),
+    ).rejects.toThrow('INVALID_AUTHENTICATION');
     expect((await sessions.read(next.token)).deviceState).toBe('pending');
     expect(await snapshot(f.account)).toEqual(before);
   });
@@ -533,7 +743,13 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
   ] as const)('fails closed on historical %s without an identifiable bootstrap', async (kind) => {
     const f = await fixture();
     if (['vault', 'publication-history', 'success-receipt'].includes(kind)) {
-      await vault.publishInitial(f.request, f.digest);
+      const operation = vault.prepareInitialPublication(f.request, f.digest, {
+        deviceId: f.session.session.deviceId,
+        sessionId: f.session.session.id,
+      });
+      await withSessionAccountLock(client, f.account, (tx) =>
+        vault.executeInTransaction(tx, operation),
+      );
       if (kind !== 'vault') await client.vaultState.delete({ where: { accountId: f.account } });
       if (kind === 'success-receipt')
         await client.vaultPublication.deleteMany({ where: { accountId: f.account } });
@@ -544,18 +760,17 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       });
       if (kind === 'revoked-authorized-device') {
         await sessions.revokeDevicesAfterAuthorization(f.account, [f.session.session.deviceId]);
-        f.session = await legacySessionFixture(client, f.account, undefined, clock());
+        f.session = await issuedSessionFixture(client, f.account, clock());
       }
     }
     const before = await snapshot(f.account);
+    const error = kind.startsWith('revoked-') ? 'INVALID_AUTHENTICATION' : 'HISTORICAL_STATE';
     await expect(
       service.activate(
         f.session.token,
-        password,
-        { ...f.request, operationId: randomUUID() },
-        f.digest,
+        activeBody({ ...f.request, operationId: randomUUID() }, f.digest, password),
       ),
-    ).rejects.toThrow('HISTORICAL_STATE');
+    ).rejects.toThrow(error);
     if (kind === 'vault') await expect(f.recover()).rejects.toThrow('HISTORICAL_STATE');
     expect(await snapshot(f.account)).toEqual(before);
   });
@@ -567,9 +782,6 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     'same-device-different-bytes',
   ] as const)('serializes real competing activations: %s', async (kind) => {
     const f = await fixture();
-    const other = kind.startsWith('same-device-')
-      ? f.session
-      : await legacySessionFixture(client, f.account, undefined, clock());
     const entered = gate();
     const release = gate();
     const first = new PostgresInitialDeviceBootstrap(
@@ -592,9 +804,9 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     const secondKdf = gate();
     const releaseFirstKdf = gate();
     const releaseSecondKdf = gate();
-    const original = passwords.verifyPassword;
+    const original = passwords.verifyCredentialSecret;
     const mock = vi
-      .spyOn(passwords, 'verifyPassword')
+      .spyOn(passwords, 'verifyCredentialSecret')
       .mockImplementationOnce(async (p, v) => {
         const valid = await original(p, v);
         firstKdf.resolve();
@@ -607,19 +819,22 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
         await releaseSecondKdf.promise;
         return valid;
       });
-    const a = first.activate(f.session.token, password, f.request, f.digest);
+    const a = first.activate(f.session.token, activeBody(f.request, f.digest, password));
     let settled:
       | Promise<{ value: Awaited<ReturnType<typeof competing.activate>> | null; error: unknown }>
       | undefined;
     try {
       await firstKdf.promise;
-      const b = competing.activate(other.token, password, secondRequest, digest(secondText));
+      const b = competing.activate(
+        f.session.token,
+        activeBody(secondRequest, digest(secondText), password),
+      );
       settled = b.then(
         (value) => ({ value, error: null }),
         (error: unknown) => ({ value: null, error }),
       );
       await secondKdf.promise;
-      // Both devices have completed real Argon2id before either activation transaction starts.
+      // Both requests have completed real Argon2id before either activation transaction starts.
       releaseFirstKdf.resolve();
       await entered.promise;
       releaseSecondKdf.resolve();
@@ -629,18 +844,16 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       const second = await settled;
       expect(result.status).toBe('committed');
       if (kind === 'same-device-exact-replay') expect(second.value).toEqual(result);
-      else if (kind === 'same-device-different-bytes')
+      else if (kind.endsWith('different-bytes'))
         expect(second.value).toMatchObject({ status: 'rejected', code: 'IDEMPOTENCY_MISMATCH' });
       else
         expect(second.error).toMatchObject({
-          code: kind === 'different-operation' ? 'NOT_ELIGIBLE' : 'REPLAY_FORBIDDEN',
+          code: 'NOT_ELIGIBLE',
         });
       const after = await snapshot(f.account);
       expect(after.publications).toHaveLength(1);
       expect(after.bindings).toHaveLength(1);
       expect(after.devices.filter((d) => d.authorizedAt !== null)).toHaveLength(1);
-      if (other !== f.session)
-        expect((await sessions.read(other.token)).deviceState).toBe('pending');
       // Discard the original response and recover the first success.
       expect(await f.recover()).toEqual(result);
     } finally {
@@ -660,9 +873,11 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     expect(
       await service.activate(
         f.session.token,
-        password,
-        { ...f.request, publicationBase64Url: encode(publication(f.account, 2)) },
-        digest(publication(f.account, 2)),
+        activeBody(
+          { ...f.request, publicationBase64Url: encode(publication(f.account, 2)) },
+          digest(publication(f.account, 2)),
+          password,
+        ),
       ),
     ).toMatchObject({ status: 'rejected', code: 'IDEMPOTENCY_MISMATCH' });
     expect(await snapshot(f.account)).toEqual(before);
@@ -686,7 +901,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       );
       const interrupted = new PostgresInitialDeviceBootstrap(broken, vault, clock);
       await expect(
-        interrupted.activate(f.session.token, password, f.request, f.digest),
+        interrupted.activate(f.session.token, activeBody(f.request, f.digest, password)),
       ).rejects.toMatchObject({ code: 'OUTCOME_UNKNOWN', message: 'OUTCOME_UNKNOWN' });
       if (kind === 'before-commit') {
         expect(await snapshot(f.account)).toEqual(before);
@@ -695,6 +910,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       } else {
         const after = await snapshot(f.account);
         expect(after.vault).not.toBeNull();
+        expect(after.registration?.bootstrapSessionId).toBe(f.session.session.id);
         expect(after.devices[0]!.authorizedAt).not.toBeNull();
         expect(await f.recover()).toMatchObject({ status: 'committed' });
         expect(await f.activate()).toMatchObject({ status: 'committed' });
@@ -706,7 +922,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
   it('retains immutable device bindings and receipts without passwords, tokens or secret error details', async () => {
     const f = await fixture();
     await f.activate();
-    const other = await legacySessionFixture(client, f.account, undefined, clock());
+    const other = await issuedSessionFixture(client, f.account, clock());
     const where = {
       accountId_operationId: { accountId: f.account, operationId: f.request.operationId },
     };
@@ -739,16 +955,16 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
       f.session.session.deviceId,
       { status: 'account-created', accountId: f.account },
     ]) {
-      await expect(service.activate(token, password, f.request, f.digest)).rejects.toThrow(
-        'INVALID_SESSION',
-      );
+      await expect(
+        service.activate(token, activeBody(f.request, f.digest, password)),
+      ).rejects.toThrow('INVALID_SESSION');
     }
     await expect(
-      service.activate(other.session.token, password, f.request, f.digest),
+      service.activate(other.session.token, activeBody(f.request, f.digest, password)),
     ).rejects.toThrow('INVALID_AUTHENTICATION');
-    await expect(service.recoverReceipt(other.session.token, f.request, f.digest)).rejects.toThrow(
-      'INVALID_SESSION',
-    );
+    await expect(
+      service.recoverReceipt(other.session.token, receiptBody(f.request, f.digest)),
+    ).rejects.toThrow('INVALID_SESSION');
     expect(await snapshot(f.account)).toEqual(before);
   });
 
@@ -769,9 +985,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     await expect(
       service.activate(
         f.session.token,
-        password,
-        { ...f.request, operationId: randomUUID() },
-        f.digest,
+        activeBody({ ...f.request, operationId: randomUUID() }, f.digest, password),
       ),
     ).rejects.toThrow('NOT_ELIGIBLE');
     expect(await snapshot(f.account)).toEqual(before);
@@ -790,7 +1004,12 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     await client.vaultOperation.create({ data: { ...stored, operationId: secondId } });
     await expect(
       client.initialBootstrapOperation.create({
-        data: { accountId: f.account, operationId: secondId, deviceId: f.session.session.deviceId },
+        data: {
+          accountId: f.account,
+          operationId: secondId,
+          deviceId: f.session.session.deviceId,
+          originSessionId: f.session.session.id,
+        },
       }),
     ).rejects.toBeDefined();
     const rejectedId = randomUUID();
@@ -811,6 +1030,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
           accountId: f.account,
           operationId: rejectedId,
           deviceId: other.session.session.deviceId,
+          originSessionId: other.session.session.id,
         },
       }),
     ).rejects.toBeDefined();
@@ -829,6 +1049,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
           accountId: f.account,
           operationId: passwordChangeId,
           deviceId: f.session.session.deviceId,
+          originSessionId: f.session.session.id,
         },
       }),
     ).rejects.toBeDefined();
@@ -837,8 +1058,9 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     );
   });
 
-  it('uses historical HMAC keys and fails closed when they are unavailable', async () => {
+  it('uses the receipt HMAC key retained across a key rotation', async () => {
     const f = await fixture();
+    const body = receiptBody(f.request, f.digest);
     const result = await f.activate();
     const rotatedKey = createSecretKey(randomBytes(32));
     for (const available of [true, false]) {
@@ -848,14 +1070,11 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
           id === 'rotated' ? rotatedKey : available && id === keys.activeKeyId ? key : undefined,
       });
       const recovering = new PostgresInitialDeviceBootstrap(client, rotated, clock);
-      if (available)
-        expect(await recovering.recoverReceipt(f.session.token, f.request, f.digest)).toEqual(
-          result,
-        );
+      if (available) expect(await recovering.recoverReceipt(f.session.token, body)).toEqual(result);
       else
-        await expect(
-          recovering.recoverReceipt(f.session.token, f.request, f.digest),
-        ).rejects.toThrow('KEY_UNAVAILABLE');
+        await expect(recovering.recoverReceipt(f.session.token, body)).rejects.toThrow(
+          'KEY_UNAVAILABLE',
+        );
     }
   });
 });

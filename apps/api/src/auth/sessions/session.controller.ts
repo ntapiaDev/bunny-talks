@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Body,
   Controller,
-  Delete,
   Get,
   HttpCode,
   Inject,
@@ -33,13 +32,6 @@ export class SessionController {
   @PublicRoute()
   public read(@Req() request: Request): Promise<SessionDto> {
     return runHttpWork(request, () => this.sessions.read(parseBearer(request.rawHeaders)));
-  }
-
-  @Delete()
-  @PublicRoute()
-  @HttpCode(204)
-  public revoke(@Req() request: Request): Promise<void> {
-    return runHttpWork(request, () => this.sessions.revokeCurrent(parseBearer(request.rawHeaders)));
   }
 
   @Post('renew')

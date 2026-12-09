@@ -38,7 +38,7 @@ export class SessionModule implements NestModule {
 
   public configure(consumer: MiddlewareConsumer): void {
     consumer
-      .apply(jsonBodyPolicy(), noInputPolicy('/v1/session', ['GET', 'DELETE']))
+      .apply(jsonBodyPolicy(), noInputPolicy('/v1/session', ['GET']))
       .forRoutes({ path: 'v1/session', method: RequestMethod.ALL });
     for (const route of ['renew', 'recover', 'logout', 'logout-receipt']) {
       const path = `v1/session/${route}`;

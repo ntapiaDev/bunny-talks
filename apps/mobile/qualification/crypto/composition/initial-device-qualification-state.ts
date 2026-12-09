@@ -9,7 +9,7 @@ type LoginResult = Awaited<ReturnType<Application['login']>>;
 type QualificationSessionStatus =
   SessionResult['status'] | 'not-checked' | 'divergent' | 'unavailable';
 
-export type InitialDeviceQualificationState = {
+type InitialDeviceQualificationState = {
   email: string;
   verificationToken: string;
   password: string;

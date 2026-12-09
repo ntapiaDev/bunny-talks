@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import * as crypto from 'node:crypto';
-import { encodeEnvelopePassword } from '@bunny-talks/crypto-backup';
+import { credentialSecretSchema } from '@bunny-talks/validation';
 import { diagnostics } from '../shared/observability/diagnostics.js';
 import {
   recordAdmission,
@@ -32,7 +32,8 @@ function parseVerifier(value: unknown): ParsedVerifier {
     throw new PasswordVerifierError('INVALID_VERIFIER');
   }
   const match = pattern.exec(value);
-  if (!match || !match[1] || !match[2]) throw new PasswordVerifierError('INVALID_VERIFIER');
+  if (!match || match[0] !== value || !match[1] || !match[2])
+    throw new PasswordVerifierError('INVALID_VERIFIER');
   const salt = Buffer.from(match[1], 'base64');
   const hash = Buffer.from(match[2], 'base64');
   if (
@@ -59,22 +60,14 @@ export function validatePasswordVerifier(value: unknown): boolean {
   }
 }
 
-export function passwordVerifierNeedsRehash(value: unknown): boolean {
-  const parsed = parseVerifier(value);
-  parsed.salt.fill(0);
-  parsed.hash.fill(0);
-  // The sole supported profile is current; add explicit older profiles when introduced.
-  return false;
-}
-
 async function derive(
-  password: string,
+  credentialSecret: string,
   salt: Buffer,
   reserve?: ReservePasswordStart,
 ): Promise<Buffer> {
   let bytes: Uint8Array;
   try {
-    bytes = encodeEnvelopePassword(password);
+    bytes = Buffer.from(credentialSecretSchema.parse(credentialSecret), 'base64url');
   } catch {
     throw new PasswordVerifierError('INVALID_PASSWORD');
   }
@@ -134,8 +127,8 @@ async function derive(
   }
 }
 
-export async function createPasswordVerifier(
-  password: string,
+export async function createCredentialVerifier(
+  credentialSecret: string,
   reserve?: ReservePasswordStart,
 ): Promise<string> {
   let salt: Buffer;
@@ -146,7 +139,7 @@ export async function createPasswordVerifier(
     throw new PasswordVerifierError('CRYPTO_UNAVAILABLE');
   }
   try {
-    const hash = await derive(password, salt, reserve);
+    const hash = await derive(credentialSecret, salt, reserve);
     try {
       return `${prefix}${salt.toString('base64').replace(/=+$/, '')}$${hash.toString('base64').replace(/=+$/, '')}`;
     } finally {
@@ -157,14 +150,14 @@ export async function createPasswordVerifier(
   }
 }
 
-export async function verifyPassword(
-  password: string,
+export async function verifyCredentialSecret(
+  credentialSecret: string,
   verifier: unknown,
   reserve?: ReservePasswordStart,
 ): Promise<boolean> {
   const { salt, hash } = parseVerifier(verifier);
   try {
-    const actual = await derive(password, salt, reserve);
+    const actual = await derive(credentialSecret, salt, reserve);
     try {
       return crypto.timingSafeEqual(hash, actual);
     } finally {

@@ -101,7 +101,7 @@ jobs:
           crypto = os.environ.get("RUNTIME_PROFILE") == "crypto-synthetic"
           if crypto:
               stages = stages.replace("launch reactNativeRendering processStability",
-                                      "vault reopen admission abandon contextXCTest nativeAdmission activeAbandon "
+                                      "vault reopen hibp hibpWire contextXCTest nativeAdmission activeAbandon "
                                       "activeContext nativeReadmission nativeUncertain workspaceFreeReturn realReleaseFailure")
           result = {name: {"verdict": "NOT_RUN"} for name in stages.split()}
           revision = os.environ.get("GITHUB_SHA", "")
@@ -116,7 +116,8 @@ jobs:
               "evidence": {},
           }
           report_path = Path(sys.argv[1])
-          if report_path.is_file() and report_path.stat().st_size:
+          missing = not report_path.is_file() or report_path.stat().st_size == 0
+          if not missing:
               report = json.loads(report_path.read_text())
           campaign = os.environ.get("CAMPAIGN")
           job = os.environ.get("JOB_STATUS")
@@ -129,7 +130,6 @@ jobs:
               failure = "checkout-sha-mismatch"
           if not failure and (campaign == "failure" or job == "failure"):
               failure = "campaign-failed"
-          missing = not report_path.is_file() or report_path.stat().st_size == 0
           attempted = (report_path.parent / "attempted").is_file()
           if not failure and missing and campaign == "success":
               failure = "campaign-report-missing"

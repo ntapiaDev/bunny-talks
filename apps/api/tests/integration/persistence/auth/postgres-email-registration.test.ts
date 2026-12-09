@@ -7,9 +7,14 @@ import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import * as passwords from '../../../../src/auth/password-verifier.js';
 import type { RegistrationEmailTransport } from '../../../../src/auth/registration/postgres-email-registration.js';
 import { PostgresEmailRegistration } from '../../../../src/auth/registration/postgres-email-registration.js';
-import type { PasswordBlocklist } from '../../../../src/auth/registration/registration-policy.js';
 import { generateOpaqueToken } from '../../../../src/auth/sessions/session-token.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';
+import {
+  preparedRegistration,
+  registrationInstallation,
+  registrationReceipt,
+  registrationRequest,
+} from '../../../support/registration-fixture.js';
 
 loadLocalEnv();
 const password = '  exact registration e\u0301 😀 password  ';
@@ -21,11 +26,6 @@ class RecordingTransport implements RegistrationEmailTransport {
     this.messages.push(message);
   }
 }
-const blocklist: PasswordBlocklist = {
-  async isBlocked(value) {
-    return value === 'known compromised password';
-  },
-};
 
 describe('email registration on real PostgreSQL 18.7', () => {
   let db: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -38,17 +38,22 @@ describe('email registration on real PostgreSQL 18.7', () => {
     db = await createTestDatabase();
     client = db.createClient();
     transport = new RecordingTransport();
-    service = new PostgresEmailRegistration(client, transport, blocklist, clock);
+    service = new PostgresEmailRegistration(client, transport, clock);
   }, 30000);
   afterAll(async () => {
     await db?.dispose();
   });
   async function intention(email = `${randomUUID()}@EXAMPLE.COM`) {
-    const result = await service.requestVerification(email);
+    const proof = registrationInstallation();
+    const result = await service.requestVerification(registrationRequest(email, proof));
     expect(result).toEqual({ status: 'verification-requested' });
     const message = transport.messages.at(-1)!;
     expect(message.to).toBe(email);
-    return { email, token: message.token, password };
+    return preparedRegistration(service, {
+      email,
+      token: message.token,
+      installation: proof.installation,
+    });
   }
   const storedProof = (token: string) =>
     client.emailRegistration.findUniqueOrThrow({ where: { id: token.split('.')[1]! } });
@@ -87,20 +92,21 @@ describe('email registration on real PostgreSQL 18.7', () => {
     expect(account.credential?.revision).toBe(1n);
     expect(account.credential?.verifierUpdatedAt).toBeInstanceOf(Date);
     expect(passwords.validatePasswordVerifier(account.credential?.verifier)).toBe(true);
-    expect(await passwords.verifyPassword(password, account.credential?.verifier)).toBe(true);
-    expect(await passwords.verifyPassword(password.trim(), account.credential?.verifier)).toBe(
-      false,
-    );
     expect(
-      await passwords.verifyPassword(password.normalize('NFC'), account.credential?.verifier),
-    ).toBe(false);
+      await passwords.verifyCredentialSecret(
+        request.credentialSecret,
+        account.credential?.verifier,
+      ),
+    ).toBe(true);
     await expect(
-      passwords.verifyPassword(
-        password,
+      passwords.verifyCredentialSecret(
+        request.credentialSecret,
         account.credential?.verifier.replace('m=19456', 'm=19457'),
       ),
     ).rejects.toThrow('INVALID_VERIFIER');
-    expect(account.devices).toEqual([]);
+    expect(account.devices).toMatchObject([
+      { installationId: request.installation.split('.')[1], authorizedAt: null },
+    ]);
     expect(account.vault).toBeNull();
     expect(account.publications).toEqual([]);
     expect(await client.session.count({ where: { accountId: result.accountId } })).toBe(0);
@@ -117,7 +123,9 @@ describe('email registration on real PostgreSQL 18.7', () => {
     const count = await client.emailRegistration.count();
     const sent = transport.messages.length;
     for (const address of ['bad', 'a@éxample.com', ' a@example.com', 'a@domain-.com', null])
-      await expect(service.requestVerification(address)).rejects.toThrow('INVALID_EMAIL');
+      await expect(
+        service.requestVerification(registrationRequest(address as string)),
+      ).rejects.toThrow('INVALID_REQUEST');
     expect(await client.emailRegistration.count()).toBe(count);
     expect(transport.messages).toHaveLength(sent);
   });
@@ -152,7 +160,7 @@ describe('email registration on real PostgreSQL 18.7', () => {
     const address = `${randomUUID()}@example.com`;
     const count = await client.emailRegistration.count();
     await expect(
-      new PostgresEmailRegistration(client).requestVerification(address),
+      new PostgresEmailRegistration(client).requestVerification(registrationRequest(address)),
     ).rejects.toThrow('DELIVERY_UNAVAILABLE');
     expect(await client.emailRegistration.count()).toBe(count);
     const failing = new PostgresEmailRegistration(client, {
@@ -160,7 +168,7 @@ describe('email registration on real PostgreSQL 18.7', () => {
         throw new Error('sensitive provider detail');
       },
     });
-    await expect(failing.requestVerification(address)).rejects.toMatchObject({
+    await expect(failing.requestVerification(registrationRequest(address))).rejects.toMatchObject({
       code: 'DELIVERY_UNAVAILABLE',
       message: 'DELIVERY_UNAVAILABLE',
     });
@@ -176,10 +184,9 @@ describe('email registration on real PostgreSQL 18.7', () => {
     const wrongKind = generateOpaqueToken('r1');
     const wrongSecret = request.token.slice(0, 40) + Buffer.alloc(32, 9).toString('base64url');
     try {
+      for (const token of [null, '', true])
+        await expect(service.finalize({ ...request, token })).rejects.toThrow('INVALID_REQUEST');
       for (const token of [
-        null,
-        '',
-        true,
         request.token + '=',
         request.token.split('.')[1],
         nonexistent.token,
@@ -228,31 +235,15 @@ describe('email registration on real PostgreSQL 18.7', () => {
     expect((await storedProof(request.token)).completedAt).toBeNull();
   });
 
-  it('applies the blocklist and exact UTF-8 policy without consuming the proof on failure', async () => {
+  it('rejects invalid binary encodings and confines KDF failures before commit', async () => {
     const request = await intention();
-    for (const password of ['short', '😀'.repeat(14), 'a'.repeat(1025), 'x'.repeat(15) + '\ud800'])
-      await expect(service.finalize({ ...request, password })).rejects.toThrow('INVALID_PASSWORD');
-    await expect(
-      service.finalize({ ...request, password: 'known compromised password' }),
-    ).rejects.toThrow('BLOCKED_PASSWORD');
-    await expect(
-      new PostgresEmailRegistration(client, transport, undefined, clock).finalize(request),
-    ).rejects.toThrow('POLICY_UNAVAILABLE');
-    await expect(
-      new PostgresEmailRegistration(
-        client,
-        transport,
-        {
-          async isBlocked() {
-            throw new Error('private');
-          },
-        },
-        clock,
-      ).finalize(request),
-    ).rejects.toThrow('POLICY_UNAVAILABLE');
+    for (const credentialSecret of ['short', 'A'.repeat(43) + '=', 'A'.repeat(42) + 'B'])
+      await expect(service.finalize({ ...request, credentialSecret })).rejects.toThrow(
+        'INVALID_REQUEST',
+      );
     expect((await storedProof(request.token)).accountId).toBeNull();
     const failure = vi
-      .spyOn(passwords, 'createPasswordVerifier')
+      .spyOn(passwords, 'createCredentialVerifier')
       .mockRejectedValueOnce(new passwords.PasswordVerifierError('CRYPTO_UNAVAILABLE'));
     try {
       await expect(service.finalize(request)).rejects.toThrow('CRYPTO_UNAVAILABLE');
@@ -268,7 +259,7 @@ describe('email registration on real PostgreSQL 18.7', () => {
     const snapshot = await accountSnapshot(result.accountId);
     const duplicate = await intention(first.email.replace('EXAMPLE.COM', 'example.com'));
     await expect(
-      service.finalize({ ...duplicate, password: 'attacker replacement password' }),
+      service.finalize({ ...duplicate, credentialSecret: 'A'.repeat(43) }),
     ).rejects.toThrow('EMAIL_UNAVAILABLE');
     expect(await accountSnapshot(result.accountId)).toEqual(snapshot);
     expect((await storedProof(duplicate.token)).completedAt).toBeNull();
@@ -288,11 +279,30 @@ describe('email registration on real PostgreSQL 18.7', () => {
     expect(new Set(ids).size).toBe(addresses.length);
   });
 
-  it('serializes concurrent consumers of one proof across separate connections', async () => {
+  it('can observe a missing receipt while another finalization is in flight and commits only one attempt', async () => {
     const request = await intention();
-    const other = new PostgresEmailRegistration(db.createClient(), transport, blocklist, clock);
-    const results = await Promise.all([service.finalize(request), other.finalize(request)]);
-    expect(results[0]).toEqual(results[1]);
+    const other = new PostgresEmailRegistration(db.createClient(), transport, clock);
+    const lookup = registrationReceipt(request);
+    const original = passwords.createCredentialVerifier;
+    const replacement = Buffer.alloc(32, 99).toString('base64url');
+    let winner: Awaited<ReturnType<typeof other.finalize>> | undefined;
+    const spy = vi
+      .spyOn(passwords, 'createCredentialVerifier')
+      .mockImplementationOnce(async (value) => {
+        expect(await service.readReceipt(lookup)).toEqual({ status: 'missing' });
+        winner = await other.finalize({ ...request, credentialSecret: replacement });
+        return original(value);
+      });
+    try {
+      await expect(service.finalize(request)).rejects.toThrow('FINALIZED');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await service.readReceipt(lookup)).toEqual({ status: 'account-created' });
+    const account = await accountSnapshot(winner!.accountId);
+    expect(await passwords.verifyCredentialSecret(replacement, account.credential!.verifier)).toBe(
+      true,
+    );
     expect(
       await client.emailIdentity.count({
         where: { canonical: request.email.toLowerCase() },
@@ -344,18 +354,8 @@ describe('email registration on real PostgreSQL 18.7', () => {
         },
       });
     }
-    const firstService = new PostgresEmailRegistration(
-      synchronized(client),
-      transport,
-      blocklist,
-      clock,
-    );
-    const other = new PostgresEmailRegistration(
-      synchronized(db.createClient()),
-      transport,
-      blocklist,
-      clock,
-    );
+    const firstService = new PostgresEmailRegistration(synchronized(client), transport, clock);
+    const other = new PostgresEmailRegistration(synchronized(db.createClient()), transport, clock);
     const results = await Promise.allSettled([
       firstService.finalize(first),
       other.finalize(second),
@@ -416,7 +416,7 @@ describe('email registration on real PostgreSQL 18.7', () => {
       },
     });
     await expect(
-      new PostgresEmailRegistration(broken, transport, blocklist, clock).finalize(request),
+      new PostgresEmailRegistration(broken, transport, clock).finalize(request),
     ).rejects.toMatchObject({ code: 'OUTCOME_UNKNOWN', message: 'OUTCOME_UNKNOWN' });
     expect((await storedProof(request.token)).accountId).toBeNull();
   });
@@ -428,11 +428,13 @@ describe('email registration on real PostgreSQL 18.7', () => {
     await client.$disconnect();
     const newClient = db.createClient();
     now += 1800001;
-    const recreated = new PostgresEmailRegistration(newClient, undefined, undefined, clock);
+    const recreated = new PostgresEmailRegistration(newClient, undefined, clock);
     // Receipt recovery is not a second password selection or a successful login.
-    expect(await recreated.finalize({ ...request, password: 'different password' })).toEqual(
-      result,
-    );
+    const lookup = registrationReceipt(request);
+    await expect(
+      recreated.finalize({ ...request, credentialSecret: 'A'.repeat(43) }),
+    ).rejects.toThrow('FINALIZED');
+    expect(await recreated.readReceipt(lookup)).toEqual({ status: 'account-created' });
     expect(await accountSnapshot(result.accountId)).toEqual(before);
     await expect(
       recreated.finalize({ ...request, email: `${randomUUID()}@example.com` }),
@@ -476,7 +478,7 @@ describe('email registration on real PostgreSQL 18.7', () => {
     async (kind) => {
       const request = await intention();
       const before = await client.account.count();
-      const broken = new PostgresEmailRegistration(faultClient(kind), transport, blocklist, clock);
+      const broken = new PostgresEmailRegistration(faultClient(kind), transport, clock);
       await expect(broken.finalize(request)).rejects.toMatchObject({
         code: 'OUTCOME_UNKNOWN',
         message: 'OUTCOME_UNKNOWN',
@@ -484,28 +486,26 @@ describe('email registration on real PostgreSQL 18.7', () => {
       const row = await storedProof(request.token);
       expect(row.completedAt !== null).toBe(kind === 'after-commit');
       expect(await client.account.count()).toBe(before + (kind === 'after-commit' ? 1 : 0));
-      const result = await service.finalize(request);
+      if (kind === 'after-commit') {
+        const lookup = registrationReceipt(request);
+        expect(await service.readReceipt(lookup)).toEqual({ status: 'account-created' });
+      } else await service.finalize(request);
       expect(await client.account.count()).toBe(before + 1);
-      if (kind === 'after-commit') expect(result.accountId).toBe(row.accountId);
     },
   );
 
   it('rechecks expiry after password preparation without holding a transaction', async () => {
     const request = await intention();
-    const original = passwords.createPasswordVerifier;
+    const original = passwords.createCredentialVerifier;
     const spy = vi
-      .spyOn(passwords, 'createPasswordVerifier')
+      .spyOn(passwords, 'createCredentialVerifier')
       .mockImplementationOnce(async (value) => {
-        // A real concurrent writer can acquire the proof lock while the KDF runs.
-        await db.createClient().$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT set_config('lock_timeout', '100ms', true)`;
-          const rows = await tx.$queryRaw<
-            { accountId: string | null }[]
-          >`SELECT "accountId" FROM "EmailRegistration" WHERE id = ${request.token.split('.')[1]}::uuid FOR UPDATE`;
-          expect(rows[0]!.accountId).toBeNull();
-        });
         const result = await original(value);
         now += 1800000;
+        const reader = new PostgresEmailRegistration(db.createClient(), undefined, clock);
+        expect(await reader.readReceipt(registrationReceipt(request))).toEqual({
+          status: 'expired',
+        });
         return result;
       });
     try {
@@ -576,12 +576,14 @@ describe('email registration on real PostgreSQL 18.7', () => {
     const credential = () =>
       client.passwordCredential.findUniqueOrThrow({ where: { accountId: result.accountId } });
     const initial = await credential();
-    await client.passwordCredential.update({
-      where: { accountId: result.accountId },
-      data: { verifier: initial.verifier, revision: 2n, verifierUpdatedAt: null },
-    });
+    await client.$executeRaw`
+      UPDATE "PasswordCredential" SET "revision" = 2, "verifierUpdatedAt" = NULL
+      WHERE "accountId" = ${result.accountId}
+    `;
     expect((await credential()).verifierUpdatedAt).toEqual(initial.verifierUpdatedAt);
-    const newVerifier = await passwords.createPasswordVerifier(password);
+    const newVerifier = await passwords.createCredentialVerifier(
+      Buffer.alloc(32, 7).toString('base64url'),
+    );
     await expect(
       client.$transaction(async (tx) => {
         await tx.passwordCredential.update({
@@ -598,9 +600,14 @@ describe('email registration on real PostgreSQL 18.7', () => {
       data: { verifier: newVerifier },
     });
     const updated = await credential();
-    expect(updated.verifierUpdatedAt!.getTime()).toBeGreaterThan(
-      initial.verifierUpdatedAt!.getTime(),
+    expect(updated.verifierUpdatedAt.getTime()).toBeGreaterThan(
+      initial.verifierUpdatedAt.getTime(),
     );
-    expect(await passwords.verifyPassword(password, updated.verifier)).toBe(true);
+    expect(
+      await passwords.verifyCredentialSecret(
+        Buffer.alloc(32, 7).toString('base64url'),
+        updated.verifier,
+      ),
+    ).toBe(true);
   });
 });

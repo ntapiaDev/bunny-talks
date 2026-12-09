@@ -14,6 +14,8 @@ export interface ApplicationHttpsModule {
     limit: number,
   ): Promise<unknown>;
   cancel(id: string): void;
+  reservePasswordRange?(): string | null;
+  executePasswordRange?(id: string, prefix: string): Promise<unknown>;
 }
 
 const network: TransportResult = { ok: false, kind: 'network' };
@@ -58,49 +60,65 @@ function readNativeResult(value: unknown): TransportResult {
   return invalidResponse;
 }
 
+async function executeNative(
+  loadNative: () => ApplicationHttpsModule,
+  timeoutMs: number,
+  signal: AbortSignal,
+  execute: (native: ApplicationHttpsModule, id: string) => Promise<unknown>,
+  passwordRange = false,
+): Promise<TransportResult> {
+  const deadline = performance.now() + timeoutMs;
+  if (signal.aborted) return network;
+
+  try {
+    const native = loadNative();
+    const remainingMs = Math.ceil(deadline - performance.now());
+    if (remainingMs <= 0) return timeout;
+    if (signal.aborted) return network;
+    const id = passwordRange ? native.reservePasswordRange?.() : native.reserve(remainingMs);
+    if (id == null) return network;
+
+    let abort: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      if (signal.aborted) return network;
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) return timeout;
+      const interrupted = new Promise<TransportResult>((resolve) => {
+        abort = () => resolve(network);
+        signal.addEventListener('abort', abort, { once: true });
+        timer = setTimeout(() => resolve(timeout), Math.ceil(remaining));
+      });
+      if (signal.aborted) return network;
+      const result = await Promise.race([interrupted, execute(native, id).then(readNativeResult)]);
+      if (signal.aborted) return network;
+      return performance.now() >= deadline ? timeout : result;
+    } finally {
+      if (abort) signal.removeEventListener('abort', abort);
+      clearTimeout(timer);
+      native.cancel(id);
+    }
+  } catch {
+    if (signal.aborted) return network;
+    return performance.now() >= deadline ? timeout : network;
+  }
+}
 export function createNativeHttpsTransport(
   loadNative: () => ApplicationHttpsModule,
 ): HttpTransport {
-  return async ({ url, method, headers, body, maxResponseBytes, timeoutMs, signal }) => {
-    const deadline = performance.now() + timeoutMs;
-    if (signal.aborted) return network;
+  return ({ url, method, headers, body, maxResponseBytes, timeoutMs, signal }) =>
+    executeNative(loadNative, timeoutMs, signal, (native, id) =>
+      native.execute(id, url, method, headers, body ?? null, maxResponseBytes),
+    );
+}
 
-    try {
-      const native = loadNative();
-      const remainingMs = Math.ceil(deadline - performance.now());
-      if (remainingMs <= 0) return timeout;
-      if (signal.aborted) return network;
-      const id = native.reserve(remainingMs);
-      if (id == null) return network;
-
-      let abort: (() => void) | undefined;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        if (signal.aborted) return network;
-        const remaining = deadline - performance.now();
-        if (remaining <= 0) return timeout;
-        const interrupted = new Promise<TransportResult>((resolve) => {
-          abort = () => resolve(network);
-          signal.addEventListener('abort', abort, { once: true });
-          timer = setTimeout(() => resolve(timeout), Math.ceil(remaining));
-        });
-        if (signal.aborted) return network;
-        const result = await Promise.race([
-          interrupted,
-          native
-            .execute(id, url, method, headers, body ?? null, maxResponseBytes)
-            .then(readNativeResult),
-        ]);
-        if (signal.aborted) return network;
-        return performance.now() >= deadline ? timeout : result;
-      } finally {
-        if (abort) signal.removeEventListener('abort', abort);
-        clearTimeout(timer);
-        native.cancel(id);
-      }
-    } catch {
-      if (signal.aborted) return network;
-      return performance.now() >= deadline ? timeout : network;
-    }
-  };
+export function createNativePasswordRangeTransport(loadNative: () => ApplicationHttpsModule) {
+  return (prefix: string, signal: AbortSignal) =>
+    executeNative(
+      loadNative,
+      2000,
+      signal,
+      (native, id) => native.executePasswordRange?.(id, prefix) ?? Promise.resolve(network),
+      true,
+    );
 }

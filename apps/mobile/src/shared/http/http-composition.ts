@@ -2,7 +2,14 @@ import { requireNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { ApplicationHttpError, createApplicationHttpClient } from './application-http';
 import type { ApplicationHttpsModule } from './native-https-transport';
-import { createNativeHttpsTransport } from './native-https-transport';
+import {
+  createNativeHttpsTransport,
+  createNativePasswordRangeTransport,
+} from './native-https-transport';
+
+const loadNative = () => requireNativeModule<ApplicationHttpsModule>('ApplicationHttps');
+
+export const mobilePasswordRange = createNativePasswordRangeTransport(loadNative);
 
 export function createMobileApplicationHttpClient(config: {
   origin: string;
@@ -14,8 +21,6 @@ export function createMobileApplicationHttpClient(config: {
 
   return createApplicationHttpClient({
     ...config,
-    transport: createNativeHttpsTransport(() =>
-      requireNativeModule<ApplicationHttpsModule>('ApplicationHttps'),
-    ),
+    transport: createNativeHttpsTransport(loadNative),
   });
 }

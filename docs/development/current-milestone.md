@@ -1,4 +1,12 @@
-# Pilotage courant — J1-E accepté, J1-F en attente d’autorisation
+# Pilotage courant — J1 clôturé, J2 à engager
+
+**J1 est définitivement accepté et clôturé.** Après la dernière revue indépendante favorable de ChatGPT sur `5fcdf5ea9f2dbf4dbf47b59167f5594e4d704099`, le développeur accepte la consolidation finale, J1-F et l’ensemble de J1 dans leurs périmètres et limites arbitrés. J2 est le prochain jalon. Son engagement attend une autorisation distincte. [Acceptation et reports de J1](j1-foundations.md#consolidation-finale-et-reports) · [Feuille de route J2](../product/roadmap.md#j2--identité-cryptographique-socle-mobile-et-validation-architecturale)
+
+**Quality et PostgreSQL integration restent suspendus.** La clôture de J1 s’appuie sur le `PASS` PostgreSQL `48411661554` et les preuves locales équivalentes rattachées à la révision revue pour les contrôles Quality pertinents. Le run Quality `48411661606` demeure `FAIL` sur le formatage.
+
+**Les preuves natives reportées restent `NOT_RUN`.** En J2, la campagne iOS résiduelle couvre la dérivation du credential V1, SQLCipher, le journal V1, Keychain et HIBP. En J3, l’observation réseau indépendante HIBP Android précède l’activation du parcours réel. En J4, la qualification native de la candidate de changement de mot de passe précède son activation. Les autres installations expérimentales seront inventoriées à leur prochaine utilisation nécessaire. La preuve Android F.4.3 reste attachée à l’APK revu sur `4c03452bb20defee908cd069fb97eb15e376a1e8`. [Preuve Android F.4.3](j1-foundations.md#acceptation-android-et-préparation-finale-ios)
+
+Le verrou métier iOS, SEC-CRYPTO-002/003 et toutes les conditions de l’ADR-003 restent applicables. Le développeur confirme les règles permanentes de simplicité, d’implémentation V1 unique, de factorisation pragmatique, de retrait immédiat du code obsolète et de maîtrise des coûts. [Règles permanentes](../../AGENTS.md#hygiène-et-documentation) · [Registre des limites](technical-watchpoints.md) · [ADR-003](../architecture/decisions/003-open-e2ee-evaluation.md#conditions-pour-la-messagerie-et-les-consommateurs-concurrents)
 
 **Clôture documentaire acceptée le 3 décembre 2026 après revue favorable de `da4ba0f`.** Le développeur confirme l’acceptation définitive des lots 6A, 6A bis et 6B et a validé l’inventaire préalable au nettoyage de Windows et WSL.
 
@@ -74,7 +82,9 @@ Le dépôt GitHub est désormais privé. ChatGPT a vérifié directement sa visi
 2. **Cycle de vie et libération.** Compléments reportés explicitement aux compositions de J2, aux parcours de J3 et à la récupération de J4, avant les usages dépendants. Les preuves historiques gardent leurs verdicts et la fermeture défensive `UNCERTAIN` reste en vigueur. [PV-07](technical-watchpoints.md#pv-07--cycle-de-vie-et-libération-argon2id)
 3. **Performances.** Profil V1 conservé à 64 Mio, 3 passes et 4 voies. Premières campagnes physiques significatives en J3, avec vérifications anticipées en J2 uniquement lorsqu’elles sont indispensables avant activation. La qualification globale Release, les performances et l’autonomie restent exigées en J13. [PV-08](technical-watchpoints.md#pv-08--profil-v1-et-mesures-sur-appareils-physiques)
 
-Les reports restent des limites ouvertes. Le verrou métier iOS, SEC-CRYPTO-002/003 et les conditions de l’ADR-003 restent applicables. **J1-F est le prochain lot. Son démarrage attend l’autorisation explicite du développeur.** [Critères et vérification de clôture](j1-foundations.md#périmètre-de-clôture-accepté) · [Registre des points de vigilance et limites techniques](technical-watchpoints.md)
+Le verrou métier iOS, SEC-CRYPTO-002/003 et les conditions de l’ADR-003 restent applicables. **J1-F.2 est définitivement accepté dans son périmètre** après la revue indépendante favorable de `afe63c62e55f8b92069df14ba5daeed486d389be`. Les preuves PostgreSQL et SQLCipher sous Node sont retenues dans leurs limites, ainsi que l’arbitrage sur la session d’amorçage. À l’acceptation de F.2, les preuves natives étaient `NOT_RUN`. Les preuves Android acquises ensuite en F.4.3 et le report iOS figurent dans la clôture de J1. [Arbitrage et preuves F.2](j1-foundations.md#liaison-de-la-session-au-premier-résultat-durable)
+
+**J1-F.3 est accepté dans son périmètre interne et synthétique** après la revue indépendante favorable de `ff643f4bbc687915433d5d1e99c6ea2c5fb7abd4`. La revue favorable de `417fd3928257ed0143ef34559be47933ce91050c` a validé le premier nettoyage F.4.1 avant l’acceptation des contrats définitifs. [Nettoyage et préparation de la clôture](j1-foundations.md#j1-f41--nettoyage-et-préparation-de-la-clôture)
 
 ## 3C4 — qualification ciblée et clôture acceptée
 

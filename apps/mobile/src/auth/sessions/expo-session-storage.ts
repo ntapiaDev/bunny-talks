@@ -2,6 +2,7 @@ import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { createSessionPersistence, SessionPersistenceError } from './session-persistence';
 
+// Keep reading the same slots so an incompatible stored journal remains a partial state.
 const journalKey = 'bunny-talks.session.installation.v2';
 const options = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 

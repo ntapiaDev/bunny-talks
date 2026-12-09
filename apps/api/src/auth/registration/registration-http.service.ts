@@ -1,6 +1,11 @@
 import { randomInt } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { RegistrationComplete, RegistrationRequest } from '@bunny-talks/validation';
+import type {
+  RegistrationComplete,
+  RegistrationPrepare,
+  RegistrationReceiptInput,
+  RegistrationRequest,
+} from '@bunny-talks/validation';
 import { diagnostics } from '../../shared/observability/diagnostics.js';
 import type {
   PostgresEmailRegistration,
@@ -9,7 +14,7 @@ import type {
 import { SmtpNotSubmittedError } from './postgres-email-registration.js';
 import type { PostgresRegistrationLimits } from './postgres-registration-limits.js';
 import type { RegistrationConfig } from './registration-config.js';
-import { RegistrationError } from './registration-policy.js';
+import { RegistrationError } from './registration-error.js';
 
 /** The HTTP capability never projects the privileged internal receipt. */
 export class RegistrationHttpService {
@@ -50,7 +55,7 @@ export class RegistrationHttpService {
         throw new RegistrationError('DELIVERY_UNAVAILABLE');
       }
       try {
-        await registration.requestVerification(input.email, lease.id);
+        await registration.requestVerification(input, lease.id);
       } catch (error) {
         // The durable admission already succeeded. SMTP may have accepted DATA despite an error.
         // A 202 acknowledges only this request, never an email delivery. Do not expose this branch.
@@ -70,6 +75,14 @@ export class RegistrationHttpService {
       );
       await lease.release();
     }
+  }
+
+  public prepare(input: RegistrationPrepare, source: string) {
+    return this.requireEnabled().registration.prepare(input, source);
+  }
+
+  public receipt(input: RegistrationReceiptInput, source: string) {
+    return this.requireEnabled().registration.readReceipt(input, source);
   }
 
   public async complete(

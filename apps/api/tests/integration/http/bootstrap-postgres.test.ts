@@ -26,6 +26,7 @@ import { bootstrapMaxBodyBytes } from '../../../src/vault/vault.module.js';
 import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { expectKnownLengthResponse } from '../../support/known-length-response.js';
 import {
+  fixtureCredential,
   installationCandidates,
   loginTestConfig,
   registeredLoginAccount,
@@ -120,12 +121,25 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
       body: JSON.stringify(body),
     });
   }
-  async function login(account: Awaited<ReturnType<typeof registeredLoginAccount>>, origin = base) {
-    const prepared = installationCandidates();
+  async function login(
+    account: Awaited<ReturnType<typeof registeredLoginAccount>>,
+    origin = base,
+    useDesignated = true,
+  ) {
+    const generated = installationCandidates();
+    const prepared = {
+      ...generated,
+      installation: useDesignated ? account.installation : generated.installation,
+    };
     const response = await fetch(`${origin}/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: account.email, password: account.password, ...prepared }),
+      body: JSON.stringify({
+        email: account.email,
+        descriptor: account.descriptor,
+        credentialSecret: account.credentialSecret,
+        ...prepared,
+      }),
     });
     expect(response.status).toBe(201);
     const result = sessionIssueReceiptSchema.parse(await response.json());
@@ -134,13 +148,22 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     return { ...result, ...prepared, sessionToken: prepared.candidates.access };
   }
   async function fixture(size = 32) {
-    const account = await registeredLoginAccount(client);
+    const account = await registeredLoginAccount(client, true);
     const session = await login(account);
-    const body = await clientBootstrapInput(account.accountId, account.password, size);
-    secrets.push(body.password, body.request.publicationBase64Url);
+    const body = await clientBootstrapInput(
+      account.accountId,
+      account.password,
+      account.descriptor,
+      account.installation,
+      session.session.sessionId,
+      size,
+    );
+    secrets.push(body.credentialSecret, body.request.publicationBase64Url);
     return { account, ...session, body };
   }
   const receipt = (body: Input) => ({
+    installation: body.installation,
+    originSessionId: body.originSessionId,
     request: body.request,
     candidateDigest: body.candidateDigest,
   });
@@ -194,18 +217,19 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     expect(await snapshot(f.account.accountId)).toEqual(after);
   });
   it('allows the original device to read its bootstrap receipt after access rotation without touching activity', async () => {
-    const account = await registeredLoginAccount(client);
+    const account = await registeredLoginAccount(client, true);
     const token = (version: string, id: string) =>
       `${version}.${id}.${randomBytes(32).toString('base64url')}`;
     const createCandidates = (id = randomUUID()) => ({
-      access: token('s2', id),
+      access: token('a1', id),
       refresh: token('f1', id),
       preparedAt: Date.now(),
     });
     const input = {
       email: account.email,
-      password: account.password,
-      installation: token('i1', randomUUID()),
+      descriptor: account.descriptor,
+      credentialSecret: account.credentialSecret,
+      installation: account.installation,
       candidates: createCandidates(),
     };
     const credentials = await fetch(`${base}/v1/auth/login`, {
@@ -216,12 +240,19 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     expect(credentials.status).toBe(201);
     const original = sessionIssueReceiptSchema.parse(await credentials.json());
     const sessionId = original.session.sessionId;
-    const body = await clientBootstrapInput(account.accountId, account.password, 32);
+    const body = await clientBootstrapInput(
+      account.accountId,
+      account.password,
+      account.descriptor,
+      input.installation,
+      sessionId,
+      32,
+    );
     secrets.push(
       input.installation,
       input.candidates.access,
       input.candidates.refresh,
-      body.password,
+      body.credentialSecret,
     );
     const before = await client.session.findUniqueOrThrow({ where: { id: sessionId } });
     const committed = await result(await post(body, input.candidates.access), 200, {
@@ -273,7 +304,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     });
     const before = await snapshot(f.account.accountId);
     expect(before.devices[0]!.authorizedAt).toBeNull();
-    const spy = vi.spyOn(passwords, 'verifyPassword');
+    const spy = vi.spyOn(passwords, 'verifyCredentialSecret');
     try {
       expect(
         await result(await post(receipt(f.body), f.sessionToken, '/receipt'), 200, {
@@ -289,6 +320,13 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
   it('returns unknown with 202 and never creates an absent receipt', async () => {
     const f = await fixture();
     const before = await snapshot(f.account.accountId);
+    for (const receiptVersion of [1, 2]) {
+      await failure(
+        await post({ ...receipt(f.body), receiptVersion }, f.sessionToken, '/receipt'),
+        400,
+        'BAD_REQUEST',
+      );
+    }
     await result(await post(receipt(f.body), f.sessionToken, '/receipt'), 202, {
       transportVersion: 1,
       status: 'unknown',
@@ -299,7 +337,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     const f = await fixture();
     const before = await snapshot(f.account.accountId);
     await failure(
-      await post({ ...f.body, password: 'wrong' }, f.sessionToken),
+      await post({ ...f.body, credentialSecret: fixtureCredential('wrong') }, f.sessionToken),
       401,
       'UNAUTHORIZED',
     );
@@ -348,16 +386,16 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
   it('forbids appropriation by another logged-in pending device and any second bootstrap after total revocation', async () => {
     const f = await fixture();
     await result(await post(f.body, f.sessionToken), 200, { status: 'committed' });
-    const other = await login(f.account);
-    await failure(await post(receipt(f.body), other.sessionToken, '/receipt'), 403, 'FORBIDDEN');
+    const other = await login(f.account, base, false);
+    await failure(await post(receipt(f.body), other.sessionToken, '/receipt'), 401, 'UNAUTHORIZED');
     const next = { ...f.body, request: { ...f.body.request, operationId: randomUUID() } };
-    await failure(await post(next, other.sessionToken), 403, 'FORBIDDEN');
+    await failure(await post(next, other.sessionToken), 401, 'UNAUTHORIZED');
     await new PostgresSessionRepository(client).revokeDevicesAfterAuthorization(
       f.account.accountId,
       [f.session.deviceId, other.session.deviceId],
     );
-    const fresh = await login(f.account);
-    await failure(await post(next, fresh.sessionToken), 403, 'FORBIDDEN');
+    const fresh = await login(f.account, base, false);
+    await failure(await post(next, fresh.sessionToken), 401, 'UNAUTHORIZED');
     expect(await client.vaultPublication.count({ where: { accountId: f.account.accountId } })).toBe(
       1,
     );
@@ -427,22 +465,29 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
   });
   it('serializes two valid initial candidates on separate live instances and authorizes one device', async () => {
     const f = await fixture();
-    const other = await login(f.account);
     const second = await application();
-    const next = await clientBootstrapInput(f.account.accountId, f.account.password);
+    const next = await clientBootstrapInput(
+      f.account.accountId,
+      f.account.password,
+      f.account.descriptor,
+      f.installation,
+      f.session.sessionId,
+    );
     const ready = gate();
     const release = gate();
     let verified = 0;
-    const original = passwords.verifyPassword;
-    const spy = vi.spyOn(passwords, 'verifyPassword').mockImplementation(async (...args) => {
-      const valid = await original(...args);
-      if (++verified === 2) ready.resolve();
-      await release.promise;
-      return valid;
-    });
+    const original = passwords.verifyCredentialSecret;
+    const spy = vi
+      .spyOn(passwords, 'verifyCredentialSecret')
+      .mockImplementation(async (...args) => {
+        const valid = await original(...args);
+        if (++verified === 2) ready.resolve();
+        await release.promise;
+        return valid;
+      });
     const pending = Promise.all([
       post(f.body, f.sessionToken),
-      post(next, other.sessionToken, '', await second.getUrl()),
+      post(next, f.sessionToken, '', await second.getUrl()),
     ]);
     try {
       await ready.promise;
@@ -507,13 +552,15 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     const f = await fixture();
     const entered = gate();
     const release = gate();
-    const original = passwords.verifyPassword;
-    const spy = vi.spyOn(passwords, 'verifyPassword').mockImplementationOnce(async (...args) => {
-      const valid = await original(...args);
-      entered.resolve();
-      await release.promise;
-      return valid;
-    });
+    const original = passwords.verifyCredentialSecret;
+    const spy = vi
+      .spyOn(passwords, 'verifyCredentialSecret')
+      .mockImplementationOnce(async (...args) => {
+        const valid = await original(...args);
+        entered.resolve();
+        await release.promise;
+        return valid;
+      });
     const response = post(f.body, f.sessionToken);
     try {
       await entered.promise;
@@ -539,11 +586,11 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     const locked = gate();
     const release = gate();
     const entered = gate();
-    const original = passwords.verifyPassword;
+    const original = passwords.verifyCredentialSecret;
     // Start the lock only after the guard and 4.4B's initial read, inside the KDF barrier.
     let lock!: Promise<unknown>;
     const barrier = vi
-      .spyOn(passwords, 'verifyPassword')
+      .spyOn(passwords, 'verifyCredentialSecret')
       .mockImplementationOnce(async (...args) => {
         const valid = await original(...args);
         lock = db.createClient().$transaction(
@@ -604,7 +651,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
   });
   it('accepts the exact transport boundary but refuses invalid V1 before Argon2id, and rejects oversized input', async () => {
     const f = await fixture();
-    const spy = vi.spyOn(passwords, 'verifyPassword');
+    const spy = vi.spyOn(passwords, 'verifyCredentialSecret');
     try {
       const invalid = {
         ...f.body,
@@ -742,7 +789,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     const second = await application(config);
     try {
       const f = await fixture();
-      const body = { ...f.body, password: 'wrong' };
+      const body = { ...f.body, credentialSecret: fixtureCredential('wrong') };
       await failure(
         await post(body, f.sessionToken, '', await first.getUrl()),
         401,
@@ -829,7 +876,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
   it('sanitizes cryptographic and PostgreSQL failures and keeps bootstrap disabled by default', async () => {
     const f = await fixture();
     const spy = vi
-      .spyOn(passwords, 'verifyPassword')
+      .spyOn(passwords, 'verifyCredentialSecret')
       .mockRejectedValueOnce(new passwords.PasswordVerifierError('CRYPTO_UNAVAILABLE'));
     try {
       await failure(await post(f.body, f.sessionToken), 503, 'SERVICE_UNAVAILABLE');

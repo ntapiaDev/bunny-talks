@@ -5,7 +5,10 @@ import { LoginController } from '../../../src/auth/login/login.controller.js';
 import { LoginService } from '../../../src/auth/login/login.service.js';
 import { readLoginConfig } from '../../../src/auth/login/login-config.js';
 import type * as PasswordVerifierModule from '../../../src/auth/password-verifier.js';
-import { PasswordVerifierError, verifyPassword } from '../../../src/auth/password-verifier.js';
+import {
+  PasswordVerifierError,
+  verifyCredentialSecret,
+} from '../../../src/auth/password-verifier.js';
 import type { PostgresSessionRepository } from '../../../src/auth/sessions/postgres-session-repository.js';
 import { SessionError } from '../../../src/auth/sessions/session-token.js';
 import { dummyLoginVerifier, VerifiedLogin } from '../../../src/auth/verified-login.js';
@@ -14,10 +17,12 @@ import { requestSourcePolicy } from '../../../src/shared/http/request-source.js'
 
 vi.mock('../../../src/auth/password-verifier.js', async (original) => ({
   ...(await original<typeof PasswordVerifierModule>()),
-  verifyPassword: vi.fn(async () => false),
+  verifyCredentialSecret: vi.fn(async () => false),
 }));
 const env = { LOGIN_ENABLED: 'true', LOGIN_HMAC_KEY: 'a'.repeat(64) };
+const descriptor = { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) } as const;
 const credential = {
+  descriptor,
   accountId: 'account',
   canonical: 'alice@example.com',
   verifiedAtMs: 1,
@@ -28,25 +33,27 @@ const credential = {
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const input = {
   email: 'Alice@Example.com',
-  password: '  e\u0301 😀  ',
-  installation: `i1.${id}.${'I'.repeat(43)}`,
+  descriptor,
+  credentialSecret: 'A'.repeat(43),
+  installation: `i1.${id}.${'I'.repeat(42)}A`,
   candidates: {
-    access: `s2.${id}.${'A'.repeat(43)}`,
+    access: `a1.${id}.${'A'.repeat(43)}`,
     refresh: `f1.${id}.${'E'.repeat(43)}`,
     preparedAt: 1,
   },
 };
 
 function fixture() {
-  vi.mocked(verifyPassword)
+  vi.mocked(verifyCredentialSecret)
     .mockReset()
     .mockImplementation(async (_password, _verifier, reserve) => {
       await reserve?.();
       return true;
     });
   const release = vi.fn(async () => undefined);
-  const credentials = { find: vi.fn(async () => credential) };
+  const credentials = { find: vi.fn(async (): Promise<typeof credential | null> => credential) };
   const limits = {
+    admitDescriptor: vi.fn(async () => undefined),
     admit: vi.fn(async () => undefined),
     cleanup: vi.fn(async () => undefined),
     acquire: vi.fn(async () => ({ id: 'lease', expiresAt: new Date(Date.now() + 60000), release })),
@@ -65,7 +72,7 @@ function fixture() {
     })),
   };
   return {
-    service: new LoginService({ credentials, limits, sessions }),
+    service: new LoginService({ decoyKey: new Uint8Array(32), credentials, limits, sessions }),
     credentials,
     limits,
     sessions,
@@ -118,6 +125,19 @@ describe('login configuration and error mapping', () => {
 });
 
 describe('password login orchestration', () => {
+  it('returns a stable canonical decoy with a separate admission budget and without KDF', async () => {
+    const f = fixture();
+    await expect(f.service.descriptor(input.email, 'source')).resolves.toEqual(descriptor);
+    f.credentials.find.mockResolvedValue(null);
+    const first = await f.service.descriptor(input.email, 'source');
+    const again = await f.service.descriptor(input.email.toLowerCase(), 'source');
+    expect(first).toEqual(again);
+    expect(first.salt).not.toBe(descriptor.salt);
+    expect(f.limits.admitDescriptor).toHaveBeenCalledTimes(3);
+    expect(f.limits.admit).not.toHaveBeenCalled();
+    expect(verifyCredentialSecret).not.toHaveBeenCalled();
+  });
+
   it('fails closed when disabled', async () => {
     await expect(new LoginService().login(input, 'source')).rejects.toThrow('UNAVAILABLE');
   });
@@ -126,8 +146,8 @@ describe('password login orchestration', () => {
     const result = await f.service.login(input, 'socket-source');
     expect(f.limits.admit).toHaveBeenCalledWith('socket-source', 'alice@example.com');
     expect(f.credentials.find).toHaveBeenCalledWith('alice@example.com');
-    expect(verifyPassword).toHaveBeenCalledWith(
-      input.password,
+    expect(verifyCredentialSecret).toHaveBeenCalledWith(
+      input.credentialSecret,
       credential.verifier,
       expect.any(Function),
     );
@@ -149,28 +169,29 @@ describe('password login orchestration', () => {
     'uses one dummy computation and can never authenticate unusable credentials %#',
     async (value) => {
       fixture();
-      expect(await VerifiedLogin.verify('public dummy login verifier v1', value)).toBeUndefined();
-      expect(verifyPassword).toHaveBeenCalledExactlyOnceWith(
-        'public dummy login verifier v1',
+      expect(await VerifiedLogin.verify(input.credentialSecret, descriptor, value)).toBeUndefined();
+      expect(verifyCredentialSecret).toHaveBeenCalledExactlyOnceWith(
+        input.credentialSecret,
         dummyLoginVerifier,
+        undefined,
       );
     },
   );
   it('freezes the exact credential before awaiting the native comparison', async () => {
     fixture();
     const mutable = { ...credential };
-    vi.mocked(verifyPassword).mockImplementationOnce(async () => {
+    vi.mocked(verifyCredentialSecret).mockImplementationOnce(async () => {
       mutable.verifier = 'changed after computation started';
       mutable.revision = 2n;
       return true;
     });
-    const verified = await VerifiedLogin.verify(input.password, mutable);
+    const verified = await VerifiedLogin.verify(input.credentialSecret, descriptor, mutable);
     expect(verified?.credential).toEqual(credential);
     expect(Object.isFrozen(verified?.credential)).toBe(true);
   });
   it('never creates a session after a wrong password and releases admission', async () => {
     const f = fixture();
-    vi.mocked(verifyPassword).mockImplementation(async (_password, _verifier, reserve) => {
+    vi.mocked(verifyCredentialSecret).mockImplementation(async (_password, _verifier, reserve) => {
       await reserve?.();
       return false;
     });
@@ -183,7 +204,7 @@ describe('password login orchestration', () => {
     ['CRYPTO_UNAVAILABLE', 'CRYPTO_UNAVAILABLE'],
   ] as const)('sanitizes Argon2id %s', async (code, expected) => {
     const f = fixture();
-    vi.mocked(verifyPassword).mockRejectedValue(new PasswordVerifierError(code));
+    vi.mocked(verifyCredentialSecret).mockRejectedValue(new PasswordVerifierError(code));
     await expect(f.service.login(input, 'source')).rejects.toThrow(expected);
     expect(f.release).not.toHaveBeenCalled();
     expect(f.sessions.createAfterLogin).not.toHaveBeenCalled();
@@ -193,7 +214,7 @@ describe('password login orchestration', () => {
     f.limits.admit.mockRejectedValue(new AuthenticationError('RATE_LIMITED'));
     await expect(f.service.login(input, 'source')).rejects.toThrow('RATE_LIMITED');
     expect(f.credentials.find).not.toHaveBeenCalled();
-    expect(verifyPassword).not.toHaveBeenCalled();
+    expect(verifyCredentialSecret).not.toHaveBeenCalled();
   });
   it('sanitizes a database read failure without reserving calculation', async () => {
     const f = fixture();
@@ -218,8 +239,15 @@ describe('password login orchestration', () => {
       if (error) throw error;
     });
     await expect(
-      controller.login({ email: input.email, password: input.password }, request),
+      controller.login({ email: input.email, password: input.credentialSecret }, request),
     ).rejects.toThrow();
+    await expect(
+      controller.login({ ...input, installation: undefined }, request),
+    ).rejects.toThrow();
+    await expect(
+      controller.login({ ...input, installation: 'i1.invalid' }, request),
+    ).rejects.toThrow();
+    expect(verifyCredentialSecret).not.toHaveBeenCalled();
     await controller.login(input, request);
     expect(f.limits.admit).toHaveBeenCalledWith('192.0.2.1', 'alice@example.com');
     for (const extra of [

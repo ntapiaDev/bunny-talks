@@ -1,10 +1,17 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { VaultOperationResult } from '@bunny-talks/contracts';
+import type { VaultBootstrapInput, VaultBootstrapReceiptInput } from '@bunny-talks/validation';
 import type { Prisma, PrismaClient } from '../../../generated/prisma/client.js';
 import { AuthenticationError } from '../../auth/authentication-error.js';
-import { PasswordVerifierError, verifyPassword } from '../../auth/password-verifier.js';
+import { readCredentialDescriptor, sameCredentialDescriptor } from '../../auth/credential-v1.js';
+import { PasswordVerifierError, verifyCredentialSecret } from '../../auth/password-verifier.js';
 import { PostgresSessionRepository } from '../../auth/sessions/postgres-session-repository.js';
 import { requireSessionInTransaction } from '../../auth/sessions/session-authentication.js';
-import { parseSessionToken, SessionError } from '../../auth/sessions/session-token.js';
+import {
+  parseOpaqueToken,
+  parseSessionToken,
+  SessionError,
+} from '../../auth/sessions/session-token.js';
 import type { PostgresVaultRepository } from '../postgres-vault-repository.js';
 import { VaultRepositoryError } from '../vault-repository-error.js';
 import { InitialBootstrapError } from './initial-bootstrap-error.js';
@@ -65,20 +72,30 @@ export class PostgresInitialDeviceBootstrap {
   }
 
   /** Argon2id runs outside the activation transaction; no caller-supplied authentication flags. */
-  public async activate(
-    sessionToken: unknown,
-    password: string,
-    request: unknown,
-    candidateDigest: unknown,
-  ) {
+  public async activate(sessionToken: unknown, input: VaultBootstrapInput) {
     return this.sanitized(async () => {
-      const input = this.vault.prepareInitialPublication(request, candidateDigest);
       const session = await new PostgresSessionRepository(this.client, this.clock).read(
         sessionToken,
       );
       const accountId = session.accountId;
-      if (accountId !== input.identity.account)
+      if (accountId !== input.request.account || session.id !== input.originSessionId)
         throw new InitialBootstrapError('INVALID_AUTHENTICATION');
+      const operation = this.vault.prepareInitialPublication(input.request, input.candidateDigest, {
+        deviceId: session.deviceId,
+        sessionId: input.originSessionId,
+      });
+      const installation = parseOpaqueToken(input.installation, 'i1');
+      try {
+        await this.requireAuthority(
+          this.client,
+          accountId,
+          session.deviceId,
+          input.originSessionId,
+          installation,
+        );
+      } finally {
+        installation.hash.fill(0);
+      }
       const before = await this.client.passwordCredential.findUnique({ where: { accountId } });
       const startedAt = this.now();
       const limits = this.limits;
@@ -86,8 +103,10 @@ export class PostgresInitialDeviceBootstrap {
       try {
         if (
           !before ||
-          !(await verifyPassword(
-            password,
+          !sameCredentialDescriptor(readCredentialDescriptor(before), input.descriptor) ||
+          operation.candidate.passwordSalt !== input.descriptor.salt ||
+          !(await verifyCredentialSecret(
+            input.credentialSecret,
             before.verifier,
             limits
               ? async () => {
@@ -108,7 +127,9 @@ export class PostgresInitialDeviceBootstrap {
             const verifiedAt = this.now();
             if (
               current.deviceId !== session.deviceId ||
+              current.id !== input.originSessionId ||
               !credential ||
+              !sameCredentialDescriptor(readCredentialDescriptor(credential), input.descriptor) ||
               credential.verifier !== before.verifier ||
               credential.revision !== before.revision ||
               verifiedAt < startedAt ||
@@ -116,7 +137,19 @@ export class PostgresInitialDeviceBootstrap {
             )
               throw new InitialBootstrapError('INVALID_AUTHENTICATION');
 
-            const previous = await this.readReceipt(tx, input, current.deviceId);
+            const installation = parseOpaqueToken(input.installation, 'i1');
+            try {
+              await this.requireAuthority(
+                tx,
+                accountId,
+                current.deviceId,
+                current.id,
+                installation,
+              );
+            } finally {
+              installation.hash.fill(0);
+            }
+            const previous = await this.readReceipt(tx, operation, current.deviceId, current.id);
             if (previous.status !== 'unknown') return previous;
             if (reservation.lease) {
               const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -127,9 +160,11 @@ export class PostgresInitialDeviceBootstrap {
               if (rows.length === 0) throw new AuthenticationError('BUSY');
             }
             await this.requireNeverInitialized(tx, accountId);
-            const result = await this.vault.executeInTransaction(tx, input);
+            if (current.device.authorizedAt !== null)
+              throw new InitialBootstrapError('NOT_ELIGIBLE');
+            const result = await this.vault.executeInTransaction(tx, operation);
             if (result.status === 'committed') {
-              if (current.generation !== null && now > current.lastSeenAt) {
+              if (now > current.lastSeenAt) {
                 await tx.session.update({ where: { id: current.id }, data: { lastSeenAt: now } });
               }
               await tx.device.update({
@@ -140,8 +175,9 @@ export class PostgresInitialDeviceBootstrap {
             await tx.initialBootstrapOperation.create({
               data: {
                 accountId,
-                operationId: input.identity.operationId,
+                operationId: operation.identity.operationId,
                 deviceId: current.deviceId,
+                originSessionId: current.id,
               },
             });
             return result;
@@ -158,23 +194,40 @@ export class PostgresInitialDeviceBootstrap {
   /** Read-only recovery: current session, original device, exact request; no password or creation. */
   public async recoverReceipt(
     sessionToken: unknown,
-    request: unknown,
-    candidateDigest: unknown,
+    input: VaultBootstrapReceiptInput,
   ): Promise<VaultOperationResult> {
     return this.sanitized(async () => {
-      const input = this.vault.prepareInitialPublication(request, candidateDigest);
       const token = parseSessionToken(sessionToken);
       try {
-        return await this.locked(input.identity.account, async (tx) => {
+        return await this.locked(input.request.account, async (tx) => {
           const session = await requireSessionInTransaction(
             tx,
-            input.identity.account,
+            input.request.account,
             token,
             this.clock?.(),
           );
-          const now = session.now;
-          await this.requireVerifiedAccount(tx, session.accountId, now);
-          return this.readReceipt(tx, input, session.deviceId);
+          await this.requireVerifiedAccount(tx, session.accountId, session.now);
+          const installation = parseOpaqueToken(input.installation, 'i1');
+          try {
+            await this.requireAuthority(
+              tx,
+              session.accountId,
+              session.deviceId,
+              input.originSessionId,
+              installation,
+            );
+            const operation = this.vault.prepareInitialPublication(
+              input.request,
+              input.candidateDigest,
+              {
+                deviceId: session.deviceId,
+                sessionId: input.originSessionId,
+              },
+            );
+            return this.readReceipt(tx, operation, session.deviceId, input.originSessionId);
+          } finally {
+            installation.hash.fill(0);
+          }
         });
       } finally {
         token.hash.fill(0);
@@ -186,6 +239,7 @@ export class PostgresInitialDeviceBootstrap {
     tx: Prisma.TransactionClient,
     input: InitialMutation,
     deviceId: string,
+    originSessionId: string,
   ): Promise<VaultOperationResult> {
     const where = {
       accountId_operationId: {
@@ -199,9 +253,36 @@ export class PostgresInitialDeviceBootstrap {
         throw new InitialBootstrapError('HISTORICAL_STATE');
       return { transportVersion: 1, status: 'unknown' };
     }
-    if (binding.deviceId !== deviceId) throw new InitialBootstrapError('REPLAY_FORBIDDEN');
+    if (binding.deviceId !== deviceId || binding.originSessionId !== originSessionId)
+      throw new InitialBootstrapError('REPLAY_FORBIDDEN');
     // This path cannot apply a mutation, even if storage were to lose a receipt.
     return this.vault.executeInTransaction(tx, input, true);
+  }
+
+  private async requireAuthority(
+    tx: Prisma.TransactionClient,
+    accountId: string,
+    deviceId: string,
+    originSessionId: string,
+    installation: ReturnType<typeof parseOpaqueToken>,
+  ) {
+    const [device] = await tx.$queryRaw<{ installationHash: Uint8Array }[]>`
+      SELECT d."installationHash"
+      FROM "EmailRegistration" r
+      JOIN "Device" d ON (d."accountId", d."id") = (r."accountId", r."bootstrapDeviceId")
+      JOIN "Session" s ON (s."accountId", s."deviceId") = (d."accountId", d."id")
+      JOIN "Account" a ON a."id" = r."accountId" AND a."authenticationEpoch" = s."authenticationEpoch"
+      WHERE r."accountId" = ${accountId}
+        AND s."id" = ${originSessionId}::uuid AND d."id" = ${deviceId}::uuid
+        AND (r."bootstrapSessionId" IS NULL OR r."bootstrapSessionId" = s."id")
+        AND d."revokedAt" IS NULL AND d."installationId" = ${installation.id}::uuid
+        AND r."installationId" = d."installationId"
+    `;
+    if (
+      device?.installationHash.byteLength !== 32 ||
+      !timingSafeEqual(device.installationHash, installation.hash)
+    )
+      throw new InitialBootstrapError('INVALID_AUTHENTICATION');
   }
 
   private async requireNeverInitialized(tx: Prisma.TransactionClient, accountId: string) {

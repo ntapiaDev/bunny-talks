@@ -68,15 +68,13 @@ export function credentialSaltV1(descriptor: string): Uint8Array {
   return salt;
 }
 
-/** A credential branch is requested only when the caller uses its validated salt for wrapping. */
-export async function derivePasswordKeys(
+async function withPasswordRoot<T>(
   password: Uint8Array,
   salt: Uint8Array,
   provider: Argon2idProvider,
-  includeCredential = false,
-): Promise<{ wrappingKey: Uint8Array; credentialSecret: Uint8Array | undefined }> {
+  use: (root: Uint8Array) => T,
+): Promise<T> {
   let root: Uint8Array | undefined;
-  let wrappingKey: Uint8Array | undefined;
   try {
     root = await provider.derive(password, salt, ARGON2ID_V1);
     if (
@@ -86,13 +84,8 @@ export async function derivePasswordKeys(
       root.buffer === salt.buffer
     )
       throw new KeyEnvelopeError('CRYPTO_UNAVAILABLE');
-    wrappingKey = hkdf(sha256, root, salt, wrappingInfo, 32);
-    const credentialSecret = includeCredential
-      ? hkdf(sha256, root, salt, credentialInfo, 32)
-      : undefined;
-    return { wrappingKey, credentialSecret };
+    return use(root);
   } catch {
-    wrappingKey?.fill(0);
     throw new KeyEnvelopeError('CRYPTO_UNAVAILABLE');
   } finally {
     if (
@@ -101,5 +94,46 @@ export async function derivePasswordKeys(
       root.buffer !== salt.buffer
     )
       root.fill(0);
+  }
+}
+
+/** A credential branch is requested only when the caller uses its validated salt for wrapping. */
+export function derivePasswordKeys(
+  password: Uint8Array,
+  salt: Uint8Array,
+  provider: Argon2idProvider,
+  includeCredential = false,
+): Promise<{ wrappingKey: Uint8Array; credentialSecret: Uint8Array | undefined }> {
+  return withPasswordRoot(password, salt, provider, (root) => {
+    const wrappingKey = hkdf(sha256, root, salt, wrappingInfo, 32);
+    try {
+      return {
+        wrappingKey,
+        credentialSecret: includeCredential
+          ? hkdf(sha256, root, salt, credentialInfo, 32)
+          : undefined,
+      };
+    } catch (error) {
+      wrappingKey.fill(0);
+      throw error;
+    }
+  });
+}
+
+/** Returns only the authentication branch. The caller owns and clears the result. */
+export async function deriveAuthenticationSecret(
+  password: string,
+  descriptor: string,
+  provider: Argon2idProvider,
+): Promise<Uint8Array> {
+  const salt = credentialSaltV1(descriptor);
+  const bytes = encodeEnvelopePassword(password);
+  try {
+    return await withPasswordRoot(bytes, salt, provider, (root) =>
+      hkdf(sha256, root, salt, credentialInfo, 32),
+    );
+  } finally {
+    bytes.fill(0);
+    salt.fill(0);
   }
 }

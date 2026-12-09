@@ -4,7 +4,7 @@ import * as base64url from '../src/base64url-encoding.js';
 import * as root from '../src/index.js';
 
 describe('backup package entry points', () => {
-  it('keeps the root API and limits the dedicated encoding entry to the encoder', () => {
+  it('keeps the root API and limits the dedicated Base64url entry to canonical encoding and fixed-length decoding', () => {
     const manifest = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
     ) as { exports: Record<string, { types: string; import: string }> };
@@ -25,6 +25,7 @@ describe('backup package entry points', () => {
         'validateAccountVault',
         'createPasswordKeyEnvelope',
         'createRecoveryKeyEnvelope',
+        'deriveAuthenticationSecret',
         'derivePasswordWrappingKey',
         'deriveRecoveryWrappingKey',
         'encodeEnvelopePassword',
@@ -45,6 +46,6 @@ describe('backup package entry points', () => {
       },
       './experimental': { types: './dist/experimental.d.ts', import: './dist/experimental.js' },
     });
-    expect(Object.keys(base64url)).toEqual(['encodeBase64Url']);
+    expect(Object.keys(base64url).sort()).toEqual(['decodeFixedBase64Url', 'encodeBase64Url']);
   });
 });

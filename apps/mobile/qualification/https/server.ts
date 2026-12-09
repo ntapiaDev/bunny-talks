@@ -8,6 +8,7 @@ import type { TLSSocket } from 'node:tls';
 import { createSecureContext } from 'node:tls';
 import { pathToFileURL } from 'node:url';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { passwordRangeLimit, passwordRangeProbes } from './password-range.ts';
 import {
   cancelNeighbour,
   firstBearer,
@@ -28,6 +29,17 @@ const exactJson = JSON.stringify({ data: 'x'.repeat(limit - 11) });
 const smallGzip = gzipSync('{}');
 const fixtureBytes = Buffer.from(fixtureJson);
 const fixturePostBytes = Buffer.from(JSON.stringify(postBody));
+const passwordRangeHeaders = new Set([
+  'host',
+  'connection',
+  'accept',
+  'accept-language',
+  'user-agent',
+  'cache-control',
+  'accept-encoding',
+  'add-padding',
+  'content-length',
+]);
 const fixtureGzip = gzipSync(fixtureBytes);
 const chunkedBodies = new Map([
   ['/chunked-coding-absent', fixtureBytes],
@@ -72,7 +84,10 @@ export async function startFixture(
     primaryCertificate: 'server' | 'wrong';
   },
   androidRetry = false,
+  passwordRange = false,
 ) {
+  if (passwordRange && (basePort !== 29443 || host !== '127.0.0.1' || standardLab || androidRetry))
+    throw new Error('Invalid password range fixture configuration');
   // Port zero gives every listener its own kernel-assigned port for Node tests.
   const ports = {
     A: basePort,
@@ -147,6 +162,7 @@ export async function startFixture(
     retryAfterZero?: boolean;
     requestComplete?: boolean;
     processed?: boolean;
+    passwordRangeRequest?: boolean;
     headersSent: boolean;
     responseStatus?: number;
     responseStarted: boolean;
@@ -160,6 +176,8 @@ export async function startFixture(
   const revoked = new Set<string>();
   const handler = (destination: string) => (req: IncomingMessage, res: ServerResponse) => {
     const requestPath = new URL(req.url ?? '/', 'https://fixture.invalid').pathname;
+    const range =
+      passwordRange && passwordRangeProbes.find(([, prefix]) => req.url === '/range/' + prefix);
     const labRoute = standardLab?.routes.get(req.method + ' ' + requestPath);
     const standardRoute = requestPath.slice(standardJsonScope.length);
     const idle = androidRetry ? idleRoutes.get(standardRoute) : undefined;
@@ -191,7 +209,7 @@ export async function startFixture(
     const started = Date.now();
     const event: (typeof events)[number] = {
       destination,
-      path: path ? requestPath : '/unexpected',
+      path: range ? range[0] : path ? requestPath : '/unexpected',
       method: req.method ?? '',
       authorization: !!req.headers.authorization,
       authorizationMatchesFixture: false,
@@ -265,6 +283,65 @@ export async function startFixture(
     };
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
+    if (range) {
+      event.passwordRangeRequest =
+        req.method === 'GET' &&
+        req.headers.host === 'localhost:' + ports[destination as keyof typeof ports] &&
+        req.headersDistinct['add-padding']?.length === 1 &&
+        req.headers['add-padding'] === 'true' &&
+        req.headers['user-agent'] === 'PasswordRange' &&
+        req.headers['accept-language'] === '*' &&
+        req.headers['cache-control'] === 'no-store' &&
+        req.headers['accept-encoding'] === 'identity' &&
+        Object.keys(req.headers).every((name) => passwordRangeHeaders.has(name)) &&
+        (req.headers['content-length'] ?? '0') === '0';
+      req.resume();
+      res.setHeader('Content-Type', 'text/plain');
+      switch (range[0]) {
+        case 'exact':
+          res.setHeader('Set-Cookie', 'fixture=only; Secure; HttpOnly; Path=/');
+          res.setHeader('Content-Length', passwordRangeLimit);
+          res.end(Buffer.alloc(passwordRangeLimit, 65));
+          break;
+        case 'oversize':
+          res.setHeader('Transfer-Encoding', 'chunked');
+          res.end(Buffer.alloc(passwordRangeLimit + 1, 65));
+          break;
+        case 'redirect':
+          res.writeHead(307, { Location: 'https://localhost:' + ports.B + req.url }).end();
+          break;
+        case 'warm':
+          res.setHeader('Content-Length', 1);
+          res.end('A');
+          break;
+        case 'cut-reused':
+          event.fixtureCut = true;
+          event.fixtureCutAtMs = Date.now();
+          res.destroy();
+          break;
+        default: {
+          res.setHeader('Content-Length', 1000);
+          res.flushHeaders();
+          res.write('A', (error) => {
+            if (!error) {
+              event.responseStarted = true;
+              event.responseStartedAtMs = Date.now();
+            }
+          });
+          const watchdog = setTimeout(
+            () => {
+              event.fixtureCut = true;
+              event.fixtureCutAtMs = Date.now();
+              res.destroy();
+            },
+            range[0] === 'cut-after-headers' ? 100 : 6000,
+          );
+          res.once('close', () => clearTimeout(watchdog));
+          break;
+        }
+      }
+      return;
+    }
     if (!path) {
       req.resume();
       res.writeHead(404).end('{}');
@@ -732,6 +809,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.env.FIXTURE_HOST ?? '127.0.0.1',
     undefined,
     matrix === 'retry',
+    process.env.BUNNY_HTTPS_PASSWORD_RANGE === '1',
   );
   process.stdout.write(
     `Fixture ports ${port} to ${port + 5}. Control on loopback port ${port + 5}.\n`,

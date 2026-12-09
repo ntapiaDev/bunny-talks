@@ -1,6 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { PrismaClient, Session } from '../../../generated/prisma/client.js';
-import { Prisma } from '../../../generated/prisma/client.js';
+import type { Prisma, PrismaClient, Session } from '../../../generated/prisma/client.js';
 import { deviceIsUsable, sessionIsActive } from './session-lifecycle.js';
 import type { ParsedSessionToken } from './session-token.js';
 import { SessionError } from './session-token.js';
@@ -18,16 +17,17 @@ interface SessionLookup extends Pick<
   | 'createdAt'
   | 'expiresAt'
   | 'lastSeenAt'
-  | 'idleTimeoutMs'
   | 'idleTimeoutSeconds'
   | 'revokedAt'
   | 'tokenHash'
   | 'authenticationEpoch'
-  | 'generation'
 > {
+  descriptorVersion: number | null;
+  descriptorProfile: string | null;
+  descriptorSalt: Uint8Array | null;
   deviceAuthorizedAt: Date | null;
   deviceRevokedAt: Date | null;
-  devicePendingUntil: Date | null;
+  devicePendingUntil: Date;
   currentEpoch: bigint;
   credentialRevision: bigint | null;
   databaseTime: Date;
@@ -39,21 +39,18 @@ export async function lookupAuthenticatedSession(
   token: ParsedSessionToken,
   clock?: Date,
 ) {
-  const where =
-    token.version === 's2'
-      ? Prisma.sql`s."accessOperationId" = ${token.id}::uuid`
-      : Prisma.sql`s."id" = ${token.id}::uuid AND s."generation" IS NULL`;
   const [row] = await client.$queryRaw<SessionLookup[]>`
     SELECT s."id", s."accountId", s."deviceId", s."createdAt", s."expiresAt", s."lastSeenAt",
-      s."idleTimeoutMs", s."idleTimeoutSeconds", s."revokedAt", s."tokenHash", s."authenticationEpoch",
-      s."generation", d."authorizedAt" AS "deviceAuthorizedAt", d."revokedAt" AS "deviceRevokedAt",
+      s."idleTimeoutSeconds", s."revokedAt", s."tokenHash", s."authenticationEpoch",
+      d."authorizedAt" AS "deviceAuthorizedAt", d."revokedAt" AS "deviceRevokedAt",
       d."pendingUntil" AS "devicePendingUntil", a."authenticationEpoch" AS "currentEpoch",
-      c."revision" AS "credentialRevision", date_trunc('milliseconds', clock_timestamp()) AS "databaseTime"
+      c."revision" AS "credentialRevision", c."descriptorVersion",
+      c."descriptorProfile", c."descriptorSalt", date_trunc('milliseconds', clock_timestamp()) AS "databaseTime"
     FROM "Session" s
     JOIN "Device" d ON (d."accountId", d."id") = (s."accountId", s."deviceId")
     JOIN "Account" a ON a."id" = s."accountId"
     LEFT JOIN "PasswordCredential" c ON c."accountId" = a."id"
-    WHERE ${where}
+    WHERE s."accessOperationId" = ${token.id}::uuid
   `;
   if (!row) throw new SessionError('INVALID_SESSION');
   const now = clock ?? row.databaseTime;

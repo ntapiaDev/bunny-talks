@@ -57,16 +57,17 @@ test('rejects forged password proofs in plain compiled JavaScript before any dat
     import assert from 'node:assert/strict';
     import { randomUUID } from 'node:crypto';
     import { AuthenticationError } from './dist/src/auth/authentication-error.js';
-    import { createPasswordVerifier } from './dist/src/auth/password-verifier.js';
+    import { createCredentialVerifier } from './dist/src/auth/password-verifier.js';
     import { PostgresSessionRepository } from './dist/src/auth/sessions/postgres-session-repository.js';
     import { requireVerifiedLogin, VerifiedLogin } from './dist/src/auth/verified-login.js';
 
-    const password = 'compiled runtime proof password';
+    const password = 'A'.repeat(43);
     const credential = { accountId: 'compiled-account-a', canonical: 'a@example.com',
+      descriptor: { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) },
       verifiedAtMs: 1, revision: 1n, verifierUpdatedAtMs: 1,
-      verifier: await createPasswordVerifier(password) };
-    assert.equal(await VerifiedLogin.verify('incorrect', credential), undefined);
-    const proof = await VerifiedLogin.verify(password, credential);
+      verifier: await createCredentialVerifier(password) };
+    assert.equal(await VerifiedLogin.verify('E'.repeat(43), credential.descriptor, credential), undefined);
+    const proof = await VerifiedLogin.verify(password, credential.descriptor, credential);
     assert.ok(proof && Object.isFrozen(proof) && Object.isFrozen(requireVerifiedLogin(proof)));
     const accountB = { ...credential, accountId: 'compiled-account-b' };
     credential.accountId = accountB.accountId;

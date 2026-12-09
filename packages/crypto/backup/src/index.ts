@@ -43,3 +43,4 @@ export {
   evaluatePasswordVaultTransition,
 } from './vault-publication-transition.js';
 export { classifyVaultOperationReplay } from './vault-publication-transition.js';
+export { deriveAuthenticationSecret } from './password-derivation.js';

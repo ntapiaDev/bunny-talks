@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import traceback
+from urllib.request import build_opener, ProxyHandler
 
 
 MOBILE = Path(__file__).resolve().parents[2]
@@ -24,7 +25,10 @@ BUNDLE_ID = "fr.bunnytalks.mobile"
 CRYPTO_BUNDLE_ID = "fr.bunnytalks.mobile.cryptoqualification"
 CRYPTO_ENTRY = "qualification/crypto/ios-entry.tsx"
 CRYPTO_MARKER = "[BunnyCryptoSynthetic] "
-CRYPTO_PHASES = ("vault", "reopen", "admission", "abandon")
+CRYPTO_PHASES = ("vault", "reopen", "hibp")
+PASSWORD_RANGE_CASES = ("exact", "oversize", "redirect", "deadline", "cancel", "cut-after-headers",
+                        "warm", "cut-reused")
+KEYCHAIN_GROUP = r"(?:[A-Z0-9]{10}\.)?fr\.bunnytalks\.mobile\.cryptoqualification"
 EXECUTABLE = "BunnyTalks"
 XCODE_BUILD = "17F113"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
@@ -41,7 +45,7 @@ REQUIRED_STAGES = (
 )
 OUT_OF_SCOPE = ("httpsRuntime", "runtimeMinimumIOS", "physicalDevice")
 CRYPTO_REQUIRED = tuple(stage for stage in REQUIRED_STAGES if stage not in (
-    "launch", "reactNativeRendering", "processStability")) + CRYPTO_PHASES
+    "launch", "reactNativeRendering", "processStability")) + CRYPTO_PHASES + ("hibpWire",)
 CRYPTO_UNOBSERVED = ("contextXCTest", "nativeAdmission", "activeAbandon", "activeContext", "nativeReadmission",
                      "nativeUncertain", "workspaceFreeReturn", "realReleaseFailure")
 
@@ -81,17 +85,78 @@ def crypto_phase_result(lines, phase):
         result = json.loads(done[0])
     except ValueError:
         raise StageError("crypto-phase-result-invalid") from None
-    require(isinstance(result, dict) and set(result) == {"phase", "verdict", "kdfs", "durationMs"}
-            and result["phase"] == phase and result["verdict"] in ("PASS", "FAIL", "INCONCLUSIVE")
-            and type(result["durationMs"]) is int and 0 <= result["durationMs"] <= 180_000,
+    require(isinstance(result, dict) and result.get("phase") == phase
+            and result.get("verdict") in ("PASS", "FAIL", "INCONCLUSIVE")
+            and type(result.get("durationMs")) is int and 0 <= result["durationMs"] <= 180_000,
             "crypto-phase-result-invalid")
-    counts = result["kdfs"]
-    require(isinstance(counts, list) and len(counts) <= 16
-            and all(type(count) is int and 0 <= count <= 16 for count in counts)
-            and sum(counts) <= 16 and (not counts or phase in ("vault", "reopen"))
-            and (phase not in ("vault", "reopen") or result["verdict"] != "PASS" or bool(counts)),
-            "crypto-phase-counts-invalid")
+    base = {"phase", "verdict", "durationMs"}
+    if set(result) == base and result["verdict"] == "FAIL":
+        return result
+    if phase == "hibp":
+        cases = result.get("fixtureCases")
+        require(set(result) == base | {"provider", "explicitDecisions", "fixtureCases"}
+                and result["provider"] in ("PASS", "FAIL", "INCONCLUSIVE")
+                and type(result["explicitDecisions"]) is bool and isinstance(cases, list)
+                and len(cases) == len(PASSWORD_RANGE_CASES) and all(type(value) is bool for value in cases)
+                and result["verdict"] == (
+                    result["provider"] if result["explicitDecisions"] and all(cases) else "FAIL"),
+                "crypto-hibp-result-invalid")
+        result["fixtureCases"] = dict(zip(PASSWORD_RANGE_CASES, cases))
+    else:
+        group = result.get("keychainGroup")
+        require(set(result) == base | {"keychainGroup"} and isinstance(group, str)
+                and re.fullmatch(KEYCHAIN_GROUP, group), "crypto-keychain-result-invalid")
     return result
+
+
+def password_range_wire(snapshot):
+    events = snapshot["events"]
+    connections = {row["id"]: row for row in snapshot["connections"]}
+    counts = {name: 0 for name in PASSWORD_RANGE_CASES}
+    for event in events:
+        if event["path"] in counts:
+            counts[event["path"]] += 1
+    summary = {
+        "emissions": counts,
+        "unexpectedEmissions": len(events) - sum(counts.values()),
+        "otherDestinationConnections": sum(row["destination"] != "A" for row in connections.values()),
+        "invalidRequests": sum(event["destination"] != "A" or event.get("passwordRangeRequest") is not True
+                               for event in events),
+    }
+    if (snapshot["overflow"] or summary["unexpectedEmissions"] or max(counts.values()) > 1
+            or summary["otherDestinationConnections"] or summary["invalidRequests"]):
+        return summary, "FAIL", "hibp-unexpected-emission"
+    if tuple(event["path"] for event in events) != PASSWORD_RANGE_CASES:
+        return summary, "INCONCLUSIVE", "hibp-emission-missing"
+    exact, oversize, redirect, deadline, cancel, cut, warm, reused = events
+    if any(not (connection := connections.get(event.get("connectionId")))
+           or connection["tls"] not in ("TLSv1.2", "TLSv1.3") for event in events):
+        return summary, "INCONCLUSIVE", "hibp-tls-observation-missing"
+    held = summary["heldTrajectoriesMs"] = {}
+    for event, minimum, maximum in ((deadline, 1200, 3000), (cancel, 0, 1800)):
+        closed = connections[event["connectionId"]]["closedAtMs"]
+        elapsed = None if closed is None else closed - event["startedAtMs"]
+        held[event["path"]] = elapsed if (event["responseStarted"] and event["closed"]
+                                         and not event["finished"] and not event.get("fixtureCut")) else None
+        if held[event["path"]] is None or not minimum <= elapsed <= maximum:
+            return summary, "FAIL", "hibp-held-trajectory-not-closed"
+    if not (exact["finished"] and exact["configuredFraming"] == "length"
+            and oversize["configuredFraming"] == "chunked" and redirect["responseStatus"] == 307
+            and cut["responseStarted"] and cut.get("fixtureCut") and cut["closed"] and not cut["finished"]
+            and warm["finished"] and reused.get("fixtureCut") and not reused["headersSent"]
+            and reused["closed"]):
+        return summary, "FAIL", "hibp-fixture-response-unconfirmed"
+    summary["reusedConnection"] = warm["connectionId"] == reused["connectionId"]
+    if not summary["reusedConnection"]:
+        return summary, "INCONCLUSIVE", "hibp-reused-connection-unconfirmed"
+    return summary, "PASS", "hibp-wire-observed"
+
+
+def password_range_snapshot():
+    with build_opener(ProxyHandler({})).open("http://127.0.0.1:29448/runtime", timeout=1) as response:
+        raw = response.read(2 * 1024 * 1024 + 1)
+    require(len(raw) <= 2 * 1024 * 1024, "hibp-fixture-report-oversize")
+    return json.loads(raw)
 
 
 def simulator_state(value):
@@ -421,12 +486,14 @@ class RuntimeRun:
             self.call("pnpm", "exec", "expo", "prebuild", "--platform", "ios", "--no-install", "--no-clean",
                       code="expo-prebuild-failed", timeout=180, env=self.crypto_build_env())
             self.call("python3", "-IB", inspector, "generated", *profile_option, code="generated-project-rejected")
-            self.call("pod", "install", cwd=ios, code="pods-install-failed", timeout=600)
+            self.call("pod", "install", cwd=ios, code="pods-install-failed", timeout=600,
+                      env=self.crypto_build_env())
             self.call("xcodebuild", "-project", "Pods/Pods.xcodeproj", "-target", "ApplicationHttps",
                       "-target", "ExpoSQLite", "-configuration", "Release", "-sdk", "iphonesimulator",
                       "-showBuildSettings", "-json", cwd=ios, output=pod_settings, timeout=120,
                       code="pod-settings-unavailable")
-            self.call("python3", "-IB", inspector, "pods", str(pod_settings), code="pod-settings-rejected")
+            self.call("python3", "-IB", inspector, "pods", str(pod_settings), *profile_option,
+                      code="pod-settings-rejected")
         try:
             with self.stage("build"):
                 result = self.compile_release(ios, scratch)
@@ -674,42 +741,95 @@ class RuntimeRun:
             self.check_alive()
             self.evidence["stabilityWindowSeconds"] = STABILITY_SECONDS
 
+    @contextmanager
+    def password_range_fixture(self):
+        log = self.scratch / "hibp-fixture.log"
+        with tempfile.TemporaryDirectory(prefix="bunny-hibp-", dir="/tmp") as temporary:
+            certs = Path(temporary) / "certificates"
+            env = self.process_env.copy()
+            version = self.call("openssl", "version", code="openssl-unavailable", capture=True).output
+            if not version.startswith("OpenSSL 3."):
+                prefix = self.call("brew", "--prefix", "openssl@3",
+                                   code="openssl-unavailable", capture=True).output
+                env["PATH"] = str(Path(prefix) / "bin") + os.pathsep + env["PATH"]
+            self.call("bash", "qualification/https/certificates.sh", str(certs), env=env,
+                      timeout=60, code="hibp-fixture-certificates")
+            self.call("openssl", "verify", "-CAfile", str(certs / "ca.pem"),
+                      "-verify_hostname", "localhost", str(certs / "server.pem"),
+                      env=env, code="hibp-fixture-hostname")
+            env.update(BUNNY_HTTPS_STANDARD_JSON="1", BUNNY_HTTPS_PASSWORD_RANGE="1",
+                       FIXTURE_PORT="29443", FIXTURE_HOST="127.0.0.1")
+            with log.open("wb") as output:
+                fixture = subprocess.Popen(("node", "--experimental-strip-types",
+                                            str(MOBILE / "qualification/https/server.ts"), str(certs)),
+                                           env=env, stdout=output, stderr=subprocess.STDOUT,
+                                           start_new_session=True)
+            try:
+                for _ in range(50):
+                    require(fixture.poll() is None, "hibp-fixture-exited")
+                    if "Fixture ports 29443 to 29448." in log.read_text():
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise StageError("hibp-fixture-unavailable", verdict="NOT_RUN")
+                require(password_range_snapshot() == {"events": [], "connections": [], "overflow": False},
+                        "hibp-fixture-contaminated")
+                self.sim("keychain", self.device, "add-root-cert", str(certs / "ca.pem"),
+                         code="hibp-fixture-ca-install")
+                yield fixture
+            finally:
+                require(stop_runtime_log(fixture), "hibp-fixture-stop-timeout")
+
     def observe_crypto(self):
         phases = self.evidence["phases"] = {}
         for phase in CRYPTO_PHASES:
             if phase == "reopen" and self.stages["vault"]["verdict"] != "PASS":
                 continue
             with self.stage(phase, continue_on_error=True):
-                log = self.scratch / f"{phase}.log"
-                reader = start_runtime_log(self, log, CRYPTO_MARKER)
-                try:
-                    lines, error = collect_runtime_log(self, reader, log, CRYPTO_MARKER,
-                                                       "-BunnyCryptoPhase", phase)
-                    if error:
-                        if error.record["code"] == "qualification-timeout":
-                            raise StageError("qualification-timeout", verdict="INCONCLUSIVE")
-                        raise error
-                    if phase == "reopen":
-                        require(self.pid != phases["vault"]["pid"], "crypto-reopen-pid-not-distinct",
-                                verdict="INCONCLUSIVE")
-                    result = crypto_phase_result(lines, phase)
-                    phases[phase] = {"pid": self.pid, "kdfs": result["kdfs"], "durationMs": result["durationMs"]}
-                    require(result["verdict"] == "PASS", "crypto-phase-observation", verdict=result["verdict"])
-                finally:
-                    phase_error = sys.exception()
+                with self.password_range_fixture() if phase == "hibp" else nullcontext() as fixture:
                     try:
-                        require(stop_runtime_log(reader), "crypto-log-reader-stop-timeout")
-                    except (OSError, StageError, subprocess.SubprocessError) as error:
-                        if phase_error is None:
-                            raise
-                        if isinstance(phase_error, StageError) and isinstance(error, StageError):
-                            phase_error.record["logReaderCleanup"] = error.record
-                        append_diagnostic(self.diagnostics, "crypto log reader cleanup",
-                                          traceback.format_exc().encode(errors="replace"))
+                        self.read_crypto_phase(phase, phases)
+                    finally:
+                        if fixture is not None:
+                            with self.stage("hibpWire", continue_on_error=True):
+                                time.sleep(0.6)
+                                require(fixture.poll() is None, "hibp-fixture-exited")
+                                wire, verdict, code = password_range_wire(password_range_snapshot())
+                                self.evidence["hibpWire"] = wire
+                                require(verdict == "PASS", code, verdict=verdict)
+                if phase == "reopen":
+                    require(self.pid != phases["vault"]["pid"], "crypto-reopen-pid-not-distinct",
+                            verdict="INCONCLUSIVE")
+                    require(phases[phase]["keychainGroup"] == phases["vault"]["keychainGroup"],
+                            "crypto-reopen-keychain-group-changed")
             if self.pid is not None:
                 with self.stage("stop"):
                     self.stop()
                     self.pid = None
+
+    def read_crypto_phase(self, phase, phases):
+        log = self.scratch / f"{phase}.log"
+        reader = start_runtime_log(self, log, CRYPTO_MARKER)
+        try:
+            lines, error = collect_runtime_log(self, reader, log, CRYPTO_MARKER, "-BunnyCryptoPhase", phase)
+            if error:
+                if error.record["code"] == "qualification-timeout":
+                    raise StageError("qualification-timeout", verdict="INCONCLUSIVE")
+                raise error
+            result = crypto_phase_result(lines, phase)
+            phases[phase] = {"pid": self.pid, **result}
+            require(result["verdict"] == "PASS", "crypto-phase-observation", verdict=result["verdict"])
+        finally:
+            phase_error = sys.exception()
+            try:
+                require(stop_runtime_log(reader), "crypto-log-reader-stop-timeout")
+            except (OSError, StageError, subprocess.SubprocessError) as error:
+                if phase_error is None:
+                    raise
+                if isinstance(phase_error, StageError) and isinstance(error, StageError):
+                    phase_error.record["logReaderCleanup"] = error.record
+                append_diagnostic(self.diagnostics, "crypto log reader cleanup",
+                                  traceback.format_exc().encode(errors="replace"))
 
     def stop(self):
         if not self.process_running():
@@ -751,7 +871,7 @@ class RuntimeRun:
         if self.crypto:
             # A failed build's transcript was saved by run_command.
             build_logs = ("xcodebuild.log",) if self.stages["build"]["verdict"] == "PASS" else ("xcode-build-results.json",)
-            for name in (*build_logs, *(f"{phase}.log" for phase in CRYPTO_PHASES)):
+            for name in (*build_logs, "hibp-fixture.log", *(f"{phase}.log" for phase in CRYPTO_PHASES)):
                 try:
                     with (self.scratch / name).open("rb") as stream:
                         append_diagnostic(self.diagnostics, name, stream)

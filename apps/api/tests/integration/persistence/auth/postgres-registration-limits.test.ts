@@ -10,6 +10,11 @@ import { PostgresRegistrationLimits } from '../../../../src/auth/registration/po
 import { lockBudgetAllocations } from '../../../../src/shared/database/postgres-budget.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';
 import {
+  preparedRegistration,
+  registrationInstallation,
+  registrationRequest,
+} from '../../../support/registration-fixture.js';
+import {
   CapturingRegistrationEmail,
   registrationTestConfig,
 } from '../../../support/registration-fixture.js';
@@ -131,13 +136,14 @@ describe('distributed registration budgets and cleanup on PostgreSQL 18.7', () =
     });
     const transport = new CapturingRegistrationEmail();
     transport.uncertain = true;
-    const service = new PostgresEmailRegistration(client, transport, undefined, undefined, limits);
+    const service = new PostgresEmailRegistration(client, transport, undefined, limits);
     const email = `${randomUUID()}@Example.com`;
-    await expect(service.requestVerification(email)).rejects.toThrow('DELIVERY_UNAVAILABLE');
+    await expect(service.requestVerification(registrationRequest(email))).rejects.toThrow(
+      'DELIVERY_UNAVAILABLE',
+    );
     const another = new PostgresEmailRegistration(
       other,
       transport,
-      undefined,
       undefined,
       new PostgresRegistrationLimits(other, {
         ...config,
@@ -146,8 +152,8 @@ describe('distributed registration budgets and cleanup on PostgreSQL 18.7', () =
     );
     expect(
       await Promise.all([
-        service.requestVerification(email.toUpperCase()),
-        another.requestVerification(email),
+        service.requestVerification(registrationRequest(email.toUpperCase())),
+        another.requestVerification(registrationRequest(email)),
       ]),
     ).toEqual([{ status: 'verification-requested' }, { status: 'verification-requested' }]);
     expect(transport.messages).toHaveLength(1);
@@ -211,17 +217,18 @@ describe('distributed registration budgets and cleanup on PostgreSQL 18.7', () =
         },
       },
       undefined,
-      undefined,
       limits,
     );
-    const available = new PostgresEmailRegistration(other, transport, undefined, undefined, limits);
-    await expect(closed.requestVerification(email)).rejects.toThrow('DELIVERY_UNAVAILABLE');
-    await available.requestVerification(email);
+    const available = new PostgresEmailRegistration(other, transport, undefined, limits);
+    await expect(closed.requestVerification(registrationRequest(email))).rejects.toThrow(
+      'DELIVERY_UNAVAILABLE',
+    );
+    await available.requestVerification(registrationRequest(email));
     expect(transport.messages).toHaveLength(0);
     await client.registrationBudget.updateMany({
       data: { startedAt: new Date(Date.now() - 120000), expiresAt: new Date(Date.now() - 60000) },
     });
-    await available.requestVerification(email);
+    await available.requestVerification(registrationRequest(email));
     expect(transport.messages).toHaveLength(1);
     const states = await client.emailRegistration.findMany({
       where: { canonical: email },
@@ -247,17 +254,18 @@ describe('distributed registration budgets and cleanup on PostgreSQL 18.7', () =
         },
       },
       undefined,
-      undefined,
       limits,
     );
     for (let count = 0; count < 2; count++) {
-      await expect(closed.requestVerification(email)).rejects.toThrow('DELIVERY_UNAVAILABLE');
+      await expect(closed.requestVerification(registrationRequest(email))).rejects.toThrow(
+        'DELIVERY_UNAVAILABLE',
+      );
       await client.registrationBudget.updateMany({
         where: { expiresAt: { lt: new Date(Date.now() + 120000) } },
         data: { startedAt: new Date(Date.now() - 120000), expiresAt: new Date(Date.now() - 60000) },
       });
     }
-    await expect(closed.requestVerification(email)).resolves.toEqual({
+    await expect(closed.requestVerification(registrationRequest(email))).resolves.toEqual({
       status: 'verification-requested',
     });
     expect(await client.emailRegistration.count({ where: { canonical: email } })).toBe(2);
@@ -266,20 +274,23 @@ describe('distributed registration budgets and cleanup on PostgreSQL 18.7', () =
     const config = registrationTestConfig();
     const limits = new PostgresRegistrationLimits(client, config);
     await client.$executeRaw`
-      INSERT INTO "EmailRegistration" ("id", "canonical", "display", "tokenHash", "createdAt", "expiresAt")
+      INSERT INTO "EmailRegistration"
+        ("id", "canonical", "display", "tokenHash", "createdAt", "expiresAt",
+         "installationCommitment", "submissionState")
       SELECT gen_random_uuid(), address, address, sha256(convert_to(address, 'UTF8')),
-             created, created + interval '30 minutes'
+             created, created + interval '30 minutes', sha256(convert_to(address || '-proof', 'UTF8')),
+             'submitting'
       FROM (SELECT 'pending-' || n || '@example.com' AS address, date_trunc('milliseconds', clock_timestamp()) - interval '26 hours' AS created
             FROM generate_series(1, 4096) AS n) AS intentions
     `;
     const transport = new CapturingRegistrationEmail();
-    const service = new PostgresEmailRegistration(other, transport, undefined, undefined, limits);
+    const service = new PostgresEmailRegistration(other, transport, undefined, limits);
     const fixtures = { canonical: { startsWith: 'pending-' } };
     try {
-      await service.requestVerification('reserved@example.com');
+      await service.requestVerification(registrationRequest('reserved@example.com'));
       expect(transport.messages).toHaveLength(0);
       await limits.cleanup();
-      await service.requestVerification('other-reserved@example.com');
+      await service.requestVerification(registrationRequest('other-reserved@example.com'));
       expect(transport.messages).toHaveLength(1);
       expect(await client.emailRegistration.count({ where: fixtures })).toBe(3996);
     } finally {
@@ -288,36 +299,42 @@ describe('distributed registration budgets and cleanup on PostgreSQL 18.7', () =
   });
   it('only cleans abandoned expired intentions, preserving recent expirations and durable receipts', async () => {
     const transport = new CapturingRegistrationEmail();
-    const fresh = new PostgresEmailRegistration(client, transport, {
-      async isBlocked() {
-        return false;
-      },
-    });
+    const fresh = new PostgresEmailRegistration(client, transport);
     const abandoned = new PostgresEmailRegistration(
       client,
       transport,
-      undefined,
       () => new Date(Date.now() - 3 * 86400000),
     );
     const recent = new PostgresEmailRegistration(
       client,
       transport,
-      undefined,
       () => new Date(Date.now() - 1800001),
     );
     const email = `${randomUUID()}@example.com`;
-    await fresh.requestVerification(email);
+    const installation = registrationInstallation();
+    await fresh.requestVerification(registrationRequest(email, installation));
     const token = transport.messages.at(-1)!.token;
-    await fresh.finalize({ email, token, password: 'cleanup receipt password' });
-    await abandoned.requestVerification(`${randomUUID()}@example.com`);
+    const input = await preparedRegistration(fresh, {
+      email,
+      token,
+      installation: installation.installation,
+    });
+    await fresh.finalize(input);
+    await abandoned.requestVerification(registrationRequest(`${randomUUID()}@example.com`));
     const oldId = transport.messages.at(-1)!.token.split('.')[1]!;
-    await recent.requestVerification(`${randomUUID()}@example.com`);
+    await recent.requestVerification(registrationRequest(`${randomUUID()}@example.com`));
     const recentId = transport.messages.at(-1)!.token.split('.')[1]!;
     await new PostgresRegistrationLimits(client, registrationTestConfig()).cleanup();
     expect(await client.emailRegistration.findUnique({ where: { id: oldId } })).toBeNull();
     expect(await client.emailRegistration.findUnique({ where: { id: recentId } })).not.toBeNull();
     expect(
-      await fresh.finalize({ email, token, password: 'unchanged replay password' }),
+      await fresh.readReceipt({
+        email: input.email,
+        token: input.token,
+        installation: input.installation,
+        descriptor: input.descriptor,
+        operationId: input.operationId,
+      }),
     ).toMatchObject({ status: 'account-created' });
   });
 });

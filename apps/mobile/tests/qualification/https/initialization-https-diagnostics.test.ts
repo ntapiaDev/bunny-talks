@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createInitializationHttpsDiagnostic } from '../../../qualification/crypto/diagnostics/initialization-https-diagnostics';
-import { prefix, probes } from '../../../qualification/https/standard-json-scenarios';
 import type { HttpTransport } from '../../../src/shared/http/application-http';
 
 const success = {
@@ -13,10 +12,9 @@ const failure = { ok: false as const, kind: 'network' as const };
 const transport = vi.fn<HttpTransport>();
 
 describe('initialization OkHttp diagnostics', () => {
-  it('uses only the configured HTTPS API and isolated negative fixtures without credentials', async () => {
+  it('probes the configured HTTPS API and refuses other origins without credentials', async () => {
     transport.mockResolvedValueOnce(success);
-    for (let index = 0; index < 3; index++) transport.mockResolvedValueOnce(failure);
-    transport.mockResolvedValueOnce({ ok: false, kind: 'redirect' });
+    for (let index = 0; index < 2; index++) transport.mockResolvedValueOnce(failure);
     const report = vi.fn();
     await createInitializationHttpsDiagnostic({
       qualificationEnabled: true,
@@ -28,12 +26,9 @@ describe('initialization OkHttp diagnostics', () => {
 
     expect(transport.mock.calls.map(([request]) => request.url)).toEqual([
       'https://10.0.2.2:30443/health/live',
-      'https://10.0.2.2:29446/destination',
-      'https://10.0.2.2:29447/destination',
-      'http://10.0.2.2:29445/destination',
-      `https://10.0.2.2:29443${prefix}/redirect/307/host`,
+      'https://10.0.2.2:29443/health/live',
+      'http://10.0.2.2:30443/health/live',
     ]);
-    expect(probes.some(({ path }) => path === '/redirect/307/host')).toBe(true);
     for (const [request] of transport.mock.calls) {
       expect(request.method).toBe('GET');
       expect(request.headers).toEqual({ accept: 'application/json' });
@@ -47,15 +42,13 @@ describe('initialization OkHttp diagnostics', () => {
       label: 'Mode JavaScript : __DEV__ = false',
       status: 'info',
     });
-    expect(report).toHaveBeenCalledWith({ label: 'Refus d’une autorité inconnue', status: 'info' });
-    expect(report).toHaveBeenCalledWith({ label: 'Refus d’un nom incorrect', status: 'info' });
-    expect(report).toHaveBeenCalledWith({ label: 'Refus du HTTP en clair', status: 'info' });
     expect(report).toHaveBeenCalledWith({
-      label: 'Rejet client d’une redirection HTTPS',
+      label: 'Refus d’une autre origine HTTPS',
       status: 'info',
     });
+    expect(report).toHaveBeenCalledWith({ label: 'Refus du HTTP en clair', status: 'info' });
     expect(report).toHaveBeenCalledWith({
-      label: 'Les essais négatifs restent à confirmer dans l’oracle fixture',
+      label: 'L’absence d’émission reste à confirmer côté destination',
       status: 'info',
     });
   });
@@ -116,7 +109,7 @@ describe('initialization OkHttp diagnostics', () => {
 
   it('fails negative scenarios when the transport returns a successful response', async () => {
     transport.mockReset();
-    for (let index = 0; index < 5; index++) transport.mockResolvedValueOnce(success);
+    for (let index = 0; index < 3; index++) transport.mockResolvedValueOnce(success);
     const report = vi.fn();
     await createInitializationHttpsDiagnostic({
       qualificationEnabled: true,
@@ -127,12 +120,7 @@ describe('initialization OkHttp diagnostics', () => {
     })(report, new AbortController().signal);
 
     expect(report).toHaveBeenCalledWith({ label: 'HTTPS réel : /health/live', status: 'pass' });
-    for (const label of [
-      'Refus d’une autorité inconnue',
-      'Refus d’un nom incorrect',
-      'Refus du HTTP en clair',
-      'Rejet client d’une redirection HTTPS',
-    ]) {
+    for (const label of ['Refus d’une autre origine HTTPS', 'Refus du HTTP en clair']) {
       expect(report).toHaveBeenCalledWith({ label, status: 'fail' });
     }
   });

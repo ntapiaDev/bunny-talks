@@ -44,7 +44,7 @@ export class VaultModule implements NestModule {
   public configure(consumer: MiddlewareConsumer): void {
     for (const path of ['/v1/vault/bootstrap', '/v1/vault/bootstrap/receipt']) {
       consumer
-        .apply(jsonBodyPolicy(bootstrapMaxBodyBytes, 8), exactJsonRoutePolicy(path, ['POST']))
+        .apply(jsonBodyPolicy(bootstrapMaxBodyBytes, 8, true), exactJsonRoutePolicy(path, ['POST']))
         .forRoutes({ path: path.slice(1), method: RequestMethod.ALL });
     }
   }

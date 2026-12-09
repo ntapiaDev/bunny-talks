@@ -49,6 +49,7 @@ export interface ParsedVault {
   readonly content: VaultContent;
   readonly passwordRevision: number;
   readonly recoveryRevision: number;
+  readonly passwordSalt: string;
 }
 export interface AccountVaultRevisions {
   readonly generation: number;
@@ -198,6 +199,7 @@ export function parseVault(input: Uint8Array, expectedContext: KeyEnvelopeContex
     publication: root as unknown as VaultPublication,
     content: content as unknown as VaultContent,
     passwordRevision: password.envelope.header.revision,
+    passwordSalt: password.envelope.header.salt,
     recoveryRevision: recovery.envelope.header.revision,
   };
 }
@@ -206,6 +208,7 @@ export type ValidateAccountVaultResult =
       readonly ok: true;
       readonly status: 'structural-only-unauthenticated';
       readonly revisions: AccountVaultRevisions;
+      readonly passwordSalt: string;
     }
   | { readonly ok: false; readonly code: AccountVaultErrorCode };
 export function validateAccountVault(
@@ -213,10 +216,12 @@ export function validateAccountVault(
   expectedContext: KeyEnvelopeContext,
 ): ValidateAccountVaultResult {
   try {
+    const parsed = parseVault(input, expectedContext);
     return {
       ok: true,
       status: 'structural-only-unauthenticated',
-      revisions: revisions(parseVault(input, expectedContext)),
+      revisions: revisions(parsed),
+      passwordSalt: parsed.passwordSalt,
     };
   } catch (error) {
     return { ok: false, code: vaultFailure(error) };

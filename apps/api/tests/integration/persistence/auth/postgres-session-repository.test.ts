@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
+import { credentialFields } from '../../../../src/auth/credential-v1.js';
 import { PostgresSessionRepository } from '../../../../src/auth/sessions/postgres-session-repository.js';
-import { legacySessionFixture } from '../../../support/legacy-session-fixture.js';
+import { issuedSessionFixture } from '../../../support/issued-session-fixture.js';
+import { fixtureDescriptor } from '../../../support/login-fixture.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';
 
 loadLocalEnv();
@@ -25,11 +27,16 @@ describe('persistent sessions on PostgreSQL 18.7', () => {
   async function fixture() {
     const id = `session-test:${randomUUID()}`;
     await client.account.create({
-      data: { id, credential: { create: { verifier: 'fixture-only' } } },
+      data: {
+        id,
+        credential: {
+          create: { verifier: 'fixture-only', ...credentialFields(fixtureDescriptor) },
+        },
+      },
     });
     return {
       account: id,
-      ...(await legacySessionFixture(client, id, undefined, clock(), 10000, 1000)),
+      ...(await issuedSessionFixture(client, id, clock(), { absoluteMs: 10000, idleSeconds: 1 })),
     };
   }
   it('uses one SQL statement and no transaction or activity write for a passive session snapshot', async () => {
@@ -41,10 +48,10 @@ describe('persistent sessions on PostgreSQL 18.7', () => {
     await client.account.create({
       data: {
         id: accountId,
-        credential: { create: { verifier: 'fixture' } },
+        credential: { create: { verifier: 'fixture', ...credentialFields(fixtureDescriptor) } },
       },
     });
-    const issued = await legacySessionFixture(client, accountId, undefined, clock());
+    const issued = await issuedSessionFixture(client, accountId, clock());
     const reader = new PostgresSessionRepository(observed, clock);
     expect((await reader.readWithCredentialRevision(issued.token)).credentialRevision).toBe('1');
     expect(statements).toEqual(['SELECT']);
@@ -74,54 +81,45 @@ describe('persistent sessions on PostgreSQL 18.7', () => {
     });
     expect((await repository.read(f.token)).id).toBe(f.session.id);
   });
-  it('preserves the historical exclusive inactivity and absolute deadlines on passive reads', async () => {
+  it('preserves the exclusive inactivity and absolute deadlines on passive reads', async () => {
     const f = await fixture();
     now += 999;
     expect((await repository.read(f.token)).lastSeenAt).toEqual(f.session.lastSeenAt);
     now += 1;
     await expect(repository.read(f.token)).rejects.toThrow('INVALID_SESSION');
-    const absolute = await legacySessionFixture(client, f.account, undefined, clock(), 100, null);
+    const absolute = await issuedSessionFixture(client, f.account, clock(), { absoluteMs: 100 });
     now += 99;
     expect((await repository.read(absolute.token)).expiresAt.getTime()).toBe(now + 1);
     now += 1;
     await expect(repository.read(absolute.token)).rejects.toThrow('INVALID_SESSION');
   });
-  it('revalidates and revokes only the current session, never accepting an incorrect secret', async () => {
-    const f = await fixture();
-    const second = await legacySessionFixture(client, f.account, f.session.deviceId, clock());
-    const wrong = `${f.token.slice(0, 40)}${Buffer.alloc(32, 9).toString('base64url')}`;
-    await expect(repository.revokeCurrent(wrong)).rejects.toThrow('INVALID_SESSION');
-    await expect(repository.read(f.token)).resolves.toBeDefined();
-    await repository.revokeCurrent(f.token);
-    await expect(repository.read(f.token)).rejects.toThrow('INVALID_SESSION');
-    await expect(repository.revokeCurrent(f.token)).rejects.toThrow('INVALID_SESSION');
-    await expect(repository.read(second.token)).resolves.toBeDefined();
-    const device = await client.device.findUniqueOrThrow({ where: { id: f.session.deviceId } });
-    expect(device.revokedAt).toBeNull();
-    expect(device.authorizedAt).toBeNull();
-  });
   it('distinguishes authorized devices and invalidates all sessions of a revoked device', async () => {
     const f = await fixture();
-    const other = await legacySessionFixture(client, f.account, undefined, clock());
+    const other = await issuedSessionFixture(client, f.account, clock());
     await client.device.update({
       where: { id: f.session.deviceId },
       data: { authorizedAt: new Date(now) },
     });
     expect((await repository.read(f.token)).deviceState).toBe('authorized');
-    const second = await legacySessionFixture(client, f.account, f.session.deviceId, clock());
     await repository.revokeDevicesAfterAuthorization(f.account, [f.session.deviceId]);
     await expect(repository.read(f.token)).rejects.toThrow('INVALID_SESSION');
-    await expect(repository.read(second.token)).rejects.toThrow('INVALID_SESSION');
     await expect(repository.read(other.token)).resolves.toBeDefined();
   });
   it('rejects cross-account references and invalid database states', async () => {
     const a = await fixture();
     const b = await fixture();
+    const row = await client.session.findUniqueOrThrow({ where: { id: a.session.id } });
     await expect(
       client.session.create({
-        data: { id: randomUUID(), accountId: b.account, deviceId: a.session.deviceId },
+        data: {
+          ...row,
+          id: randomUUID(),
+          accountId: b.account,
+          accessOperationId: randomUUID(),
+          revokedAt: clock(),
+        },
       }),
-    ).rejects.toBeDefined();
+    ).rejects.toMatchObject({ code: 'P2003' });
     await expect(
       client.session.update({ where: { id: a.session.id }, data: { expiresAt: new Date(0) } }),
     ).rejects.toBeDefined();

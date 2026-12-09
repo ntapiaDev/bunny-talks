@@ -2,6 +2,10 @@
 
 Les résultats ci-dessous concernent la portée revue de chaque étape. Le [jalon courant](current-milestone.md) donne l’état du pilotage. Les révisions courtes proviennent des rapports historiques. Les révisions Apple complètes figurent dans l’index de conservation.
 
+## J1 — Sécurité générale et nouvelle authentification
+
+Le développeur a définitivement accepté la consolidation finale, J1-F et l’ensemble de J1 après la revue indépendante favorable de ChatGPT sur `5fcdf5ea9f2dbf4dbf47b59167f5594e4d704099`. L’acceptation couvre les périmètres et limites arbitrés. Les qualifications reportées gardent le statut `NOT_RUN` et conditionnent l’activation des usages concernés. [Clôture de J1 et reports](j1-foundations.md#consolidation-finale-et-reports)
+
 ## Fondations produit et serveur
 
 | Jalons                                            | Résultat et limites                                                                                                                                                                                                                     |

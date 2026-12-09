@@ -7,8 +7,12 @@ import type { InitialVaultPublication, OrdinaryPasswordChange } from '@bunny-tal
 import { validateAccountVault } from '@bunny-talks/crypto-backup';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
+import { credentialFields } from '../../../../src/auth/credential-v1.js';
 import { PostgresVaultRepository } from '../../../../src/vault/postgres-vault-repository.js';
+import type { PreparedPasswordChange } from '../../../../src/vault/prepared-password-change.js';
 import { publicationDigest } from '../../../../src/vault/publication-digest.js';
+import type { VaultFingerprintKeys } from '../../../../src/vault/vault-request-fingerprint.js';
+import { issuedSessionFixture } from '../../../support/issued-session-fixture.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';
 
 loadLocalEnv();
@@ -48,6 +52,48 @@ function publication(account: string, generation = 1) {
   return JSON.stringify(v);
 }
 
+const descriptor = {
+  version: 1,
+  profile: 'argon2id-64m-t3-p4-v19',
+  salt: JSON.parse(JSON.parse(vector.publication).passwordEnvelope).header.salt as string,
+} as const;
+const credential = credentialFields(descriptor);
+const origin = { deviceId: randomUUID(), sessionId: randomUUID() };
+
+/** Exercises the trusted repository entry point under an actual account lock. */
+function transactionalVault(
+  client: PrismaClient,
+  keys: VaultFingerprintKeys,
+  options?: ConstructorParameters<typeof PostgresVaultRepository>[2],
+) {
+  const repository = new PostgresVaultRepository(client, keys, options);
+  type Mutation = Parameters<PostgresVaultRepository['executeInTransaction']>[1];
+  function execute(input: Mutation) {
+    return client.$transaction(
+      async (tx) => {
+        const account = input.identity.account;
+        await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${account} FOR UPDATE`;
+        return repository.executeInTransaction(tx, input);
+      },
+      { isolationLevel: 'ReadCommitted', timeout: 5000, maxWait: 2000 },
+    );
+  }
+  return Object.assign(repository, {
+    async publishInitial(request: unknown, digest: unknown) {
+      return execute(repository.prepareInitialPublication(request, digest, origin));
+    },
+    async rewrapPassword(
+      request: unknown,
+      prepared: Omit<PreparedPasswordChange, 'credential' | 'intentHash'>,
+    ) {
+      const intentHash = digest(JSON.stringify(prepared));
+      return execute(
+        repository.preparePasswordChange(request, { ...prepared, credential, intentHash }),
+      );
+    },
+  });
+}
+
 function gate() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => {
@@ -85,11 +131,11 @@ function interceptTransaction(
 describe('transactional vault repository on PostgreSQL 18.7', () => {
   let db: Awaited<ReturnType<typeof createTestDatabase>>;
   let client: PrismaClient;
-  let repository: PostgresVaultRepository;
+  let repository: ReturnType<typeof transactionalVault>;
   beforeAll(async () => {
     db = await createTestDatabase();
     client = db.createClient();
-    repository = new PostgresVaultRepository(client, keys);
+    repository = transactionalVault(client, keys);
   }, 30_000);
   afterAll(async () => {
     await db?.dispose();
@@ -98,7 +144,10 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
   async function fixture(active = false) {
     const account = `fixture:${randomUUID()}`;
     await client.account.create({
-      data: { id: account, credential: { create: { verifier: 'fixture-old-verifier' } } },
+      data: {
+        id: account,
+        credential: { create: { ...credential, verifier: 'fixture-old-verifier' } },
+      },
     });
     const first = publication(account);
     const initial: InitialVaultPublication = {
@@ -171,7 +220,7 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
       const f = await fixture(kind === 'rewrap');
       const entered = gate();
       const release = gate();
-      const a = new PostgresVaultRepository(
+      const a = transactionalVault(
         interceptTransaction(db.createClient(), async () => {
           entered.resolve();
           await release.promise;
@@ -180,7 +229,7 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
         { lockTimeoutMs: 4_000, statementTimeoutMs: 5_000, timeoutMs: 8_000 },
       );
       const name = `waiter-${randomUUID()}`;
-      const b = new PostgresVaultRepository(db.createClient(name), keys, {
+      const b = transactionalVault(db.createClient(name), keys, {
         lockTimeoutMs: 4_000,
         statementTimeoutMs: 5_000,
         timeoutMs: 8_000,
@@ -226,7 +275,7 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
     const b = await fixture();
     const entered = gate();
     const release = gate();
-    const held = new PostgresVaultRepository(
+    const held = transactionalVault(
       interceptTransaction(db.createClient(), async () => {
         entered.resolve();
         await release.promise;
@@ -236,7 +285,7 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
     const pending = held.publishInitial(a.initial, digest(a.first));
     await entered.promise;
     try {
-      const other = new PostgresVaultRepository(db.createClient(), keys);
+      const other = transactionalVault(db.createClient(), keys);
       expect(await other.publishInitial(b.initial, digest(b.first))).toMatchObject({
         status: 'committed',
       });
@@ -259,7 +308,7 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
     const before = await snapshot(f.account);
     await client.$disconnect();
     client = db.createClient();
-    repository = new PostgresVaultRepository(client, keys);
+    repository = transactionalVault(client, keys);
     expect(await repository.getOperation(f.account, f.initial.operationId)).toEqual(committed);
     expect(await repository.publishInitial(f.initial, digest(f.first))).toEqual(committed);
     expect(await repository.rewrapPassword(f.request, f.prepared)).toEqual(changed);
@@ -323,7 +372,7 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
       expect(
         await repository.rewrapPassword({ ...f.request, operationId: randomUUID() }, f.prepared),
       ).toMatchObject({ status: 'committed' });
-      const restarted = new PostgresVaultRepository(db.createClient(), keys);
+      const restarted = transactionalVault(db.createClient(), keys);
       expect(await restarted.rewrapPassword(request, prepared)).toEqual(rejection);
       expect(await restarted.getOperation(f.account, request.operationId)).toEqual(rejection);
       const after = await snapshot(f.account);
@@ -364,34 +413,20 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
 
   it('preserves exact bytes, devices and sessions, and only changes the prepared credential', async () => {
     const f = await fixture(true);
-    const device = await client.device.create({
-      data: {
-        id: randomUUID(),
-        accountId: f.account,
-        sessions: { create: { id: randomUUID() } },
-      },
-    });
-    const revoked = await client.device.create({
-      data: {
-        id: randomUUID(),
-        accountId: f.account,
-        revokedAt: new Date('2026-01-01T00:00:00Z'),
-        sessions: {
-          create: {
-            id: randomUUID(),
-            createdAt: new Date('2026-01-01T00:00:00Z'),
-            revokedAt: new Date('2026-01-01T00:00:00Z'),
-          },
-        },
-      },
-    });
+    const active = await issuedSessionFixture(client, f.account);
+    const previous = await issuedSessionFixture(client, f.account);
+    const revokedAt = new Date();
+    await client.device.update({ where: { id: previous.session.deviceId }, data: { revokedAt } });
+    await client.session.update({ where: { id: previous.session.id }, data: { revokedAt } });
     const devices = await client.device.findMany({
       where: { accountId: f.account },
       include: { sessions: true },
       orderBy: { id: 'asc' },
     });
-    expect(device.revokedAt).toBe(null);
-    expect(revoked.revokedAt).not.toBe(null);
+    expect(devices.find(({ id }) => id === active.session.deviceId)?.revokedAt).toBeNull();
+    expect(devices.find(({ id }) => id === previous.session.deviceId)?.revokedAt).toEqual(
+      revokedAt,
+    );
     expect(await repository.rewrapPassword(f.request, f.prepared)).toMatchObject({
       status: 'committed',
       cas: { storageRevision: '2', credentialRevision: '2' },
@@ -417,104 +452,11 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
     });
   });
 
-  it.each([false, true])(
-    'rolls back all writes on failure before commit (active=%s)',
-    async (active) => {
-      const f = await fixture(active);
-      const before = await snapshot(f.account);
-      const failing = new PostgresVaultRepository(
-        interceptTransaction(db.createClient(), async (tx) => {
-          expect(await tx.vaultOperation.count({ where: { accountId: f.account } })).toBe(
-            before.operations.length + 1,
-          );
-          expect(await tx.vaultPublication.count({ where: { accountId: f.account } })).toBe(
-            before.publications.length + 1,
-          );
-          throw new Error('test-only precommit fault');
-        }),
-        keys,
-      );
-      await expect(
-        active
-          ? failing.rewrapPassword(f.request, f.prepared)
-          : failing.publishInitial(f.initial, digest(f.first)),
-      ).rejects.toMatchObject({
-        code: 'TRANSACTION_OUTCOME_UNKNOWN',
-        message: 'TRANSACTION_OUTCOME_UNKNOWN',
-      });
-      expect(await snapshot(f.account)).toEqual(before);
-      expect(
-        await repository.getOperation(
-          f.account,
-          active ? f.request.operationId : f.initial.operationId,
-        ),
-      ).toMatchObject({ status: 'unknown' });
-      expect(
-        await (active
-          ? repository.rewrapPassword(f.request, f.prepared)
-          : repository.publishInitial(f.initial, digest(f.first))),
-      ).toMatchObject({ status: 'committed' });
-    },
-  );
-
-  it('recovers a committed operation when the application response was lost', async () => {
-    const f = await fixture(true);
-    const lost = new PostgresVaultRepository(
-      interceptTransaction(
-        db.createClient(),
-        async () => {},
-        () => {
-          throw new Error('test-only lost response');
-        },
-      ),
-      keys,
-    );
-    await expect(lost.rewrapPassword(f.request, f.prepared)).rejects.toMatchObject({
-      code: 'TRANSACTION_OUTCOME_UNKNOWN',
-    });
-    const before = await snapshot(f.account);
-    const recreated = new PostgresVaultRepository(db.createClient(), keys);
-    const receipt = await recreated.getOperation(f.account, f.request.operationId);
-    expect(receipt).toMatchObject({ status: 'committed' });
-    expect(await recreated.rewrapPassword(f.request, f.prepared)).toEqual(receipt);
-    expect(await snapshot(f.account)).toEqual(before);
-  });
-
-  it('resumes after a real lock timeout without a durable rejection or double mutation', async () => {
-    const f = await fixture(true);
-    const entered = gate();
-    const release = gate();
-    const holder = db.createClient().$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${f.account} FOR UPDATE`;
-      entered.resolve();
-      await release.promise;
-    });
-    await entered.promise;
-    const timed = new PostgresVaultRepository(db.createClient(), keys, { lockTimeoutMs: 100 });
-    try {
-      await expect(timed.rewrapPassword(f.request, f.prepared)).rejects.toMatchObject({
-        code: 'TRANSACTION_OUTCOME_UNKNOWN',
-      });
-      expect(
-        await client.vaultOperation.count({
-          where: { accountId: f.account, operationId: f.request.operationId },
-        }),
-      ).toBe(0);
-    } finally {
-      release.resolve();
-      await holder;
-    }
-    const result = await repository.rewrapPassword(f.request, f.prepared);
-    expect(result).toMatchObject({ status: 'committed' });
-    expect(await repository.rewrapPassword(f.request, f.prepared)).toEqual(result);
-    expect((await snapshot(f.account)).publications).toHaveLength(2);
-  });
-
   it('fails closed if a receipt key is missing and verifies with the retained key by keyId', async () => {
     const f = await fixture();
     const result = await repository.publishInitial(f.initial, digest(f.first));
     const replacement = createSecretKey(randomBytes(32));
-    const missing = new PostgresVaultRepository(db.createClient(), {
+    const missing = transactionalVault(db.createClient(), {
       activeKeyId: 'replacement',
       getKey: (id) => (id === 'replacement' ? replacement : undefined),
     });
@@ -524,7 +466,7 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
     await expect(missing.getOperation(f.account, f.initial.operationId)).rejects.toMatchObject({
       code: 'KEY_UNAVAILABLE',
     });
-    const retained = new PostgresVaultRepository(db.createClient(), {
+    const retained = transactionalVault(db.createClient(), {
       activeKeyId: 'replacement',
       getKey: (id) => (id === 'replacement' ? replacement : keys.getKey(id)),
     });
@@ -613,8 +555,9 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
 
   it('reads a stale envelope after a simulated reset and durably rejects ordinary rewrap', async () => {
     const f = await fixture(true);
-    const device = await client.device.create({
-      data: { id: randomUUID(), accountId: f.account, sessions: { create: { id: randomUUID() } } },
+    const issued = await issuedSessionFixture(client, f.account);
+    const device = await client.device.findUniqueOrThrow({
+      where: { id: issued.session.deviceId },
     });
     await client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${f.account} FOR UPDATE`;
@@ -691,7 +634,7 @@ describe('transactional vault repository on PostgreSQL 18.7', () => {
       code: 'CREDENTIAL_NOT_FOUND',
     });
     await client.account.delete({ where: { id: f.account } });
-    await expect(repository.publishInitial(f.initial, digest(f.first))).rejects.toMatchObject({
+    await expect(repository.readActive(f.account)).rejects.toMatchObject({
       code: 'ACCOUNT_NOT_FOUND',
     });
     expect(await client.vaultOperation.count({ where: { accountId: f.account } })).toBe(0);

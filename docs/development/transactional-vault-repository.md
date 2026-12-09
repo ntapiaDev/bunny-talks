@@ -2,6 +2,8 @@
 
 **Portée historique de 4.2B.** Ce jalon a livré le repository interne (`90d8507`). Les sessions et la réauthentification ont été ajoutées ensuite. L’amorçage 4.4B compose le repository dans une transaction applicative, exposée depuis par l’[endpoint d’amorçage initial 4.4C3](http-initial-device-bootstrap.md). SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production.
 
+**Composition active J1-F.4.1.** L’amorçage et la réauthentification appellent les préparations du dépôt et exécutent la mutation sous leur verrou de compte avec une empreinte V1 dans le domaine distinct de chaque opération. Les entrées autonomes historiques de publication et de changement ont été retirées. Les preuves 4.2B ci-dessous gardent leur portée sur la version historique. [Frontière d’amorçage](http-initial-device-bootstrap.md#frontière-synthétique-j1-f2) · [Réauthentification](reauthentication-grants.md#composition-interne-j1-f3)
+
 ## Audit et structure
 
 La [fondation 4.2A](postgresql-prisma-foundation.md) est réutilisée sans migration. `Account` existe avant le coffre et fournit le verrou stable ; `PasswordCredential` porte le vérificateur et sa révision ; `VaultState` référence une publication du même compte et coffre par clé étrangère composite ; `VaultPublication` conserve les octets et compteurs ; `VaultOperation` possède une clé primaire `(accountId, operationId)` et les deux seuls états terminaux `COMMITTED` et `REJECTED`. Les contraintes SQL complètent Prisma : formats, bornes, tailles, cohérence des états et suppressions restreintes.

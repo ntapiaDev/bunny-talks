@@ -15,7 +15,7 @@ import { readHttpConfig } from '../../../src/config.js';
 import { classifyHttpError, HttpErrorFilter } from '../../../src/http-error-filter.js';
 
 describe('HTTP components (isolated, without authentication claims)', () => {
-  const token = `s1.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.${'A'.repeat(43)}`;
+  const token = `a1.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.${'A'.repeat(43)}`;
   it.each(['Bearer', 'bearer', 'BEARER'])('accepts the case-insensitive %s scheme', (scheme) => {
     expect(parseBearer(['Host', 'localhost', 'Authorization', `${scheme} ${token}`])).toBe(token);
   });
@@ -32,7 +32,7 @@ describe('HTTP components (isolated, without authentication claims)', () => {
     ['Authorization', `Bearer ${token}= `],
     ['Authorization', `Bearer ${token}`, 'authorization', `Bearer ${token}`],
     ['Authorization', `Bearer ${token.toUpperCase()}`],
-    ['Authorization', 'Bearer s1.bad.bad'],
+    ['Authorization', `Bearer ${token.replace(/^a1\./, 's1.')}`],
     ['Cookie', `session=${token}`],
     ['X-Session-Token', token],
   ])('rejects missing, ambiguous or noncanonical header case %#', (...headers) => {
@@ -104,6 +104,11 @@ describe('HTTP components (isolated, without authentication claims)', () => {
     expect(authenticate).not.toHaveBeenCalled();
   });
   it('projects exactly the public DTO and serializes the absolute expiration', () => {
+    const credentialDescriptor = {
+      version: 1,
+      profile: 'argon2id-64m-t3-p4-v19',
+      salt: 'A'.repeat(22),
+    } as const;
     const date = new Date('2026-11-16T00:00:00.000Z');
     expect(
       sessionDto({
@@ -117,6 +122,7 @@ describe('HTTP components (isolated, without authentication claims)', () => {
           deviceState: 'pending',
         },
         credentialRevision: '9007199254740993',
+        credentialDescriptor,
       }),
     ).toEqual({
       sessionId: 'session',
@@ -125,6 +131,7 @@ describe('HTTP components (isolated, without authentication claims)', () => {
       deviceState: 'pending',
       expiresAt: date.toISOString(),
       credentialRevision: '9007199254740993',
+      credentialDescriptor,
     });
   });
 });

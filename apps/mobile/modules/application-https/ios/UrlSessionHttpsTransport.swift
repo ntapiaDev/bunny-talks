@@ -5,6 +5,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
   private final class Slot {
     let deadline: DispatchTime
     let timer: DispatchSourceTimer
+    let passwordRange: Bool
     var task: URLSessionDataTask?
     var promise: Promise?
     var upload: Data?
@@ -13,15 +14,18 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     var limit = 0
     var bytes = Data()
     var failure: String?
+    var framedRange = false
+    var repeatedRange = false
     #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
     var qualificationReason: String?
     var qualificationStatus: Int?
     var qualificationBytes: Int?
     #endif
 
-    init(deadline: DispatchTime, timer: DispatchSourceTimer) {
+    init(deadline: DispatchTime, timer: DispatchSourceTimer, passwordRange: Bool) {
       self.deadline = deadline
       self.timer = timer
+      self.passwordRange = passwordRange
     }
 
     var expired: Bool { DispatchTime.now() >= deadline }
@@ -64,7 +68,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     session = URLSession(configuration: configuration, delegate: self, delegateQueue: delegates)
   }
 
-  func reserve(timeoutMs: Int) -> String? {
+  func reserve(timeoutMs: Int, passwordRange: Bool = false) -> String? {
     guard (1...120_000).contains(timeoutMs) else { return nil }
     let deadline = DispatchTime.now() + .milliseconds(timeoutMs)
     return queue.sync {
@@ -72,7 +76,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
             DispatchTime.now() < deadline else { return nil }
       let id = UUID().uuidString
       let timer = DispatchSource.makeTimerSource(queue: queue)
-      active[id] = Slot(deadline: deadline, timer: timer)
+      active[id] = Slot(deadline: deadline, timer: timer, passwordRange: passwordRange)
       timer.schedule(deadline: deadline)
       timer.setEventHandler { [weak self] in self?.stop(id: id, kind: "timeout") }
       timer.resume()
@@ -99,13 +103,13 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
   }
 
   func execute(id: String, url: String, method: String, headers: [String: String],
-               body: String?, limit: Int, promise: Promise) {
+               body: String?, limit: Int, passwordRange: Bool = false, fixture: Bool = false, promise: Promise) {
     // Validate and prepare the upload outside the delegate queue.
-    let request = makeRequest(url: url, method: method, headers: headers)
+    let request = passwordRange ? makePasswordRange(url, fixture: fixture) : makeRequest(url: url, method: method, headers: headers)
     // Mutations use the same one-shot stream, including a bodyless DELETE.
     let upload = method == "GET" ? nil : Data((body ?? "").utf8)
     queue.sync {
-      guard let session, let slot = active[id], slot.task == nil else {
+      guard let session, let slot = active[id], slot.task == nil, slot.passwordRange == passwordRange else {
         promise.resolve(failure("network", reason: "reservation"))
         return
       }
@@ -157,6 +161,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     else { return nil }
     #else
     guard let origin = approvedOrigin, host.lowercased() == origin.host?.lowercased(),
+          host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) != "api.pwnedpasswords.com",
           (components.port ?? 443) == (origin.port ?? 443),
           method == "POST" || components.path == "/v1/session"
     else { return nil }
@@ -169,6 +174,30 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
             !value.contains("\r"), !value.contains("\n") else { return nil }
       request.setValue(value, forHTTPHeaderField: name)
     }
+    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+    return request
+  }
+
+  private func makePasswordRange(_ prefix: String, fixture: Bool) -> URLRequest? {
+    guard prefix.utf8.count == 5,
+          prefix.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) })
+    else { return nil }
+    var origin = "https://api.pwnedpasswords.com"
+    if fixture {
+      #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
+      guard Bundle.main.bundleIdentifier == "fr.bunnytalks.mobile.cryptoqualification" else { return nil }
+      origin = "https://localhost:29443"
+      #else
+      return nil
+      #endif
+    }
+    guard let url = URL(string: "\(origin)/range/\(prefix)") else { return nil }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+    request.httpShouldHandleCookies = false
+    request.setValue("true", forHTTPHeaderField: "Add-Padding")
+    request.setValue("PasswordRange", forHTTPHeaderField: "User-Agent")
+    request.setValue("*", forHTTPHeaderField: "Accept-Language")
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
     request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
     return request
@@ -295,9 +324,20 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     guard response.value(forHTTPHeaderField: "Content-Encoding") == nil
     else { reject("response", reason: "coding"); return }
 
-    guard response.value(forHTTPHeaderField: "Transfer-Encoding") == nil
-    else { reject("response", reason: "framing"); return }
+    let transfer = response.value(forHTTPHeaderField: "Transfer-Encoding")
     let declaredLength = response.value(forHTTPHeaderField: "Content-Length")
+    if slot.passwordRange {
+      guard response.statusCode == 200,
+            transfer == nil || (transfer?.lowercased() == "chunked" && declaredLength == nil)
+      else { reject("response", reason: "framing"); return }
+      if declaredLength == nil {
+        slot.framedRange = transfer != nil
+        slot.response = response
+        completionHandler(.allow)
+        return
+      }
+    }
+    guard transfer == nil else { reject("response", reason: "framing"); return }
     if response.statusCode == 204 {
       guard declaredLength == nil else { reject("response", reason: "framing"); return }
       slot.length = 0
@@ -310,6 +350,15 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     }
     slot.response = response
     completionHandler(.allow)
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+    guard let id = requests[task.taskIdentifier], let slot = active[id], slot.passwordRange else { return }
+    slot.repeatedRange = metrics.transactionMetrics.count > 1
+    if let protocolName = metrics.transactionMetrics.last?.networkProtocolName,
+       protocolName == "h2" || protocolName == "h3" {
+      slot.framedRange = true
+    }
   }
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
@@ -351,7 +400,8 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
         result = failure("network", reason: "network")
         #endif
       }
-    } else if let response = slot.response, let length = slot.length, length == slot.bytes.count {
+    } else if let response = slot.response, !slot.repeatedRange,
+              slot.length == slot.bytes.count || (slot.passwordRange && slot.length == nil && slot.framedRange) {
       result = ["ok": true, "status": response.statusCode,
                 "contentType": response.value(forHTTPHeaderField: "Content-Type") as Any? ?? NSNull(),
                 "bytes": slot.bytes]

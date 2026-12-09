@@ -22,14 +22,14 @@ export function generateDeviceId(): string {
 }
 
 export function parseSessionToken(value: unknown) {
-  const version = typeof value === 'string' && value.startsWith('s2.') ? 's2' : 's1';
-  return { ...parseOpaqueToken(value, version), version };
+  return parseOpaqueToken(value, 'a1');
 }
 export type ParsedSessionToken = ReturnType<typeof parseSessionToken>;
 
 export function parseOpaqueToken(
   value: unknown,
-  expectedVersion: 's1' | 's2' | 'r1' | 'e1' | 'f1' | 'i1',
+  expectedVersion: 'a1' | 'r1' | 'e1' | 'f1' | 'i1',
+  installationCommitment?: (commitment: Buffer) => void,
 ): { id: string; hash: Buffer } {
   if (typeof value !== 'string' || value.length !== 83) throw new SessionError('INVALID_SESSION');
   const [version, id, secret] = value.split('.');
@@ -45,8 +45,10 @@ export function parseOpaqueToken(
   try {
     if (bytes.length !== 32 || bytes.toString('base64url') !== secret)
       throw new SessionError('INVALID_SESSION');
+    if (expectedVersion === 'i1' && installationCommitment)
+      installationCommitment(createHash('sha256').update(bytes).digest());
     const digest = createHash('sha256');
-    if (expectedVersion === 's2' || expectedVersion === 'f1' || expectedVersion === 'i1')
+    if (expectedVersion === 'a1' || expectedVersion === 'f1' || expectedVersion === 'i1')
       digest.update(expectedVersion + '\0');
     return { id, hash: digest.update(bytes).digest() };
   } finally {
@@ -54,18 +56,21 @@ export function parseOpaqueToken(
   }
 }
 
-export function generateOpaqueToken(version: 'r1' | 'e1'): {
+export function generateOpaqueToken(
+  version: 'r1' | 'e1',
+  id?: string,
+): {
   id: string;
   token: string;
-  hash: Buffer;
+  hash: Buffer<ArrayBuffer>;
 } {
   let bytes: Buffer | undefined;
   try {
-    const id = randomUUID();
+    const identifier = id ?? randomUUID();
     bytes = randomBytes(32);
     return {
-      id,
-      token: `${version}.${id}.${bytes.toString('base64url')}`,
+      id: identifier,
+      token: `${version}.${identifier}.${bytes.toString('base64url')}`,
       hash: createHash('sha256').update(bytes).digest(),
     };
   } catch {

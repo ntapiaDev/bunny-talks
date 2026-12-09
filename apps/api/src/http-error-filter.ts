@@ -3,7 +3,7 @@ import { Catch, HttpException } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthenticationError } from './auth/authentication-error.js';
 import { PasswordVerifierError } from './auth/password-verifier.js';
-import { RegistrationError } from './auth/registration/registration-policy.js';
+import { RegistrationError } from './auth/registration/registration-error.js';
 import { SessionError } from './auth/sessions/session-token.js';
 import { databaseFailure, diagnostics } from './shared/observability/diagnostics.js';
 import { InitialBootstrapError } from './vault/bootstrap/initial-bootstrap-error.js';
@@ -15,6 +15,7 @@ const errorCodes: Readonly<Record<number, string>> = {
   403: 'FORBIDDEN',
   404: 'NOT_FOUND',
   405: 'METHOD_NOT_ALLOWED',
+  409: 'CONFLICT',
   413: 'PAYLOAD_TOO_LARGE',
   415: 'UNSUPPORTED_MEDIA_TYPE',
   429: 'TOO_MANY_REQUESTS',
@@ -53,15 +54,12 @@ export function classifyHttpError(error: unknown): { status: number; code: strin
       case 'INVALID_PROOF':
       case 'EMAIL_UNAVAILABLE':
         return { status: 400, code: 'INVALID_VERIFICATION' };
-      case 'INVALID_PASSWORD':
-      case 'BLOCKED_PASSWORD':
-        return { status: 422, code: 'PASSWORD_REJECTED' };
+      case 'FINALIZED':
+        return { status: 409, code: 'CONFLICT' };
       case 'RATE_LIMITED':
         return { status: 429, code: 'TOO_MANY_REQUESTS' };
       case 'DELIVERY_UNAVAILABLE':
         return { status: 503, code: 'DELIVERY_UNAVAILABLE' };
-      case 'POLICY_UNAVAILABLE':
-        return { status: 503, code: 'PASSWORD_CHECK_UNAVAILABLE' };
       case 'OUTCOME_UNKNOWN':
         return { status: 503, code: 'OUTCOME_UNKNOWN' };
       case 'UNAVAILABLE':
@@ -84,6 +82,7 @@ export function classifyHttpError(error: unknown): { status: number; code: strin
     if (error.type === 'entity.too.large') status = 413;
     else if (
       error.type === 'entity.parse.failed' ||
+      error.type === 'entity.verify.failed' ||
       error.type === 'request.aborted' ||
       error.type === 'request.size.invalid'
     )

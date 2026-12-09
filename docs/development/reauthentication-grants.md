@@ -1,18 +1,28 @@
-# Réauthentification transactionnelle — jalon 4.3C
+# Réauthentification transactionnelle
 
-Cette page décrit la composition expérimentale actuelle. La cible J1 précise la préparation immuable du nouveau PHC avant l’émission du grant et la reprise avec preuve d’origine. [Contrat cible J1](../security/authentication-j1.md)
+## Composition interne J1-F.3
+
+`PostgresReauthentication` vérifie le secret courant et calcule une seule fois le nouveau PHC sous le bail KDF distribué, hors verrou de compte. Le grant porte la préparation immuable et l’intention V1. Sa consommation sous verrou de compte écrit ensemble le credential, la publication, le reçu et la fin d’usage du grant. La réémission explicite requiert le secret courant, change uniquement le hash du jeton et préserve l’échéance initiale. La rotation technique conserve la liaison à la session logique.
+
+La lecture exacte renvoie l’état de préparation ou le reçu à l’acteur d’origine encore autorisé. Le HMAC du reçu engage notamment le digest candidat et le SHA-256 de l’intention. Le PHC préparé est effacé à la consommation et devient immédiatement inutilisable à l’expiration. L’admission existante purge ensuite les PHC expirés par lots. L’effacement de la colonne dépend de cette activité. La rétention des versions de lignes et des sauvegardes relève de PostgreSQL. Les engagements et reçus restent conservés.
+
+La composition est interne et synthétique. Le reset est exercé comme une transition de fixture. Les endpoints de changement, reset, rétablissement du coffre et ajout d’appareil restent fermés sous SEC-CRYPTO-002/003. [Contrat J1](../security/authentication-j1.md#4-changement-ordinaire-reset-et-rétablissement-du-coffre)
+
+Les plafonds d’admission portent sur les PHC encore présents et non expirés et l’effacement coopératif conserve les engagements résiduels et les reçus. Les mutations utilisent le dépôt du coffre sous le verrou de compte détenu par la composition. La section historique référence les preuves V2. [Préparation de la clôture](j1-foundations.md#j1-f41--nettoyage-et-préparation-de-la-clôture)
+
+## Historique 4.3C et intention V2
 
 Jalon terminé et commité (`7548633`), sans endpoint ni autorisation E2EE. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts. La réauthentification prouve la connaissance du mot de passe serveur ; elle ne prouve pas la possession de l'identité cryptographique commune.
 
 Depuis J1-D, les accès rotatifs sont vérifiés par la génération courante et par l’époque du compte aux frontières transactionnelles. Le grant conserve sa liaison à l’identifiant logique de session et sa propre échéance pendant une rotation d’accès. Une mutation ordinaire validée peut actualiser uniquement l’activité de l’appareil demandeur. Un changement ordinaire incrémente la révision du credential et conserve l’époque des sessions. [Cycle J1-D](http-sessions.md#session-logique-j1-d)
 
-## Audit et composition
+### Audit et composition
 
 4.3A fournit `verifyPassword` asynchrone et ses erreurs assainies. 4.3B authentifie les jetons sous `Account FOR UPDATE`. 4.2B préparait les mutations puis ouvrait toujours sa transaction ; cela empêchait une consommation atomique externe. L'extraction minimale ajoute `preparePasswordChange` et `executeInTransaction` au repository du coffre, en conservant `rewrapPassword`, ses paramètres, ses validations, les reçus et les clés HMAC. Ces points d'entrée de stockage exigent un appelant de confiance détenant le verrou ; ils ne sont pas une API d'autorisation.
 
 Le contrôle de session sous transaction et la règle d'expiration sont extraits sans changer leur comportement. `PostgresReauthentication` orchestre uniquement le changement ordinaire de mot de passe ; aucun callback de mutation arbitraire n'est exposé par cette composition.
 
-## Grant et intention
+### Grant et intention
 
 La migration `20261115020000_reauthentication_grants` crée `ReauthenticationGrant` et un index unique composite de session. Le grant référence exactement compte, session et appareil via une clé étrangère composite. Il conserve un UUID public, SHA-256 du secret, type d'opération, UUID d'opération, empreinte d'intention, révision d'identifiants, création, expiration et consommation nullable. Les contraintes imposent empreintes de 32 octets, révision positive, dates finies, durée exacte de cinq minutes et consommation dans cet intervalle. Un trigger interdit toute modification d'identité et toute annulation ou modification d'une consommation acquise. Aucun statut supplémentaire. Les anciennes migrations restent inchangées.
 
@@ -22,7 +32,7 @@ L'intention de préparation V2 est le SHA-256 d'un tuple JSON à positions fixes
 
 Le HMAC historique de 4.2B est inchangé et reste distinct de cette liaison : elle engage les données préparées exactes, y compris le vérificateur aléatoirement salé. Un nouveau calcul de vérificateur peut donc changer l'identité interne de rejeu. Cette composition reste une primitive interne : le futur service applicatif de confiance doit calculer le PHC avec `createPasswordVerifier`, puis conserver cette préparation exacte pour l'émission, la mutation et la reprise. `issuePasswordChange` exige maintenant le `PreparedPasswordChange` complet, validé et engagé avant le premier `await` ; un PHC fourni directement par un client HTTP ne doit pas constituer cette préparation serveur. Le composant de confiance doit associer correctement le mot de passe à l'enveloppe candidate ; le serveur ne peut pas prouver cette correspondance E2EE. Le vérificateur préparé doit respecter le profil serveur reconnu.
 
-## Émission et consommation
+### Émission et consommation
 
 `issuePasswordChange(sessionToken, password, request, preparation)` valide la session, lit le vérificateur et sa révision, puis appelle réellement Argon2id hors transaction. Après calcul, un verrou exclusif de compte est acquis. La session, l'appareil, le vérificateur exact et sa révision sont relus ; tout changement refuse l'émission. L'appareil doit aussi avoir un `authorizedAt` non nul à cet instant, sinon l'émission est refusée. L'échéance de cinq minutes est établie après acquisition du verrou. Aucune assertion `passwordVerified` ni simple identifiant n'accorde de preuve.
 
@@ -30,7 +40,7 @@ Le HMAC historique de 4.2B est inchangé et reste distinct de cette liaison : el
 
 La concurrence conserve le protocole 4.2B/4.3B et ses délais : verrou une seconde, requête trois secondes, transaction cinq secondes, isolation Read Committed. Les décisions sont prises après acquisition du verrou. Deux consommateurs ne peuvent appliquer deux mutations ; le second ne peut que retrouver le reçu correspondant. Une révocation committée avant l'acquisition du verrou refuse la consommation ; une requête déjà autorisée avant révocation ne peut être annulée rétroactivement. Les écritures administratives qui ignorent ce protocole restent hors garantie.
 
-## Réponse perdue et limites
+### Réponse perdue et limites
 
 Un grant consommé permet exclusivement de retrouver le reçu exact de son opération sous une session actuellement valide et son appareil non révoqué ayant toujours un `authorizedAt` non nul. Cette lecture de résultat est permise après expiration du grant ou changement de révision ; elle ne permet aucune nouvelle mutation. Le mode récupération consulte seulement un reçu existant, valide son identité et son empreinte avec la clé HMAC historique du reçu. Une absence de reçu interdit l'exécution : le garde `replayOnly` précède `apply`, donc aucun chemin de publication n'est appelé. Ni coffre, ni vérificateur, ni grant, ni reçu ne sont modifiés. Une requête différente est rejetée ou reçoit `IDEMPOTENCY_MISMATCH`, sans écriture. Le rejeu interne exige les mêmes données préparées ; il ne suppose jamais deux sorties Argon2id identiques après régénération.
 
@@ -38,7 +48,7 @@ La future couche HTTP devra lier durablement l'intention authentifiée aux donn�
 
 Une session et un grant ne rendent jamais un appareil autorisé. `authorizedAt` reste un état serveur nécessaire mais ne prouve pas la possession cryptographique de l'identité E2EE ; SEC-CRYPTO-003 n'est pas implémenté. Les fixtures de succès renseignent ce champ uniquement dans les tests, sans procédure fictive de production. La limite atomique de cinq appareils de confiance et les rotations cryptographiques restent à SEC-CRYPTO-003. Le changement ordinaire conserve les autres sessions et appareils ; le reset par e-mail reste hors de l’implémentation décrite ici. [Politique cible du reset](../security/authentication-j1.md#4-changement-ordinaire-reset-et-rétablissement-du-coffre) La date de modification du vérificateur est depuis ajoutée par 4.4A ; son trigger suit les changements effectifs du PHC.
 
-## Tests
+### Tests
 
 Les tests rapides contrôlent la séparation des versions de jetons et leur format. Les tests réels PostgreSQL 18.7 appliquent toutes les migrations dans des schémas aléatoires de la base dédiée. Ils couvrent émission, mot de passe incorrect, erreur fournisseur, révision changée pendant KDF, expiration exacte, mauvaises liaisons et intentions, consommation concurrente, rollback avant commit, reçu durable, réponse perdue, recréation du client et révocations concurrentes. Les fixtures de publications sont structurelles, sans prétendre produire un parcours E2EE réel. Les scénarios utilisent plusieurs connexions. Les erreurs injectées testent les chemins d'échec ; l'atomicité est vérifiée dans PostgreSQL et ne repose pas sur une base simulée.
 

@@ -19,7 +19,13 @@ import { SmtpRegistrationEmail } from '../../../src/auth/registration/smtp-regis
 import { generateOpaqueToken } from '../../../src/auth/sessions/session-token.js';
 import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';
-import { registrationTestConfig } from '../../support/registration-fixture.js';
+import {
+  preparedRegistration,
+  registrationInstallation,
+  registrationReceipt,
+  registrationRequest,
+  registrationTestConfig,
+} from '../../support/registration-fixture.js';
 
 loadLocalEnv();
 
@@ -145,33 +151,25 @@ describe('real SMTP adapter protocol over verified TLS', () => {
         client,
         rejected.adapter,
         undefined,
-        undefined,
         new PostgresRegistrationLimits(client, config),
       );
       const limits = new PostgresRegistrationLimits(other, {
         ...config,
         limits: { ...config.limits, hashesPerMinute: 1 },
       });
-      const second = new PostgresEmailRegistration(
-        other,
-        interrupted.adapter,
-        {
-          async isBlocked() {
-            return false;
-          },
-        },
-        undefined,
-        limits,
-      );
+      const second = new PostgresEmailRegistration(other, interrupted.adapter, undefined, limits);
       const refused = 'definite-rejection@example.com';
       const uncertain = 'uncertain-result@example.com';
-      await expect(first.requestVerification(refused)).rejects.toBeInstanceOf(
+      const installation = registrationInstallation();
+      await expect(first.requestVerification(registrationRequest(refused))).rejects.toBeInstanceOf(
         SmtpNotSubmittedError,
       );
-      await expect(second.requestVerification(uncertain)).rejects.toThrow('DELIVERY_UNAVAILABLE');
+      await expect(
+        second.requestVerification(registrationRequest(uncertain, installation)),
+      ).rejects.toThrow('DELIVERY_UNAVAILABLE');
       expect(rejected.received).toHaveLength(0);
       expect(interrupted.received).toHaveLength(1);
-      await second.requestVerification(uncertain);
+      await second.requestVerification(registrationRequest(uncertain, installation));
       expect(interrupted.received).toHaveLength(1);
       const states = await client.emailRegistration.findMany({
         orderBy: { canonical: 'asc' },
@@ -190,11 +188,18 @@ describe('real SMTP adapter protocol over verified TLS', () => {
         /e1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/,
       )?.[0];
       expect(token).toBeDefined();
-      const input = { email: uncertain, token, password: 'synthetic smtp test password' };
+      const input = await preparedRegistration(second, {
+        email: uncertain,
+        token: token!,
+        installation: installation.installation,
+      });
       const result = await second.finalize(input, 'fixture-source');
       expect(result.status).toBe('account-created');
       await expect(limits.acquire('complete')).rejects.toThrow('RATE_LIMITED');
-      await expect(second.finalize(input, 'fixture-source')).resolves.toEqual(result);
+      const lookup = registrationReceipt(input);
+      await expect(second.readReceipt(lookup, 'fixture-source')).resolves.toEqual({
+        status: 'account-created',
+      });
       expect(await client.account.count()).toBe(1);
     } finally {
       await Promise.all([db.dispose(), rejected.close(), interrupted.close()]);
@@ -353,21 +358,23 @@ describe('real SMTP adapter protocol over verified TLS', () => {
     try {
       const [message] = await once(child, 'message', { signal: AbortSignal.timeout(10000) });
       const base = (message as { url: string }).url;
+      const email = 'Compiled+SMTP@example.com';
+      const installation = registrationInstallation();
       const response = await fetch(`${base}/v1/auth/registration/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'Compiled+SMTP@example.com' }),
+        body: JSON.stringify(registrationRequest(email, installation)),
       });
       expect(response.status).toBe(202);
       expect(await response.json()).toEqual({ status: 'accepted' });
       expect(f.received).toHaveLength(1);
-      const invalid = await fetch(`${base}/v1/auth/registration/complete`, {
+      const invalid = await fetch(`${base}/v1/auth/registration/prepare`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: 'Compiled+SMTP@example.com',
+          email,
           token: 'invalid',
-          password: 'compiled invalid proof password',
+          installation: installation.installation,
         }),
       });
       expect(invalid.status).toBe(400);
@@ -376,7 +383,7 @@ describe('real SMTP adapter protocol over verified TLS', () => {
       const uncertain = await fetch(`${base}/v1/auth/registration/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'Uncertain+SMTP@example.com' }),
+        body: JSON.stringify(registrationRequest('Uncertain+SMTP@example.com')),
       });
       expect(uncertain.status).toBe(202);
       expect(await uncertain.json()).toEqual({ status: 'accepted' });
@@ -394,7 +401,7 @@ describe('real SMTP adapter protocol over verified TLS', () => {
         'Compiled+SMTP@example.com',
         'Uncertain+SMTP@example.com',
         'fixture-only',
-        'compiled invalid proof password',
+        installation.installation,
         'DATA rejected fixture',
         'c'.repeat(64),
         ...tokens.map((token) => token!),

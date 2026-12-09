@@ -1,17 +1,22 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installationLoginSchema } from '@bunny-talks/validation';
 import type { PrismaClient } from '../../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
 import { LoginService } from '../../../../src/auth/login/login.service.js';
 import { PostgresLoginCredentials } from '../../../../src/auth/login/postgres-login-credentials.js';
 import { PostgresLoginLimits } from '../../../../src/auth/login/postgres-login-limits.js';
-import { createPasswordVerifier } from '../../../../src/auth/password-verifier.js';
+import { createCredentialVerifier } from '../../../../src/auth/password-verifier.js';
 import { PostgresSessionIssuance } from '../../../../src/auth/sessions/postgres-session-issuance.js';
 import { PostgresSessionRepository } from '../../../../src/auth/sessions/postgres-session-repository.js';
 import { parseSessionToken } from '../../../../src/auth/sessions/session-token.js';
 import { requireVerifiedLogin, VerifiedLogin } from '../../../../src/auth/verified-login.js';
+import { deviceProofFixture } from '../../../support/issued-session-fixture.js';
 import {
+  fixtureCredential,
   installationCandidates,
+  loginBody,
   loginTestConfig,
   registeredLoginAccount,
 } from '../../../support/login-fixture.js';
@@ -37,15 +42,19 @@ describe('atomic login and distributed admission on PostgreSQL 18.7', () => {
   });
   function service(connection = client, configured = config) {
     const authentication = new LoginService({
+      decoyKey: configured.hmacKey,
       credentials: new PostgresLoginCredentials(connection),
       limits: new PostgresLoginLimits(connection, configured),
       sessions: new PostgresSessionRepository(connection),
     });
     return {
-      async login(input: { email: string; password: string }, source: string) {
+      async login({ email, password }: { email: string; password: string }, source: string) {
         const prepared = installationCandidates();
         return {
-          ...(await authentication.login({ ...input, ...prepared }, source)),
+          ...(await authentication.login(
+            installationLoginSchema.parse(loginBody({ email, password, ...prepared })),
+            source,
+          )),
           access: prepared.candidates.access,
         };
       },
@@ -54,7 +63,11 @@ describe('atomic login and distributed admission on PostgreSQL 18.7', () => {
   async function prepared() {
     const account = await registeredLoginAccount(client);
     const before = await new PostgresLoginCredentials(client).find(account.email.toLowerCase());
-    const verified = await VerifiedLogin.verify(account.password, before);
+    const verified = await VerifiedLogin.verify(
+      account.credentialSecret,
+      account.descriptor,
+      before,
+    );
     expect(verified).toBeDefined();
     const lease = await new PostgresLoginLimits(client, config).acquire();
     return { ...account, verified: verified!, lease };
@@ -103,7 +116,7 @@ describe('atomic login and distributed admission on PostgreSQL 18.7', () => {
     const a = await registeredLoginAccount(client);
     const b = await registeredLoginAccount(client);
     const input = (await new PostgresLoginCredentials(client).find(a.email.toLowerCase()))!;
-    const proof = (await VerifiedLogin.verify(a.password, input))!;
+    const proof = (await VerifiedLogin.verify(a.credentialSecret, a.descriptor, input))!;
     const otherCredential = (await new PostgresLoginCredentials(client).find(
       b.email.toLowerCase(),
     ))!;
@@ -164,7 +177,7 @@ describe('atomic login and distributed admission on PostgreSQL 18.7', () => {
       const a = await prepared();
       const replacement =
         kind === 'verifier' || kind === 'timestamp'
-          ? await createPasswordVerifier('replacement password')
+          ? await createCredentialVerifier(fixtureCredential('replacement password'))
           : '';
       await other.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${a.accountId} FOR UPDATE`;
@@ -210,11 +223,17 @@ describe('atomic login and distributed admission on PostgreSQL 18.7', () => {
   it('does not hold an account lock during Argon2id, and rejects a credential changed during verification', async () => {
     const a = await registeredLoginAccount(client);
     const original = VerifiedLogin.verify;
-    const replacement = await createPasswordVerifier('new account password');
+    const replacement = await createCredentialVerifier(fixtureCredential('new account password'));
     const spy = vi
       .spyOn(VerifiedLogin, 'verify')
-      .mockImplementationOnce(async (password, credential, reserve) => {
-        const verification = original.call(VerifiedLogin, password, credential, reserve);
+      .mockImplementationOnce(async (password, descriptor, credential, reserve) => {
+        const verification = original.call(
+          VerifiedLogin,
+          password,
+          descriptor,
+          credential,
+          reserve,
+        );
         await other.$transaction(async (tx) => {
           await tx.$queryRaw`SELECT set_config('lock_timeout', '100ms', true)`;
           await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${a.accountId} FOR UPDATE`;
@@ -272,7 +291,7 @@ describe('atomic login and distributed admission on PostgreSQL 18.7', () => {
       const historicalDevices = Array.from({ length: 1001 }, () => ({
         id: randomUUID(),
         accountId: a.accountId,
-        pendingUntil: new Date(0),
+        ...deviceProofFixture(new Date(0)),
         revokedAt: state === 'revoked' ? new Date() : null,
       }));
       await client.device.createMany({ data: historicalDevices });
@@ -283,7 +302,13 @@ describe('atomic login and distributed admission on PostgreSQL 18.7', () => {
           deviceId: device.id,
           createdAt: new Date(0),
           lastSeenAt: new Date(0),
-          expiresAt: new Date(0),
+          expiresAt: new Date(600000),
+          generation: 1,
+          idleTimeoutSeconds: 2592000,
+          accessOperationId: randomUUID(),
+          accessPreparedAt: new Date(0),
+          tokenHash: Buffer.alloc(32, 1),
+          refreshHash: Buffer.alloc(32, 2),
           revokedAt: device.revokedAt,
         })),
       });
@@ -291,7 +316,7 @@ describe('atomic login and distributed admission on PostgreSQL 18.7', () => {
         data: Array.from({ length: 7 }, () => ({
           id: randomUUID(),
           accountId: a.accountId,
-          pendingUntil: new Date(Date.now() + 60_000),
+          ...deviceProofFixture(new Date(Date.now() + 60_000)),
         })),
       });
       const results = await Promise.allSettled([
@@ -426,7 +451,8 @@ describe('atomic login and distributed admission on PostgreSQL 18.7', () => {
     const replacement = await b.acquire();
     const account = await registeredLoginAccount(client);
     const verified = (await VerifiedLogin.verify(
-      account.password,
+      account.credentialSecret,
+      account.descriptor,
       await new PostgresLoginCredentials(client).find(account.email.toLowerCase()),
     ))!;
     const old = results.find((r) => r.status === 'fulfilled')!;

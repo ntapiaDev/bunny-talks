@@ -7,6 +7,21 @@ interface BootstrapMetadataStorage {
   compareAndSetMetadata(key: string, expected: string | null, next: string): Promise<boolean>;
 }
 
+export async function compareAndReadMetadata(
+  store: BootstrapMetadataStorage,
+  key: string,
+  expected: string | null,
+  next: string,
+) {
+  let acquired: boolean | undefined;
+  try {
+    acquired = await store.compareAndSetMetadata(key, expected, next);
+  } catch {
+    // Readback can establish durability after a lost response.
+  }
+  return { acquired, observed: await store.getMetadata(key) };
+}
+
 export interface BootstrapOperationMetadataStore {
   assertAvailable(): void;
   read(expectedPublicationDigest?: string): Promise<string | null>;
@@ -49,20 +64,11 @@ export function createBootstrapOperationMetadataStore(
       ) {
         throw new Error('Invalid bootstrap journal value');
       }
-      return withStore(async (store) => {
-        let acquired: boolean | undefined;
-        try {
-          acquired = await store.compareAndSetMetadata(
-            initialBootstrapOperationMetadataKey,
-            expected,
-            next,
-          );
-        } catch {
-          // Readback can establish durability after a lost response.
-        }
-        const observed = await store.getMetadata(initialBootstrapOperationMetadataKey);
-        return { acquired, observed };
-      }, expectedPublicationDigest);
+      return withStore(
+        (store) =>
+          compareAndReadMetadata(store, initialBootstrapOperationMetadataKey, expected, next),
+        expectedPublicationDigest,
+      );
     },
   };
 }

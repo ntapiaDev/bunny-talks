@@ -3,6 +3,7 @@ import type { SqliteIdentityStore } from '@bunny-talks/crypto-engine/open-e2ee';
 import {
   initialBootstrapOperationMetadataKey,
   initializationMetadataKey,
+  passwordChangeMetadataKey,
 } from './bootstrap-metadata-keys.ts';
 
 // Review this list when the SDK changes. Methods outside it have no automatic delegation.
@@ -112,6 +113,7 @@ function isProtectedMetadataKey(key: string): boolean {
   return (
     key === initializationMetadataKey ||
     key === initialBootstrapOperationMetadataKey ||
+    key === passwordChangeMetadataKey ||
     key === 'registrationId:aci' ||
     key === 'registrationId:pni'
   );

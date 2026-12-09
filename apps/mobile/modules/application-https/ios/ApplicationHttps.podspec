@@ -26,5 +26,16 @@ Pod::Spec.new do |s|
       'SWIFT_ACTIVE_COMPILATION_CONDITIONS' => '$(inherited) BUNNY_HTTPS_URLSESSION_QUALIFICATION'
     }
   end
+  if ENV['BUNNY_CRYPTO_QUALIFICATION'] == 'synthetic'
+    project = File.read(File.join(mobile, 'ios', 'BunnyTalks.xcodeproj', 'project.pbxproj'))
+    bundles = project.scan(/^\s*PRODUCT_BUNDLE_IDENTIFIER = "?([\w.]+)"?;/).flatten.uniq
+    unless bundles == ['fr.bunnytalks.mobile.cryptoqualification'] && !qualification_bundle
+      raise 'Password range qualification requires the synthetic crypto project.'
+    end
+    s.pod_target_xcconfig = {
+      'SWIFT_ACTIVE_COMPILATION_CONDITIONS' => '$(inherited) BUNNY_IOS_PASSWORD_RANGE_FIXTURE'
+    }
+    s.frameworks = 'Foundation', 'Security'
+  end
   s.dependency 'ExpoModulesCore'
 end

@@ -29,12 +29,13 @@ type RecordFields = InitialBootstrapContext & {
   readonly operationId: string;
   readonly expectedCredentialRevision: string;
   readonly candidateDigest: string;
+  readonly format: 'bootstrap-operation-v1';
 };
 
 export type BootstrapOperationRecord = RecordFields &
   (
-    | { readonly version: 1; readonly status: BootstrapOperationStatus }
-    | { readonly version: 2; readonly status: 'rejected'; readonly code: BootstrapRejectionCode }
+    | { readonly status: Exclude<BootstrapOperationStatus, 'rejected'> }
+    | { readonly status: 'rejected'; readonly code: BootstrapRejectionCode }
   );
 
 export type OperationJournalDiscovery =
@@ -66,6 +67,25 @@ export function parseBootstrapOperationRecord(
   return fields ? canonicalRecord(fields, raw, context) : undefined;
 }
 
+export function parseBootstrapReceiptRecord(
+  raw: string,
+  context: InitialBootstrapContext,
+): BootstrapOperationRecord | undefined {
+  const fields = readJournalFields(raw);
+  return fields ? receiptRecord(fields, raw, context) : undefined;
+}
+
+function receiptRecord(
+  fields: Record<string, unknown>,
+  raw: string,
+  context: InitialBootstrapContext,
+): BootstrapOperationRecord | undefined {
+  if (typeof fields.sessionId !== 'string') return;
+  const origin = { ...context, sessionId: fields.sessionId };
+  if (!validBootstrapContext(origin)) return;
+  return canonicalRecord(fields, raw, origin);
+}
+
 export function classifyOperationJournal(
   storeContext: BootstrapStoreContext,
   sessionId: string,
@@ -76,7 +96,7 @@ export function classifyOperationJournal(
   if (typeof fields?.sessionId !== 'string' || !fields.sessionId) return { status: 'partial' };
 
   const context = { ...storeContext, sessionId };
-  const record = validBootstrapContext(context) && canonicalRecord(fields, raw, context);
+  const record = receiptRecord(fields, raw, context);
   if (!record) return { status: 'divergent' };
   const { status } = record;
   return status === 'prepared' || status === 'emission-uncertain' || status === 'unknown'
@@ -113,6 +133,7 @@ function canonicalRecord(
     fields.vaultId !== context.vaultId ||
     typeof fields.operationId !== 'string' ||
     !uuidV4.test(fields.operationId) ||
+    fields.format !== 'bootstrap-operation-v1' ||
     !status ||
     !revision.success ||
     !digest.success
@@ -120,6 +141,7 @@ function canonicalRecord(
     return;
 
   const binding = {
+    format: 'bootstrap-operation-v1' as const,
     account: context.account,
     device: context.device,
     sessionId: context.sessionId,
@@ -129,13 +151,13 @@ function canonicalRecord(
     candidateDigest: digest.data,
   };
   let record: BootstrapOperationRecord;
-  if (fields.version === 1) {
-    record = { version: 1, ...binding, status };
+  if (status !== 'rejected') {
+    record = { ...binding, status };
   } else {
     const code = rejectionCodeSchema.safeParse(fields.code);
-    if (fields.version !== 2 || status !== 'rejected' || !code.success) return;
-    record = { version: 2, ...binding, status, code: code.data };
+    if (!code.success) return;
+    record = { ...binding, status, code: code.data };
   }
-  // Accept only the exact representation written by the journal, including legacy V1 records.
+  // Accept only the exact representation written by the journal, including the receipt binding.
   return JSON.stringify(record) === raw ? Object.freeze(record) : undefined;
 }

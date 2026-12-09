@@ -1,4 +1,5 @@
 import { createHmac, type KeyObject, timingSafeEqual } from 'node:crypto';
+import type { VaultOperationIdentity } from '@bunny-talks/contracts';
 import { VaultRepositoryError } from './vault-repository-error.js';
 
 /** Keys must be independently generated from at least 32 cryptographically random bytes. */
@@ -29,10 +30,13 @@ export function requireFingerprintKey(keys: VaultFingerprintKeys, keyId: string)
 export function fingerprintRequest(
   keys: VaultFingerprintKeys,
   keyId: string,
+  kind: VaultOperationIdentity['kind'],
   fields: readonly (string | number | null)[],
 ): Uint8Array<ArrayBuffer> {
   return createHmac('sha256', requireFingerprintKey(keys, keyId))
-    .update(JSON.stringify(['bunny-talks/vault-repository/request/v1', keyId, ...fields]))
+    .update(
+      JSON.stringify([`bunny-talks/vault-operation/${kind}/fingerprint/v1`, keyId, ...fields]),
+    )
     .digest();
 }
 

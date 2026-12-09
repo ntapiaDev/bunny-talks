@@ -1,5 +1,20 @@
 # Inscription HTTP et vérification e-mail — jalon 4.4C2A
 
+## Contrat synthétique J1-F.2
+
+Sous `/v1/auth/registration`, les quatre POST utilisent des DTO fermés et refusent les doublons JSON.
+
+- `request` reçoit `email` et `installationCommitment` (SHA-256 sur les 32 octets de la preuve `i1`). L’accusé `202` est uniforme.
+- `prepare` reçoit `email`, `token` et `installation`. Les deux preuves fixent le sélecteur d’installation et le descripteur sous verrou d’intention.
+- `complete` ajoute `descriptor`, `credentialSecret` et `operationId`. Le serveur prépare le PHC binaire hors verrou. Il crée ensuite dans le même commit l’identité vérifiée, le credential, l’appareil en attente désigné et le reçu. Après commit, une nouvelle finalisation renvoie `409`.
+- `receipt` utilise le même contexte avec le descripteur et l’identifiant d’opération, sans `credentialSecret`. Le résultat minimal est `account-created` si le reçu est exact, `missing` si l’issue durable reste absente à la lecture, ou `expired` si l’intention authentifiée a expiré sans commit. La lecture prend le verrou de l’intention pour ordonner l’expiration avec la finalisation. Le reçu est lisible dans les 24 h qui suivent la finalisation par les mêmes preuves. Un rejet ou un état incertain ne délivre aucune session.
+
+Après une issue incertaine, le mobile interroge le reçu sans KDF. Avec `missing`, la première émission peut encore aboutir. Une action distincte permet de ressaisir le même mot de passe et de réémettre **la même opération**, après une nouvelle lecture `missing`. L’installation, le descripteur, la preuve e-mail et l’identifiant restent ceux de la tentative. Le premier commit sous verrou gagne et toute finalisation suivante est refusée. Le reçu confirme le résultat de l’opération et la connexion vérifie séparément le mot de passe retenu. Un refus de réémission conserve le journal pour la lecture suivante. Seul un reçu exact ou l’expiration authentifiée permet de retirer cette préparation. Après expiration, la demande d’une nouvelle preuve est une action séparée.
+
+Si la fenêtre de lecture du reçu est passée ou si l’intention expirée a déjà été purgée, le refus de preuve laisse la préparation en place. La reprise au-delà de ces fenêtres demanderait un parcours distinct capable de résoudre l’issue avec des preuves encore valides.
+
+Le contrôle serveur historique du mot de passe et son adaptateur HIBP sont retirés du chemin actif. HIBP côté client relève de F.3. Les références qui suivent décrivent le parcours historique et ses preuves.
+
 Cette page décrit le contrat historique, dont le contrôle HIBP serveur obligatoire et la transmission du mot de passe restent en place dans le code examiné. Le contrat J1 vise le contrôle client et la liaison de l’inscription à l’installation. [Contrat cible J1](../security/authentication-j1.md)
 
 Ce rapport décrit l’inscription HTTP livrée en 4.4C2A. À cette étape, la connexion HTTP et la création de session relevaient du jalon suivant. La [connexion 4.4C2B](http-login.md) et l’[amorçage initial 4.4C3](http-initial-device-bootstrap.md) ont depuis été ajoutés dans leurs périmètres respectifs.

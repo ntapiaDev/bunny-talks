@@ -21,8 +21,10 @@ afterEach(() => vi.unstubAllEnvs());
 function readExpoOutput(binary: string, args: string[], overrides: Record<string, string> = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'bunny-expo-config-'));
   const output = join(directory, 'output.json');
+  const errors = join(directory, 'errors.log');
   try {
     const descriptor = openSync(output, 'wx', 0o600);
+    const stderr = openSync(errors, 'wx', 0o600);
     try {
       execFileSync(process.execPath, [resolveExpo(binary), ...args, '--json'], {
         cwd: mobile,
@@ -34,9 +36,12 @@ function readExpoOutput(binary: string, args: string[], overrides: Record<string
           EXPO_NO_DOTENV: '1',
           EXPO_NO_GIT_STATUS: '1',
         },
-        stdio: ['ignore', descriptor, 'pipe'],
+        stdio: ['ignore', descriptor, stderr],
       });
+    } catch (error) {
+      throw new Error(readFileSync(errors, 'utf8'), { cause: error });
     } finally {
+      closeSync(stderr);
       closeSync(descriptor);
     }
     return JSON.parse(readFileSync(output, 'utf8'));

@@ -14,7 +14,7 @@ const context = {
   vaultId: 'AQEBAQEBAQEBAQEBAQEBAQ',
   sessionId: 'cbbbf3b9-b6e3-41a2-8c6c-bbe37186625f',
 };
-const sessionToken = `s2.${context.sessionId}.${'A'.repeat(43)}`;
+const sessionToken = `a1.${context.sessionId}.${'A'.repeat(43)}`;
 const session = {
   accountId: context.account,
   sessionId: context.sessionId,
@@ -78,12 +78,13 @@ async function fixture(
       expect(path).toBe('/v1/session');
       expect(bearerToken).toBe(sessionToken);
       if (denySession) throw new ApplicationHttpError('status', 401);
-      return { ...session, credentialRevision };
+      return { ...session, credentialRevision, credentialDescriptor: descriptor };
     },
   );
   let randomCalls = 0;
   let selectors = 0;
   const randomness = {
+    deriveCredential: async () => 'A'.repeat(43),
     uuid: () =>
       ++selectors === 2
         ? context.sessionId
@@ -92,7 +93,13 @@ async function fixture(
       bytes.fill(++randomCalls === 2 ? 0 : randomCalls);
     },
   };
-  const owner = createSessionWorkflow(request, persistence, randomness);
+  const descriptor = { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) };
+  const owner = createSessionWorkflow(
+    (input) =>
+      input.path === '/v1/auth/login/descriptor' ? Promise.resolve(descriptor) : request(input),
+    persistence,
+    randomness,
+  );
   await owner.login({ email: 'user@example.com', password: 'fixture-password' });
   await owner.validateCurrent();
   const authority = createBootstrapCapabilityAuthority();
@@ -138,6 +145,7 @@ async function fixture(
       if (input.password !== 'fixture-password') throw new Error('fixture password mismatch');
       return {
         method: 'account-vault-v1-password-open' as const,
+        credentialSecret: new Uint8Array(32),
         account: input.account,
         vaultId: input.vaultId,
         publicationDigest: digest,
@@ -209,6 +217,51 @@ function committed(body: unknown) {
 }
 
 describe('first-device bootstrap workflow', () => {
+  it.each(['prepared', 'emission-uncertain', 'unknown'] as const)(
+    'honors the original emission state %s after a new session on the same device',
+    async (status) => {
+      const old = {
+        format: 'bootstrap-operation-v1',
+        account: context.account,
+        device: context.device,
+        sessionId: '41b90184-edc8-4e1c-8a03-85fe49576149',
+        vaultId: context.vaultId,
+        operationId: 'b8599652-8588-4de6-9b69-82e775929fd8',
+        expectedCredentialRevision: session.credentialRevision,
+        candidateDigest: digest,
+
+        status,
+      };
+      const operationMetadata = JSON.stringify(old);
+      const request = vi.fn(async ({ body }) => ({
+        status: 200,
+        body: committed(body),
+      }));
+      const run = await fixture(request, { operationMetadata });
+      const activation = run.workflow.activate({
+        context,
+        local: run.local,
+        password: 'fixture-password',
+        recoveryKey: new Uint8Array(32).fill(8),
+      });
+      if (status === 'prepared') {
+        await expect(activation).resolves.toMatchObject({ status: 'committed' });
+        expect(run.sent).toHaveLength(1);
+        expect(run.sent[0]?.body).toMatchObject({
+          originSessionId: context.sessionId,
+          candidateDigest: digest,
+        });
+        expect(JSON.parse(run.raw!)).toMatchObject({ sessionId: context.sessionId });
+        expect(run.raw).not.toContain(old.operationId);
+      } else {
+        await expect(activation).rejects.toMatchObject({ code: 'INVALID_STATE' });
+        expect(run.raw).toBe(operationMetadata);
+        expect(run.passwordVerificationCalls).toBe(0);
+        expect(request).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it.each(['{', '{}', '{"sessionId":"occupied"}'.padEnd(4097)])(
     'refuses a new activation while unreadable metadata occupies the journal',
     async (operationMetadata) => {
@@ -367,7 +420,8 @@ describe('first-device bootstrap workflow', () => {
       status: 'receipt-unknown',
     });
     const original = run.sent[0]!.body as { request: unknown; candidateDigest: string };
-    expect(run.sent[1]!.body).toEqual({
+    expect(run.sent[1]!.body).toMatchObject({
+      originSessionId: context.sessionId,
       request: original.request,
       candidateDigest: original.candidateDigest,
     });
@@ -391,7 +445,7 @@ describe('first-device bootstrap workflow', () => {
     await expect(run.workflow.activate(input)).resolves.toEqual({
       status: 'activation-auth-refused',
     });
-    run.replacePersistedBearer(`s2.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.${'A'.repeat(43)}`);
+    run.replacePersistedBearer(`a1.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.${'A'.repeat(43)}`);
     await expect(run.owner.validateCurrent()).rejects.toMatchObject({ code: 'PARTIAL_STATE' });
     expect(run.request).toHaveBeenCalledTimes(2);
     await expect(run.workflow.replayActivation(input)).rejects.toMatchObject({
@@ -622,7 +676,8 @@ describe('first-device bootstrap workflow', () => {
     expect(run.sent[0]).toMatchObject({
       bearerToken: sessionToken,
       body: {
-        password: 'fixture-password',
+        credentialSecret: 'A'.repeat(43),
+        originSessionId: context.sessionId,
         candidateDigest: digest,
         request: {
           account: context.account,
@@ -654,7 +709,7 @@ describe('first-device bootstrap workflow', () => {
       source: 'server',
     });
     expect(JSON.parse(run.raw!)).toMatchObject({
-      version: 2,
+      format: 'bootstrap-operation-v1',
       status: 'rejected',
       code: 'VERSION_CONFLICT',
     });

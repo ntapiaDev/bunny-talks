@@ -1,3 +1,4 @@
+import { requireUniqueJsonKeys } from '@bunny-talks/validation';
 type HttpTransportFailure = 'network' | 'timeout' | 'redirect' | 'response' | 'size';
 
 export type HttpFailure =
@@ -78,6 +79,7 @@ function readResponse(
   result: HttpTransportResult,
   expectedStatuses: readonly number[],
   maxResponseBytes: number,
+  uniqueJsonKeys: boolean,
 ): ApplicationHttpResponse {
   if (!result || typeof result !== 'object') throw new ApplicationHttpError('response');
   if (result.ok === false) {
@@ -111,10 +113,9 @@ function readResponse(
   )
     throw new ApplicationHttpError('response');
   try {
-    return {
-      status,
-      body: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)) as unknown,
-    };
+    const json = new TextDecoder('utf-8', { fatal: true }).decode(body);
+    if (uniqueJsonKeys) requireUniqueJsonKeys(json);
+    return { status, body: JSON.parse(json) as unknown };
   } catch {
     throw new ApplicationHttpError('response');
   }
@@ -164,6 +165,7 @@ export function createApplicationHttpClient(config: {
     bearerToken?: string;
     expectedStatuses: readonly number[];
     signal?: AbortSignal;
+    uniqueJsonKeys?: boolean;
   }): Promise<ApplicationHttpResponse> => {
     const deadline = performance.now() + timeoutMs;
     if (!options || typeof options !== 'object') throw new ApplicationHttpError('request');
@@ -240,7 +242,12 @@ export function createApplicationHttpClient(config: {
     try {
       const result = await Promise.race([interrupted, send()]);
       if (performance.now() >= deadline) throw new ApplicationHttpError('timeout');
-      const response = readResponse(result, statuses, maxResponseBytes);
+      const response = readResponse(
+        result,
+        statuses,
+        maxResponseBytes,
+        options.uniqueJsonKeys === true,
+      );
       if (performance.now() >= deadline) throw new ApplicationHttpError('timeout');
       return response;
     } finally {

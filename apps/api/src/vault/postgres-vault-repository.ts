@@ -22,10 +22,12 @@ import {
   vaultReadStateSchema,
 } from '@bunny-talks/validation';
 import type {
+  PasswordCredential,
   Prisma,
   PrismaClient,
   VaultOperation,
   VaultPublication,
+  VaultState,
 } from '../../generated/prisma/client.js';
 import { recordDatabaseFailure } from '../shared/observability/diagnostics.js';
 import type { PreparedPasswordChange } from './prepared-password-change.js';
@@ -37,8 +39,6 @@ import {
   fingerprintRequest,
   requireFingerprintKey,
 } from './vault-request-fingerprint.js';
-
-export type { PreparedPasswordChange } from './prepared-password-change.js';
 
 interface VaultTransactionOptions {
   readonly maxWaitMs: number;
@@ -58,6 +58,7 @@ type TerminalResult = Exclude<VaultOperationResult, { status: 'unknown' }>;
 type Candidate = {
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly digest: string;
+  readonly passwordSalt: string;
   readonly revisions: VaultReadState['revisions'];
 };
 type Mutation = {
@@ -92,34 +93,33 @@ function prepareCandidate(
   if (digest !== suppliedDigest) throw new VaultRepositoryError('INVALID_PUBLICATION');
   const parsed = validateAccountVault(bytes, request);
   if (!parsed.ok) throw new VaultRepositoryError('INVALID_PUBLICATION');
-  return { bytes, digest, revisions: parsed.revisions };
+  return { bytes, digest, revisions: parsed.revisions, passwordSalt: parsed.passwordSalt };
 }
 
 function mutation(
   request: InitialVaultPublication | OrdinaryPasswordChange,
   candidate: Candidate,
-  prepared: PreparedPasswordChange | null,
+  binding: { deviceId: string; sessionId: string } | PreparedPasswordChange,
 ): Mutation {
   const id = identity(request);
+  const fields = [
+    request.transportVersion,
+    id.kind,
+    id.account,
+    id.operationId,
+    request.vaultId,
+    id.expectedStorageRevision,
+    id.expectedCredentialRevision,
+  ];
+  const initial = 'deviceId' in binding;
   return {
     identity: id,
     vaultId: request.vaultId,
     candidate,
-    prepared,
-    fields: [
-      request.transportVersion,
-      id.kind,
-      id.account,
-      id.operationId,
-      request.vaultId,
-      id.expectedStorageRevision,
-      id.expectedCredentialRevision,
-      request.publicationBase64Url,
-      candidate.digest,
-      prepared?.expectedPublicationDigest ?? null,
-      prepared?.expectedGeneration ?? null,
-      prepared?.verifier ?? null,
-    ],
+    prepared: initial ? null : binding,
+    fields: initial
+      ? [...fields, binding.deviceId, binding.sessionId, candidate.digest]
+      : [...fields, candidate.digest, binding.intentHash],
   };
 }
 
@@ -195,22 +195,15 @@ export class PostgresVaultRepository {
     requireFingerprintKey(keys, keys.activeKeyId);
   }
 
-  public async publishInitial(request: unknown, candidateDigest: unknown): Promise<TerminalResult> {
-    return this.execute(this.prepareInitialPublication(request, candidateDigest));
-  }
-
   /** Trusted composition only; snapshots and validates before any asynchronous boundary. */
-  public prepareInitialPublication(request: unknown, candidateDigest: unknown): Mutation {
+  public prepareInitialPublication(
+    request: unknown,
+    candidateDigest: unknown,
+    origin: { deviceId: string; sessionId: string },
+  ): Mutation {
     const parsed = initialVaultPublicationSchema.safeParse(request);
     if (!parsed.success) throw new VaultRepositoryError('INVALID_INPUT');
-    return mutation(parsed.data, prepareCandidate(parsed.data, candidateDigest), null);
-  }
-
-  public async rewrapPassword(
-    request: unknown,
-    prepared: PreparedPasswordChange,
-  ): Promise<TerminalResult> {
-    return this.execute(this.preparePasswordChange(request, prepared));
+    return mutation(parsed.data, prepareCandidate(parsed.data, candidateDigest), origin);
   }
 
   /** Trusted composition only; does not authenticate or acquire a lock. */
@@ -219,21 +212,38 @@ export class PostgresVaultRepository {
     if (
       !parsed.success ||
       !prepared ||
-      typeof prepared.verifier !== 'string' ||
-      prepared.verifier.length < 1 ||
-      prepared.verifier.length > 4096 ||
+      (prepared.verifier !== null &&
+        (typeof prepared.verifier !== 'string' ||
+          prepared.verifier.length < 1 ||
+          prepared.verifier.length > 4096)) ||
       !publicationDigestSchema.safeParse(prepared.expectedPublicationDigest).success ||
       !vaultCryptoRevisionsSchema.shape.generation.safeParse(prepared.expectedGeneration).success
     )
       throw new VaultRepositoryError('INVALID_INPUT');
     // Snapshot caller-owned preparation before the first asynchronous boundary.
-    const snapshot: PreparedPasswordChange = {
-      verifier: prepared.verifier,
-      expectedPublicationDigest: prepared.expectedPublicationDigest,
-      expectedGeneration: prepared.expectedGeneration,
-      candidateDigest: prepared.candidateDigest,
-    };
-    return mutation(parsed.data, prepareCandidate(parsed.data, snapshot.candidateDigest), snapshot);
+    const candidate = prepareCandidate(parsed.data, prepared.candidateDigest);
+    if (
+      candidate.passwordSalt !==
+      Buffer.from(prepared.credential.descriptorSalt).toString('base64url')
+    )
+      throw new VaultRepositoryError('INVALID_PUBLICATION');
+    return mutation(parsed.data, candidate, {
+      ...prepared,
+      credential: {
+        ...prepared.credential,
+        descriptorSalt: Uint8Array.from(prepared.credential.descriptorSalt),
+      },
+    });
+  }
+
+  /** Checks the same base as publication, under the caller's account lock. */
+  public async canPreparePasswordChange(
+    tx: Prisma.TransactionClient,
+    input: Mutation,
+    credential: PasswordCredential,
+  ) {
+    const state = await this.readPublicationState(tx, input.identity.account);
+    return state !== null && this.passwordChangeFailure(input, state, credential) === undefined;
   }
 
   public async readActive(account: string): Promise<VaultReadState | null> {
@@ -287,22 +297,12 @@ export class PostgresVaultRepository {
       throw new VaultRepositoryError('INVALID_INPUT');
   }
 
-  private async execute(input: Mutation): Promise<TerminalResult> {
-    return this.withAccountLock(input.identity.account, (tx) =>
-      this.executeInTransaction(tx, input),
-    );
-  }
-
   /** Caller must hold Account FOR UPDATE in this transaction. No nested transaction. */
   public async executeInTransaction(
     tx: Prisma.TransactionClient,
     input: Mutation,
     replayOnly = false,
   ): Promise<TerminalResult> {
-    const keyId = this.keys.activeKeyId;
-    // Fingerprint exact prepared data; the caller already owns the account lock.
-    const fingerprint = fingerprintRequest(this.keys, keyId, input.fields);
-
     const existing = await tx.vaultOperation.findUnique({
       where: {
         accountId_operationId: {
@@ -313,7 +313,13 @@ export class PostgresVaultRepository {
     });
     if (existing) {
       const previous = storedResult(existing);
-      const supplied = fingerprintRequest(this.keys, existing.fingerprintKeyId, input.fields);
+      if (existing.fingerprintVersion !== 1) return this.rejected(input, 'IDEMPOTENCY_MISMATCH');
+      const supplied = fingerprintRequest(
+        this.keys,
+        existing.fingerprintKeyId,
+        input.identity.kind,
+        input.fields,
+      );
       // HMAC covers every identity field; compare its bytes rather than the pure helper's strings.
       const sameIdentity = Object.entries(input.identity).every(
         ([name, value]) => previous.identity[name as keyof PublicIdentity] === value,
@@ -324,6 +330,8 @@ export class PostgresVaultRepository {
         : previous;
     }
     if (replayOnly) throw new VaultRepositoryError('INVALID_INPUT');
+    const keyId = this.keys.activeKeyId;
+    const fingerprint = fingerprintRequest(this.keys, keyId, input.identity.kind, input.fields);
     const result = await this.apply(tx, input);
     await tx.vaultOperation.create({
       data: {
@@ -359,10 +367,7 @@ export class PostgresVaultRepository {
     const accountId = input.identity.account;
     const credential = await tx.passwordCredential.findUnique({ where: { accountId } });
     if (!credential) throw new VaultRepositoryError('CREDENTIAL_NOT_FOUND');
-    const state = await tx.vaultState.findUnique({
-      where: { accountId },
-      include: { activePublication: true },
-    });
+    const state = await this.readPublicationState(tx, accountId);
     const context = { account: accountId, vaultId: input.vaultId };
     let storageRevision = 1n;
     let credentialRevision = credential.revision;
@@ -378,34 +383,18 @@ export class PostgresVaultRepository {
       if (!evaluation.ok) return this.rejected(input, evaluation.code);
     } else {
       if (!state) return this.rejected(input, 'VERSION_CONFLICT');
-      const previous = state.activePublication;
-      validateStoredPublication(previous, accountId, state.vaultId, credential.revision);
-      if (
-        state.vaultId !== input.vaultId ||
-        previous.envelopeCredentialRevision !== credential.revision ||
-        previous.generation !== BigInt(input.prepared.expectedGeneration) ||
-        input.prepared.expectedPublicationDigest !== publicationDigest(previous.bytes)
-      )
-        return this.rejected(input, 'VERSION_CONFLICT');
-      const evaluation = evaluatePasswordVaultTransition(
-        previous.bytes,
-        input.candidate.bytes,
-        context,
-        {
-          storageRevision: input.identity.expectedStorageRevision!,
-          credentialRevision: input.identity.expectedCredentialRevision,
-        },
-        {
-          storageRevision: state.storageRevision.toString(),
-          credentialRevision: credential.revision.toString(),
-        },
-      );
-      if (!evaluation.ok) return this.rejected(input, evaluation.code);
+      const failure = this.passwordChangeFailure(input, state, credential);
+      if (failure) return this.rejected(input, failure);
+      if (input.prepared.verifier === null) throw new VaultRepositoryError('INVALID_INPUT');
       storageRevision = state.storageRevision + 1n;
       credentialRevision = credential.revision + 1n;
       await tx.passwordCredential.update({
         where: { accountId },
-        data: { verifier: input.prepared.verifier, revision: credentialRevision },
+        data: {
+          ...input.prepared.credential,
+          verifier: input.prepared.verifier,
+          revision: credentialRevision,
+        },
       });
     }
     const r = input.candidate.revisions;
@@ -441,6 +430,42 @@ export class PostgresVaultRepository {
       },
       publicationDigest: input.candidate.digest,
     };
+  }
+
+  private readPublicationState(tx: Prisma.TransactionClient, accountId: string) {
+    return tx.vaultState.findUnique({ where: { accountId }, include: { activePublication: true } });
+  }
+
+  private passwordChangeFailure(
+    input: Mutation,
+    state: VaultState & { activePublication: VaultPublication },
+    credential: PasswordCredential,
+  ): VaultOperationError | undefined {
+    const { prepared, identity, vaultId, candidate } = input;
+    if (!prepared) throw new VaultRepositoryError('INVALID_INPUT');
+    const previous = state.activePublication;
+    validateStoredPublication(previous, identity.account, state.vaultId, credential.revision);
+    if (
+      state.vaultId !== vaultId ||
+      previous.envelopeCredentialRevision !== credential.revision ||
+      previous.generation !== BigInt(prepared.expectedGeneration) ||
+      prepared.expectedPublicationDigest !== publicationDigest(previous.bytes)
+    )
+      return 'VERSION_CONFLICT';
+    const evaluation = evaluatePasswordVaultTransition(
+      previous.bytes,
+      candidate.bytes,
+      { account: identity.account, vaultId },
+      {
+        storageRevision: identity.expectedStorageRevision!,
+        credentialRevision: identity.expectedCredentialRevision,
+      },
+      {
+        storageRevision: state.storageRevision.toString(),
+        credentialRevision: credential.revision.toString(),
+      },
+    );
+    return evaluation.ok ? undefined : evaluation.code;
   }
 
   private async withAccountLock<T>(

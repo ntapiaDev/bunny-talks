@@ -6,7 +6,9 @@ import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.EventListener
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -23,6 +25,9 @@ internal object HttpsClient {
   private val methods = setOf("GET", "POST", "DELETE")
   private val allowedHeaders = setOf("accept", "authorization", "content-type")
   private val bearer = Regex("Bearer [A-Za-z0-9._~-]{1,512}")
+  private val servicePath = Regex("/v1/[a-z0-9-]+(?:/[a-z0-9-]+)*")
+  private val sha1Prefix = Regex("[A-F0-9]{5}")
+  private object PasswordRange
   private class RetriedRead(val authorize: (Call) -> Boolean)
   private const val FIXTURE_ROOT = "/v1/https-qualification/standard-json"
   private val fixtureRetryPaths = if (BuildConfig.STANDARD_JSON_RETRY_QUALIFICATION) setOf(
@@ -61,7 +66,9 @@ internal object HttpsClient {
     }
     .build()
 
-  fun request(url: String, method: String, headers: Map<String, String>, body: String?): Request {
+  fun request(
+    url: String, method: String, headers: Map<String, String>, body: String?, approvedOrigin: String?,
+  ): Request {
     require(method in methods && (method == "POST" || body == null))
     val target = url.toHttpUrl()
     require(target.isHttps && target.username.isEmpty() && target.password.isEmpty() &&
@@ -75,6 +82,14 @@ internal object HttpsClient {
     if (BuildConfig.STANDARD_JSON_QUALIFICATION) {
       require(target.host == "10.0.2.2" && target.port in 29443..29447 &&
               target.encodedPath.startsWith("$FIXTURE_ROOT/"))
+    } else {
+      val origin = approvedOrigin?.toHttpUrlOrNull()
+      require(origin != null && origin.isHttps && origin.encodedPath == "/" &&
+              origin.query == null && origin.fragment == null && origin.username.isEmpty() &&
+              origin.password.isEmpty() && target.host == origin.host && target.port == origin.port &&
+              target.host.trimEnd('.') != "api.pwnedpasswords.com" &&
+              (target.encodedPath.matches(servicePath) ||
+               (method == "GET" && target.encodedPath == "/health/live" && headers.keys.none { it.equals("Authorization", true) })))
     }
     // An explicit request header disables OkHttp's transparent gzip decoder.
     builder.header("Accept-Encoding", "identity")
@@ -89,6 +104,16 @@ internal object HttpsClient {
     return if (method == "GET" && session)
       request.newBuilder().tag(SessionHeaderRead::class.java, SessionHeaderRead()).build()
     else request
+  }
+
+  fun passwordRange(prefix: String): Request {
+    require(prefix.matches(sha1Prefix))
+    return Request.Builder().url("https://api.pwnedpasswords.com/range/$prefix")
+      .header("Add-Padding", "true").header("Cache-Control", "no-store")
+      .header("Accept-Encoding", "identity")
+      .tag(AtomicBoolean::class.java, AtomicBoolean())
+      .tag(PasswordRange::class.java, PasswordRange)
+      .build()
   }
 
   fun authorizeEmission(call: Call, request: Request) {
@@ -117,7 +142,9 @@ internal object HttpsClient {
       }
       if (it.headers("Content-Encoding").isNotEmpty()) throw IOException()
       val body = it.body ?: throw IOException()
-      val length = knownLength(it)
+      val range = call.request().tag(PasswordRange::class.java) != null
+      if (range && it.code != 200) throw IOException()
+      val length = knownLength(it, range)
       val bytes = BoundedBodyReader.read(body.byteStream(), limit, length)
       mapOf("ok" to true, "status" to it.code, "contentType" to it.header("Content-Type"), "bytes" to bytes)
     } catch (_: BodyLimitExceeded) {
@@ -129,10 +156,14 @@ internal object HttpsClient {
     }
   }
 
-  private fun knownLength(response: Response): Long {
+  private fun knownLength(response: Response, range: Boolean): Long {
     val headers = (response.networkResponse ?: response).headers
-    if (headers.values("Transfer-Encoding").isNotEmpty()) throw IOException()
     val values = headers.values("Content-Length")
+    val transfer = headers.values("Transfer-Encoding")
+    if (range && values.isEmpty() &&
+      (transfer.singleOrNull()?.equals("chunked", ignoreCase = true) == true ||
+       (transfer.isEmpty() && response.protocol == Protocol.HTTP_2))) return -1
+    if (transfer.isNotEmpty()) throw IOException()
     if (response.code == 204) {
       if (values.isNotEmpty()) throw IOException()
       return 0

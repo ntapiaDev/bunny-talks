@@ -73,6 +73,7 @@ describe('authenticated account vault V1', () => {
     expect(validateAccountVault(created, vector.context)).toEqual({
       ok: true,
       status: 'structural-only-unauthenticated',
+      passwordSalt: JSON.parse(JSON.parse(vector.publication).passwordEnvelope).header.salt,
       revisions: { generation: 1, contentRevision: 1, passwordRevision: 1, recoveryRevision: 1 },
     });
     for (const opened of [

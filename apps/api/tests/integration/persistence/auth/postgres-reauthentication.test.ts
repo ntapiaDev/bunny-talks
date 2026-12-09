@@ -1,19 +1,21 @@
 import { Buffer } from 'node:buffer';
-import { createSecretKey, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createSecretKey, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { OrdinaryPasswordChange } from '@bunny-talks/contracts';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
+import { credentialFields } from '../../../../src/auth/credential-v1.js';
 import * as passwords from '../../../../src/auth/password-verifier.js';
 import { PostgresReauthentication } from '../../../../src/auth/reauthentication/postgres-reauthentication.js';
-import { issueAfterPassword } from '../../../../src/auth/sessions/postgres-session-issuance.js';
+import {
+  issueAfterPassword,
+  PostgresSessionIssuance,
+} from '../../../../src/auth/sessions/postgres-session-issuance.js';
 import { withSessionAccountLock } from '../../../../src/auth/sessions/postgres-session-lock.js';
 import { PostgresSessionRepository } from '../../../../src/auth/sessions/postgres-session-repository.js';
 import { PostgresVaultRepository } from '../../../../src/vault/postgres-vault-repository.js';
 import { publicationDigest } from '../../../../src/vault/publication-digest.js';
-import { legacySessionFixture } from '../../../support/legacy-session-fixture.js';
+import { installationCandidates } from '../../../support/login-fixture.js';
 import { createTestDatabase } from '../../../support/postgres-test-database.js';
 
 loadLocalEnv();
@@ -47,18 +49,12 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
   let client: PrismaClient;
   let now = Date.UTC(2026, 10, 15);
   const clock = () => new Date(now);
-  let oldVerifier: string;
-  let newVerifier: string;
-  let alternativeVerifier: string;
   let sessions: PostgresSessionRepository;
   let vault: PostgresVaultRepository;
   let service: PostgresReauthentication;
   beforeAll(async () => {
     db = await createTestDatabase();
     client = db.createClient();
-    oldVerifier = await passwords.createPasswordVerifier('test-old-password');
-    newVerifier = await passwords.createPasswordVerifier('test-new-password');
-    alternativeVerifier = await passwords.createPasswordVerifier('test-new-password');
     sessions = new PostgresSessionRepository(client, clock);
     vault = new PostgresVaultRepository(client, keys);
     service = new PostgresReauthentication(client, vault, clock);
@@ -66,51 +62,6 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
   afterAll(async () => {
     await db?.dispose();
   });
-  async function fixture(authorized = true) {
-    const account = `reauth:${randomUUID()}`;
-    await client.account.create({
-      data: { id: account, credential: { create: { verifier: oldVerifier } } },
-    });
-    const initial = publication(account, 1);
-    const candidate = publication(account, 2);
-    const vaultId = JSON.parse(initial).header.vaultId as string;
-    await vault.publishInitial(
-      {
-        transportVersion: 1,
-        account,
-        vaultId,
-        operationId: randomUUID(),
-        expectedCredentialRevision: '1',
-        expectedStorageRevision: null,
-        publicationBase64Url: encode(initial),
-      },
-      digest(initial),
-    );
-    const session = await legacySessionFixture(client, account, undefined, clock());
-    // Test fixture only: no production device authorization procedure is provided.
-    if (authorized)
-      await client.device.update({
-        where: { id: session.session.deviceId },
-        data: { authorizedAt: clock() },
-      });
-    const request: OrdinaryPasswordChange = {
-      transportVersion: 1,
-      account,
-      vaultId,
-      operationId: randomUUID(),
-      expected: { storageRevision: '1', credentialRevision: '1' },
-      publicationBase64Url: encode(candidate),
-    };
-    const prepared = {
-      verifier: newVerifier,
-      candidateDigest: digest(candidate),
-      expectedPublicationDigest: digest(initial),
-      expectedGeneration: 1,
-    };
-    const issue = () =>
-      service.issuePasswordChange(session.token, 'test-old-password', request, prepared);
-    return { account, session, request, prepared, issue };
-  }
   async function snapshot(accountId: string) {
     return {
       credential: await client.passwordCredential.findUnique({ where: { accountId } }),
@@ -129,467 +80,431 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
       }),
     };
   }
-  it('keeps a second authorized installation and its activity after ordinary password change', async () => {
-    const f = await fixture();
-    const operationId = randomUUID();
-    const token = (version: string, id: string) =>
-      `${version}.${id}.${randomBytes(32).toString('base64url')}`;
-    const access = token('s2', operationId);
-    const device = await withSessionAccountLock(client, f.account, (tx, epoch) =>
-      issueAfterPassword(tx, f.account, epoch, clock(), {
-        installation: token('i1', randomUUID()),
-        candidates: { access, refresh: token('f1', operationId), preparedAt: now },
-      }),
-    );
-    await client.device.update({
-      where: { id: device.session.deviceId },
-      data: { authorizedAt: clock() },
-    });
-    const before = await sessions.read(access);
-    const grant = await f.issue();
-    const result = await service.changePassword(f.session.token, grant, f.request, f.prepared);
-    expect(result.status).toBe('committed');
-    expect(await sessions.readWithCredentialRevision(access)).toEqual({
-      session: before,
-      credentialRevision: '2',
-    });
-  });
-  it('binds the exact prepared PHC before mutation and after commit', async () => {
-    const f = await fixture();
-    expect(newVerifier).not.toBe(alternativeVerifier);
-    expect(passwords.validatePasswordVerifier(alternativeVerifier)).toBe(true);
-    const grant = await f.issue();
-    const before = await snapshot(f.account);
-    const substitute = { ...f.prepared, verifier: alternativeVerifier };
-    await expect(
-      service.changePassword(f.session.token, grant, f.request, substitute),
-    ).rejects.toThrow('INVALID_GRANT');
-    expect(await snapshot(f.account)).toEqual(before);
-    const result = await service.changePassword(f.session.token, grant, f.request, f.prepared);
-    expect(result.status).toBe('committed');
-    expect(
-      (await client.passwordCredential.findUniqueOrThrow({ where: { accountId: f.account } }))
-        .verifier,
-    ).toBe(newVerifier);
-    const committed = await snapshot(f.account);
-    expect(committed.credential!.verifierUpdatedAt!.getTime()).toBeGreaterThan(
-      before.credential!.verifierUpdatedAt!.getTime(),
-    );
-    expect(await service.changePassword(f.session.token, grant, f.request, f.prepared)).toEqual(
-      result,
-    );
-    await expect(
-      service.changePassword(f.session.token, grant, f.request, substitute),
-    ).rejects.toThrow('INVALID_GRANT');
-    expect(await snapshot(f.account)).toEqual(committed);
-  });
-  it('refuses pending devices at issuance and rechecks authorization before consumption', async () => {
-    const pending = await fixture(false);
-    await expect(pending.issue()).rejects.toMatchObject({
-      code: 'INVALID_GRANT',
-      message: 'INVALID_GRANT',
-    });
-    expect(
-      await client.reauthenticationGrant.count({ where: { accountId: pending.account } }),
-    ).toBe(0);
-    expect((await sessions.read(pending.session.token)).deviceState).toBe('pending');
-    const f = await fixture();
-    const grant = await f.issue();
-    await client.device.update({
-      where: { id: f.session.session.deviceId },
-      data: { authorizedAt: null },
-    });
-    const before = await snapshot(f.account);
-    await expect(
-      service.changePassword(f.session.token, grant, f.request, f.prepared),
-    ).rejects.toMatchObject({ code: 'INVALID_GRANT', message: 'INVALID_GRANT' });
-    expect(await snapshot(f.account)).toEqual(before);
-    expect((await sessions.read(f.session.token)).deviceState).toBe('pending');
-  });
-  it.each(['COMMITTED', 'REJECTED'] as const)(
-    'recovers a %s receipt without writes using its historical HMAC key',
-    async (status) => {
-      const f = await fixture();
-      if (status === 'REJECTED') f.prepared.expectedGeneration = 2;
-      const grant = await f.issue();
-      const result = await service.changePassword(f.session.token, grant, f.request, f.prepared);
-      expect(result.status.toUpperCase()).toBe(status);
-      const rotatedKey = createSecretKey(randomBytes(32));
-      const rotatedVault = new PostgresVaultRepository(client, {
-        activeKeyId: 'new-test-key',
-        getKey: (id) => (id === 'grant-test' ? key : rotatedKey),
-      });
-      const reader = new PostgresReauthentication(client, rotatedVault, clock);
-      const before = await snapshot(f.account);
-      expect(await reader.changePassword(f.session.token, grant, f.request, f.prepared)).toEqual(
-        result,
-      );
-      expect(await snapshot(f.account)).toEqual(before);
-      await expect(
-        client.reauthenticationGrant.update({
-          where: { id: grant.split('.')[1]! },
-          data: { consumedAt: null },
-        }),
-      ).rejects.toBeDefined();
-      await expect(
-        client.reauthenticationGrant.update({
-          where: { id: grant.split('.')[1]! },
-          data: { intentHash: Buffer.alloc(32, 7) },
-        }),
-      ).rejects.toBeDefined();
-      expect(await snapshot(f.account)).toEqual(before);
-    },
-  );
-  it('refuses missing receipts and never recreates a publication during recovery', async () => {
-    const f = await fixture();
-    const grant = await f.issue();
-    await service.changePassword(f.session.token, grant, f.request, f.prepared);
-    await client.vaultOperation.delete({
-      where: {
-        accountId_operationId: { accountId: f.account, operationId: f.request.operationId },
-      },
-    });
-    const before = await snapshot(f.account);
-    await expect(
-      service.changePassword(f.session.token, grant, f.request, f.prepared),
-    ).rejects.toThrow('OUTCOME_UNKNOWN');
-    expect(await snapshot(f.account)).toEqual(before);
-  });
-  it('checks historical receipt fingerprints and preserves 4.2B mismatch behavior', async () => {
-    const f = await fixture();
-    const grant = await f.issue();
-    await service.changePassword(f.session.token, grant, f.request, f.prepared);
-    const changed = vault.preparePasswordChange(f.request, {
-      ...f.prepared,
-      verifier: alternativeVerifier,
-    });
-    const before = await snapshot(f.account);
-    const mismatch = await client.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${f.account} FOR UPDATE`;
-      return vault.executeInTransaction(tx, changed, true);
-    });
-    expect(mismatch).toMatchObject({ status: 'rejected', code: 'IDEMPOTENCY_MISMATCH' });
-    expect(await snapshot(f.account)).toEqual(before);
-    await client.vaultOperation.update({
-      where: {
-        accountId_operationId: { accountId: f.account, operationId: f.request.operationId },
-      },
-      data: { fingerprint: Buffer.alloc(32, 8) },
-    });
-    const corrupted = await snapshot(f.account);
-    expect(
-      await service.changePassword(f.session.token, grant, f.request, f.prepared),
-    ).toMatchObject({ status: 'rejected', code: 'IDEMPOTENCY_MISMATCH' });
-    expect(await snapshot(f.account)).toEqual(corrupted);
-  });
-  it('commits once, persists only fingerprints and recovers a lost response with a recreated client', async () => {
-    const f = await fixture();
-    const grant = await f.issue();
-    const stored = await client.reauthenticationGrant.findUniqueOrThrow({
-      where: { id: grant.split('.')[1]! },
-    });
-    expect(stored.tokenHash).toHaveLength(32);
-    expect(
-      JSON.stringify(stored, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v)),
-    ).not.toContain(grant);
-    const result = await service.changePassword(f.session.token, grant, f.request, f.prepared);
-    expect(result.status).toBe('committed');
-    const recreatedClient = db.createClient();
-    const recreated = new PostgresReauthentication(
-      recreatedClient,
-      new PostgresVaultRepository(recreatedClient, keys),
-      clock,
-    );
-    expect(await recreated.changePassword(f.session.token, grant, f.request, f.prepared)).toEqual(
-      result,
-    );
-    expect((await sessions.read(f.session.token)).deviceState).toBe('authorized');
-    expect(await client.vaultPublication.count({ where: { accountId: f.account } })).toBe(2);
-    await expect(
-      service.changePassword(
-        f.session.token,
-        grant,
-        { ...f.request, operationId: randomUUID() },
-        f.prepared,
-      ),
-    ).rejects.toThrow();
-  });
-  it('allows only one mutation with concurrent consumers on different connections', async () => {
-    const f = await fixture();
-    const grant = await f.issue();
-    const otherClient = db.createClient();
-    const other = new PostgresReauthentication(
-      otherClient,
-      new PostgresVaultRepository(otherClient, keys),
-      clock,
-    );
-    const results = await Promise.all([
-      service.changePassword(f.session.token, grant, f.request, f.prepared),
-      other.changePassword(f.session.token, grant, f.request, f.prepared),
-    ]);
-    expect(results[0]).toEqual(results[1]);
-    expect(await client.vaultPublication.count({ where: { accountId: f.account } })).toBe(2);
-  });
-  it('rejects wrong passwords and native failures without issuing grants', async () => {
-    const f = await fixture();
-    await expect(
-      service.issuePasswordChange(f.session.token, 'wrong-secret', f.request, f.prepared),
-    ).rejects.toThrow('INVALID_GRANT');
-    const mock = vi
-      .spyOn(passwords, 'verifyPassword')
-      .mockRejectedValueOnce(new passwords.PasswordVerifierError('CRYPTO_UNAVAILABLE'));
-    try {
-      await expect(f.issue()).rejects.toThrow('CRYPTO_UNAVAILABLE');
-    } finally {
-      mock.mockRestore();
-    }
-    expect(await client.reauthenticationGrant.count({ where: { accountId: f.account } })).toBe(0);
-  });
-  it('rejects a verifier revision changed while the KDF is running', async () => {
-    const f = await fixture();
-    let release!: () => void;
-    let reached!: () => void;
-    const gate = new Promise<void>((r) => {
-      release = r;
-    });
-    const ready = new Promise<void>((r) => {
-      reached = r;
-    });
-    const original = passwords.verifyPassword;
-    const mock = vi
-      .spyOn(passwords, 'verifyPassword')
-      .mockImplementationOnce(async (p, v, reserve) => {
-        const valid = await original(p, v, reserve);
-        reached();
-        await gate;
-        return valid;
-      });
-    try {
-      const issuing = f.issue();
-      await ready;
-      await client.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${f.account} FOR UPDATE`;
-        await tx.passwordCredential.update({
-          where: { accountId: f.account },
-          data: { revision: 2 },
-        });
-      });
-      release();
-      await expect(issuing).rejects.toThrow('INVALID_GRANT');
-    } finally {
-      release();
-      mock.mockRestore();
-    }
-  });
-  it('rejects exact expiry, revised credentials and altered intent', async () => {
-    const f = await fixture();
-    const grant = await f.issue();
-    await expect(
-      service.changePassword(
-        f.session.token,
-        grant,
-        { ...f.request, operationId: randomUUID() },
-        f.prepared,
-      ),
-    ).rejects.toThrow();
-    await expect(
-      service.changePassword(f.session.token, grant, f.request, {
-        ...f.prepared,
-        expectedGeneration: 2,
-      }),
-    ).rejects.toThrow();
-    now += 300000;
-    await expect(
-      service.changePassword(f.session.token, grant, f.request, f.prepared),
-    ).rejects.toThrow('INVALID_GRANT');
-    const g = await fixture();
-    const token = await g.issue();
-    await client.passwordCredential.update({
-      where: { accountId: g.account },
-      data: { revision: 2 },
-    });
-    await expect(
-      service.changePassword(g.session.token, token, g.request, g.prepared),
-    ).rejects.toThrow('INVALID_GRANT');
-  });
-  it('rejects malformed tokens, wrong secrets, unsupported kinds and expired sessions', async () => {
-    const f = await fixture();
-    const grant = await f.issue();
-    const wrongSecret = grant.slice(0, 40) + Buffer.alloc(32, 7).toString('base64url');
-    await expect(
-      service.changePassword(f.session.token, wrongSecret, f.request, f.prepared),
-    ).rejects.toMatchObject({ code: 'INVALID_GRANT', message: 'INVALID_GRANT' });
-    for (const value of [null, grant.split('.')[1], grant + '=']) {
-      await expect(
-        service.changePassword(f.session.token, value, f.request, f.prepared),
-      ).rejects.toThrow();
-    }
-    await expect(
-      service.issuePasswordChange(
-        f.session.token,
-        'test-old-password',
-        { ...f.request, kind: 'device-revocation' },
-        f.prepared,
-      ),
-    ).rejects.toThrow('INVALID_INTENT');
-    await client.session.update({
-      where: { id: f.session.session.id },
-      data: { expiresAt: new Date(now + 1) },
-    });
-    now += 1;
-    await expect(
-      service.changePassword(f.session.token, grant, f.request, f.prepared),
-    ).rejects.toMatchObject({ code: 'INVALID_SESSION', message: 'INVALID_SESSION' });
-  });
-  it('keeps durable business rejection and consumption in one commit', async () => {
-    const f = await fixture();
-    f.prepared.expectedGeneration = 2;
-    const grant = await f.issue();
-    const result = await service.changePassword(f.session.token, grant, f.request, f.prepared);
-    expect(result.status).toBe('rejected');
-    expect(
-      (
-        await client.reauthenticationGrant.findUniqueOrThrow({
-          where: { id: grant.split('.')[1]! },
-        })
-      ).consumedAt,
-    ).not.toBeNull();
-    expect(await service.changePassword(f.session.token, grant, f.request, f.prepared)).toEqual(
-      result,
-    );
-    expect(await client.vaultPublication.count({ where: { accountId: f.account } })).toBe(1);
-  });
-  it('rejects grant reassignment in SQL and competing operations', async () => {
-    const f = await fixture();
-    const grant = await f.issue();
-    const otherClient = db.createClient();
-    await expect(
-      client.reauthenticationGrant.update({
-        where: { id: grant.split('.')[1]! },
-        data: { operationId: randomUUID() },
-      }),
-    ).rejects.toBeDefined();
-    const other = new PostgresReauthentication(
-      otherClient,
-      new PostgresVaultRepository(otherClient, keys),
-      clock,
-    );
-    const results = await Promise.allSettled([
-      service.changePassword(f.session.token, grant, f.request, f.prepared),
-      other.changePassword(
-        f.session.token,
-        grant,
-        { ...f.request, operationId: randomUUID() },
-        f.prepared,
-      ),
-    ]);
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    expect(await client.vaultPublication.count({ where: { accountId: f.account } })).toBe(2);
-  });
-  it('rejects another session or account and revoked sessions or devices', async () => {
-    const f = await fixture();
-    const grant = await f.issue();
-    const sameDevice = await legacySessionFixture(
-      client,
-      f.account,
-      f.session.session.deviceId,
-      clock(),
-    );
-    const other = await fixture();
-    for (const token of [sameDevice.token, other.session.token])
-      await expect(service.changePassword(token, grant, f.request, f.prepared)).rejects.toThrow();
-    await sessions.revokeCurrent(f.session.token);
-    await expect(
-      service.changePassword(f.session.token, grant, f.request, f.prepared),
-    ).rejects.toMatchObject({ code: 'INVALID_SESSION', message: 'INVALID_SESSION' });
-    const g = await fixture();
-    const gtoken = await g.issue();
-    await sessions.revokeDevicesAfterAuthorization(g.account, [g.session.session.deviceId]);
-    await expect(
-      service.changePassword(g.session.token, gtoken, g.request, g.prepared),
-    ).rejects.toMatchObject({ code: 'INVALID_SESSION', message: 'INVALID_SESSION' });
-  });
-  it('rolls back grant consumption, receipt and mutation when failure precedes commit', async () => {
-    const f = await fixture();
-    const grant = await f.issue();
+  function interruptedCommit(when: 'before' | 'after') {
     const broken = new Proxy(client, {
       get(target, prop, receiver) {
         if (prop === '$transaction')
           return async (
             work: (tx: Prisma.TransactionClient) => Promise<unknown>,
             options: object,
-          ) =>
-            target.$transaction(async (tx) => {
+          ) => {
+            await target.$transaction(async (tx) => {
               await work(tx);
-              throw new Error('test-secret-failure');
+              if (when === 'before') throw new Error('test-secret-failure');
             }, options);
+            throw new Error('test-secret-failure');
+          };
         return Reflect.get(target, prop, receiver);
       },
     });
-    const interrupted = new PostgresReauthentication(broken, vault, clock);
-    await expect(
-      interrupted.changePassword(f.session.token, grant, f.request, f.prepared),
-    ).rejects.toMatchObject({ code: 'OUTCOME_UNKNOWN', message: 'OUTCOME_UNKNOWN' });
-    expect(
-      (
-        await client.reauthenticationGrant.findUniqueOrThrow({
-          where: { id: grant.split('.')[1]! },
-        })
-      ).consumedAt,
-    ).toBeNull();
-    expect(
-      await client.vaultOperation.count({
-        where: { accountId: f.account, operationId: f.request.operationId },
-      }),
-    ).toBe(0);
-    expect(await client.vaultPublication.count({ where: { accountId: f.account } })).toBe(1);
-    expect(
-      (await service.changePassword(f.session.token, grant, f.request, f.prepared)).status,
-    ).toBe('committed');
-  });
-  it.each(['session', 'device', 'authorization', 'expiration'] as const)(
-    'serializes consumption after concurrent %s invalidation',
-    async (kind) => {
-      const f = await fixture();
-      const grant = await f.issue();
-      let release!: () => void;
-      let reached!: () => void;
-      const gate = new Promise<void>((r) => {
-        release = r;
-      });
-      const ready = new Promise<void>((r) => {
-        reached = r;
-      });
-      const blocking = client.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${f.account} FOR UPDATE`;
-        if (kind === 'session')
-          await tx.session.update({
-            where: { id: f.session.session.id },
-            data: { revokedAt: clock() },
-          });
-        if (kind === 'device')
-          await tx.device.update({
-            where: { id: f.session.session.deviceId },
-            data: { revokedAt: clock() },
-          });
-        if (kind === 'authorization')
-          await tx.device.update({
-            where: { id: f.session.session.deviceId },
-            data: { authorizedAt: null },
-          });
-        reached();
-        await gate;
-      });
-      await ready;
-      const consuming = service.changePassword(f.session.token, grant, f.request, f.prepared).then(
-        () => true,
-        () => false,
+    return new PostgresReauthentication(broken, vault, clock);
+  }
+  const currentSecret = Buffer.alloc(32, 1).toString('base64url');
+  const newSecret = Buffer.alloc(32, 2).toString('base64url');
+
+  async function derived() {
+    const account = `reauth:${randomUUID()}`;
+    const initial = publication(account, 1);
+    const original = JSON.parse(initial);
+    const envelope = JSON.parse(original.passwordEnvelope);
+    const vaultId = original.header.vaultId as string;
+    const descriptor = {
+      version: 1,
+      profile: 'argon2id-64m-t3-p4-v19',
+      salt: envelope.header.salt,
+    } as const;
+    await client.account.create({
+      data: {
+        id: account,
+        credential: {
+          create: {
+            ...credentialFields(descriptor),
+            verifier: await passwords.createCredentialVerifier(currentSecret),
+          },
+        },
+      },
+    });
+    const initialOperation = vault.prepareInitialPublication(
+      {
+        account,
+        vaultId,
+        transportVersion: 1,
+        operationId: randomUUID(),
+        expectedCredentialRevision: '1',
+        expectedStorageRevision: null,
+        publicationBase64Url: encode(initial),
+      },
+      digest(initial),
+      { deviceId: randomUUID(), sessionId: randomUUID() },
+    );
+    await withSessionAccountLock(client, account, (tx) =>
+      vault.executeInTransaction(tx, initialOperation),
+    );
+    const target = { ...descriptor, salt: randomBytes(16).toString('base64url') };
+    const payload = JSON.parse(publication(account, 2));
+    const wrapped = JSON.parse(payload.passwordEnvelope);
+    wrapped.header.salt = target.salt;
+    payload.passwordEnvelope = JSON.stringify(wrapped);
+    const bytes = JSON.stringify(payload);
+    const change = {
+      request: {
+        transportVersion: 1,
+        account,
+        vaultId,
+        operationId: randomUUID(),
+        expected: { storageRevision: '1', credentialRevision: '1' },
+        publicationBase64Url: encode(bytes),
+      },
+      candidateDigest: digest(bytes),
+      descriptor: target,
+      expectedGeneration: 1,
+      expectedPublicationDigest: digest(initial),
+    };
+    const issue = async (authorized = true, installation?: string) => {
+      const input = installationCandidates();
+      input.candidates.preparedAt = now;
+      if (installation) input.installation = installation;
+      const receipt = await withSessionAccountLock(client, account, (tx, epoch) =>
+        issueAfterPassword(tx, account, epoch, clock(), input),
       );
-      await delay(50);
-      if (kind === 'expiration') now += 300000;
-      release();
-      await blocking;
-      expect(await consuming).toBe(false);
-    },
-  );
+      if (authorized)
+        await client.device.update({
+          where: { id: receipt.session.deviceId },
+          data: { authorizedAt: clock() },
+        });
+      return { input, receipt, access: input.candidates.access };
+    };
+    return { account, change, issue };
+  }
+
+  it('prepares the PHC once, reissues the exact grant once and reads a consumed receipt without the PHC', async () => {
+    const f = await derived();
+    const actor = await f.issue();
+    const otherDevice = await f.issue();
+    const base = { ...f.change, currentSecret, newSecret };
+    const kdf = vi.spyOn(passwords, 'createCredentialVerifier');
+    try {
+      const prepared = await service.preparePasswordChange(actor.access, base);
+      if (!('grant' in prepared)) throw new Error('Expected initial grant');
+      const grant = await client.reauthenticationGrant.findFirstOrThrow({
+        where: { accountId: f.account },
+      });
+      const { request, descriptor } = f.change;
+      expect(grant.intentHash).toEqual(
+        new Uint8Array(
+          createHash('sha256')
+            .update(
+              JSON.stringify([
+                'bunny-talks/reauthentication/password-change/intent/v1',
+                'ordinary-password-change',
+                1,
+                f.account,
+                actor.receipt.session.deviceId,
+                actor.receipt.session.sessionId,
+                '1',
+                request.operationId,
+                request.vaultId,
+                '1',
+                '1',
+                1,
+                f.change.expectedPublicationDigest,
+                f.change.candidateDigest,
+                'client-derived-v1',
+                [1, descriptor.profile, descriptor.salt],
+                grant.preparedVerifier,
+              ]),
+            )
+            .digest(),
+        ),
+      );
+      expect(await passwords.verifyCredentialSecret(newSecret, grant.preparedVerifier)).toBe(true);
+      await expect(
+        client.reauthenticationGrant.update({
+          where: { id: grant.id },
+          data: { preparedVerifier: 'different' },
+        }),
+      ).rejects.toThrow();
+      // Discard the first response's grant. The preparation stays available without new KDF.
+      expect(await service.preparePasswordChange(actor.access, base)).toEqual({
+        status: 'prepared',
+        expiresAt: grant.expiresAt,
+      });
+      await expect(service.readPasswordChange(otherDevice.access, f.change)).rejects.toThrow(
+        'INVALID_GRANT',
+      );
+      const reissued = await service.reissuePasswordChange(actor.access, {
+        ...f.change,
+        currentSecret,
+      });
+      if (reissued.status !== 'prepared' || !('grant' in reissued))
+        throw new Error('Expected replacement grant');
+      expect(reissued.grant).not.toBe(prepared.grant);
+      expect(reissued.expiresAt).toEqual(grant.expiresAt);
+      await expect(
+        service.reissuePasswordChange(actor.access, { ...f.change, currentSecret }),
+      ).rejects.toThrow('INVALID_GRANT');
+      await expect(
+        service.commitPasswordChange(actor.access, prepared.grant, f.change),
+      ).rejects.toThrow('INVALID_GRANT');
+      await expect(
+        service.commitPasswordChange(actor.access, reissued.grant, {
+          ...f.change,
+          expectedGeneration: 2,
+        }),
+      ).rejects.toThrow('INVALID_GRANT');
+      const before = await snapshot(f.account);
+      await expect(
+        interruptedCommit('before').commitPasswordChange(actor.access, reissued.grant, f.change),
+      ).rejects.toThrow('OUTCOME_UNKNOWN');
+      expect(await snapshot(f.account)).toEqual(before);
+      const results = await Promise.all([
+        service.commitPasswordChange(actor.access, reissued.grant, f.change),
+        expect(
+          interruptedCommit('after').commitPasswordChange(actor.access, reissued.grant, f.change),
+        ).rejects.toThrow('OUTCOME_UNKNOWN'),
+      ]);
+      expect(results[0]).toMatchObject({ status: 'committed', cas: { credentialRevision: '2' } });
+      expect(await service.readPasswordChange(actor.access, f.change)).toEqual(results[0]);
+      expect(await sessions.readWithCredentialRevision(otherDevice.access)).toMatchObject({
+        credentialRevision: '2',
+        credentialDescriptor: descriptor,
+      });
+      const after = await snapshot(f.account);
+      expect(after.credential?.verifier).toBe(grant.preparedVerifier);
+      expect(after.grants[0]).toMatchObject({ preparedVerifier: null, reissued: true });
+      expect(after.publications).toHaveLength(2);
+      expect(
+        after.receipts.filter(
+          ({ kind, fingerprintVersion }) =>
+            kind === 'ordinary-password-change' && fingerprintVersion === 1,
+        ),
+      ).toHaveLength(1);
+      expect(kdf).toHaveBeenCalledOnce();
+    } finally {
+      kdf.mockRestore();
+    }
+  });
+
+  it('expires and purges the preparation while preserving its operation commitment', async () => {
+    const f = await derived();
+    const actor = await f.issue();
+    const prepared = await service.preparePasswordChange(actor.access, {
+      ...f.change,
+      currentSecret,
+      newSecret,
+    });
+    if (!('grant' in prepared)) throw new Error('Expected initial grant');
+    now += 300000;
+    expect(await service.readPasswordChange(actor.access, f.change)).toEqual({ status: 'expired' });
+    await expect(
+      service.commitPasswordChange(actor.access, prepared.grant, f.change),
+    ).rejects.toThrow('INVALID_GRANT');
+    const operationId = f.change.request.operationId;
+    await client.$executeRaw`
+      INSERT INTO "ReauthenticationGrant" (id, "tokenHash", "accountId", "sessionId", "deviceId",
+        "operationId", "intentHash", "credentialRevision", "createdAt", "expiresAt", "authenticationEpoch",
+        "requestHash", "credentialHash", "preparedVerifier", "descriptorSalt")
+      SELECT gen_random_uuid(), "tokenHash", "accountId", "sessionId", "deviceId",
+        gen_random_uuid(), "intentHash", "credentialRevision", "createdAt", "expiresAt", "authenticationEpoch",
+        "requestHash", "credentialHash", "preparedVerifier", "descriptorSalt"
+      FROM "ReauthenticationGrant", generate_series(1, 4096) WHERE "operationId" = ${operationId}::uuid
+    `;
+    await client.reauthenticationGrant.updateMany({
+      where: { accountId: f.account, operationId: { not: operationId } },
+      data: { preparedVerifier: null },
+    });
+    expect(
+      await service.preparePasswordChange(actor.access, {
+        ...f.change,
+        request: { ...f.change.request, operationId: randomUUID() },
+        currentSecret,
+        newSecret,
+      }),
+    ).toMatchObject({ status: 'prepared', grant: expect.any(String) });
+    const stored = await client.reauthenticationGrant.findFirstOrThrow({
+      where: { accountId: f.account, operationId: f.change.request.operationId },
+    });
+    expect(stored.preparedVerifier).toBeNull();
+    expect(stored.intentHash).toHaveLength(32);
+    expect(
+      await service.preparePasswordChange(actor.access, { ...f.change, currentSecret, newSecret }),
+    ).toEqual({ status: 'expired' });
+  });
+
+  it('consumes a terminal CAS refusal with its receipt and leaves the vault unchanged', async () => {
+    const f = await derived();
+    const actor = await f.issue();
+    const prepared = await service.preparePasswordChange(actor.access, {
+      ...f.change,
+      currentSecret,
+      newSecret,
+    });
+    if (!('grant' in prepared)) throw new Error('Expected initial grant');
+    await client.vaultState.update({
+      where: { accountId: f.account },
+      data: { storageRevision: { increment: 1 } },
+    });
+    const before = await snapshot(f.account);
+    const terminal = await service.commitPasswordChange(actor.access, prepared.grant, f.change);
+    expect(terminal).toMatchObject({ status: 'rejected', code: 'VERSION_CONFLICT' });
+    expect(await service.readPasswordChange(actor.access, f.change)).toEqual(terminal);
+    const after = await snapshot(f.account);
+    expect(after.credential).toEqual(before.credential);
+    expect(after.publications).toEqual(before.publications);
+    expect(after.vault).toEqual(before.vault);
+    expect(after.grants[0]).toMatchObject({ preparedVerifier: null, consumedAt: clock() });
+  });
+
+  it('fences old sessions and grants after a synthetic credential and epoch reset without replacing vault state', async () => {
+    const f = await derived();
+    const actor = await f.issue();
+    const prepared = await service.preparePasswordChange(actor.access, {
+      ...f.change,
+      currentSecret,
+      newSecret,
+    });
+    if (!('grant' in prepared)) throw new Error('Expected initial grant');
+    const before = await snapshot(f.account);
+    const trusted = await client.device.findUniqueOrThrow({
+      where: { id: actor.receipt.session.deviceId },
+    });
+    const resetDescriptor = { ...f.change.descriptor, salt: randomBytes(16).toString('base64url') };
+    const verifier = await passwords.createCredentialVerifier(newSecret);
+    // Fixture models the committed effects of an independently authorized reset.
+    await withSessionAccountLock(client, f.account, async (tx) => {
+      await tx.account.update({
+        where: { id: f.account },
+        data: { authenticationEpoch: { increment: 1 } },
+      });
+      await tx.passwordCredential.update({
+        where: { accountId: f.account },
+        data: { ...credentialFields(resetDescriptor), verifier, revision: { increment: 1 } },
+      });
+    });
+    const lifecycle = new PostgresSessionIssuance(client);
+    await expect(sessions.read(actor.access)).rejects.toThrow('INVALID_SESSION');
+    await expect(lifecycle.recover(actor.input)).resolves.toEqual({ status: 'superseded' });
+    await expect(
+      lifecycle.renew({
+        installation: actor.input.installation,
+        generation: 1,
+        refresh: actor.input.candidates.refresh,
+        candidates: { ...installationCandidates().candidates, preparedAt: now },
+      }),
+    ).rejects.toThrow('INVALID_SESSION');
+    const replacement = await f.issue(true, actor.input.installation);
+    await expect(service.readPasswordChange(replacement.access, f.change)).rejects.toThrow(
+      'INVALID_GRANT',
+    );
+    await expect(
+      service.commitPasswordChange(replacement.access, prepared.grant, f.change),
+    ).rejects.toThrow('INVALID_GRANT');
+    const divergent = {
+      ...f.change,
+      currentSecret: newSecret,
+      newSecret: currentSecret,
+      request: {
+        ...f.change.request,
+        operationId: randomUUID(),
+        expected: { storageRevision: '1', credentialRevision: '2' },
+      },
+    };
+    await expect(service.preparePasswordChange(replacement.access, divergent)).rejects.toThrow(
+      'INVALID_GRANT',
+    );
+    const pending = await f.issue(false);
+    await expect(service.preparePasswordChange(pending.access, divergent)).rejects.toThrow(
+      'INVALID_GRANT',
+    );
+    expect(await client.device.findUniqueOrThrow({ where: { id: trusted.id } })).toEqual(trusted);
+    expect(await client.account.findUniqueOrThrow({ where: { id: f.account } })).toMatchObject({
+      authenticationEpoch: 2n,
+    });
+    const after = await snapshot(f.account);
+    expect(after.credential?.revision).toBe(2n);
+    expect(after.publications).toEqual(before.publications);
+    expect(after.receipts).toEqual(before.receipts);
+    expect(after.vault).toEqual(before.vault);
+  });
+  it('refuses pending devices and refuses receipt replay without the durable receipt', async () => {
+    const f = await derived();
+    const pending = await f.issue(false);
+    const input = { ...f.change, currentSecret, newSecret };
+    await expect(service.preparePasswordChange(pending.access, input)).rejects.toThrow(
+      'INVALID_GRANT',
+    );
+
+    const actor = await f.issue();
+    const prepared = await service.preparePasswordChange(actor.access, input);
+    if (!('grant' in prepared)) throw new Error('Expected initial grant');
+    await client.device.update({
+      where: { id: actor.receipt.session.deviceId },
+      data: { authorizedAt: null },
+    });
+    await expect(
+      service.commitPasswordChange(actor.access, prepared.grant, f.change),
+    ).rejects.toThrow('INVALID_GRANT');
+    await client.device.update({
+      where: { id: actor.receipt.session.deviceId },
+      data: { authorizedAt: clock() },
+    });
+    const detached = client.$extends({
+      query: {
+        vaultOperation: {
+          findUnique({ args, query }) {
+            return args.where.accountId_operationId?.operationId === f.change.request.operationId
+              ? Promise.resolve(null)
+              : query(args);
+          },
+        },
+      },
+    }) as unknown as PrismaClient;
+    await expect(
+      service.commitPasswordChange(actor.access, prepared.grant, f.change),
+    ).resolves.toMatchObject({ status: 'committed' });
+    const before = await snapshot(f.account);
+    await expect(
+      new PostgresReauthentication(detached, vault, clock).readPasswordChange(
+        actor.access,
+        f.change,
+      ),
+    ).rejects.toThrow('OUTCOME_UNKNOWN');
+    expect(await snapshot(f.account)).toEqual(before);
+  });
+
+  it('refuses wrong secrets, failed KDF and a revision that changes during proof verification', async () => {
+    const f = await derived();
+    const actor = await f.issue();
+    const input = { ...f.change, currentSecret, newSecret };
+    await expect(
+      service.preparePasswordChange(actor.access, {
+        ...input,
+        currentSecret: Buffer.alloc(32, 3).toString('base64url'),
+      }),
+    ).rejects.toThrow('INVALID_GRANT');
+    const original = passwords.verifyCredentialSecret;
+    const verify = vi.spyOn(passwords, 'verifyCredentialSecret');
+    try {
+      verify.mockRejectedValueOnce(new passwords.PasswordVerifierError('CRYPTO_UNAVAILABLE'));
+      await expect(service.preparePasswordChange(actor.access, input)).rejects.toThrow(
+        'CRYPTO_UNAVAILABLE',
+      );
+      verify.mockImplementationOnce(async (...args) => {
+        const verified = await original(...args);
+        await withSessionAccountLock(client, f.account, (tx) =>
+          tx.passwordCredential.update({
+            where: { accountId: f.account },
+            data: { revision: { increment: 1 } },
+          }),
+        );
+        return verified;
+      });
+      await expect(service.preparePasswordChange(actor.access, input)).rejects.toThrow(
+        'INVALID_GRANT',
+      );
+      expect((await snapshot(f.account)).grants).toEqual([]);
+    } finally {
+      verify.mockRestore();
+    }
+  });
 });

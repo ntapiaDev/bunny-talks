@@ -2,5 +2,6 @@
   <application android:usesCleartextTraffic="false"
       android:networkSecurityConfig="@xml/bunny_initialization_qualification_network_security">
     <meta-data android:name="EXDevClientEmbeddedBundle" android:value="true" />
+    <meta-data android:name="BunnyApplicationHttpsOrigin" android:value="https://10.0.2.2:30443" />
   </application>
 </manifest>

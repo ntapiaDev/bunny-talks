@@ -19,6 +19,11 @@ const identity = {
   sessionId: 'synthetic-session',
   deviceState: 'pending' as const,
   credentialRevision: '1',
+  credentialDescriptor: {
+    version: 1,
+    profile: 'argon2id-64m-t3-p4-v19',
+    salt: 'A'.repeat(22),
+  } as const,
   expiresAt: '2099-12-16T12:00:00.000Z',
 };
 const localContext = {

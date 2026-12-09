@@ -135,7 +135,7 @@ export const probes: readonly Scenario[] = [
   { id: 'timeout', path: '/slow/timeout', result: 'timeout' },
 ];
 
-export const supplementalCases = [
+const supplementalCases = [
   'reuse',
   'identity-isolation',
   'cancel-neighbour',

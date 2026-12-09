@@ -6,17 +6,13 @@ import type {
 import type { Prisma, PrismaClient, Session } from '../../../generated/prisma/client.js';
 import { recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
 import { AuthenticationError } from '../authentication-error.js';
+import { readCredentialDescriptor, sameCredentialDescriptor } from '../credential-v1.js';
 import type { VerifiedLogin } from '../verified-login.js';
 import { requireVerifiedLogin } from '../verified-login.js';
 import { issueAfterPassword } from './postgres-session-issuance.js';
 import { databaseSessionTime, withSessionAccountLock } from './postgres-session-lock.js';
-import {
-  lookupAuthenticatedSession,
-  requireSessionInTransaction,
-} from './session-authentication.js';
+import { lookupAuthenticatedSession } from './session-authentication.js';
 import { parseSessionToken, SessionError, uuidPattern } from './session-token.js';
-
-export { sessionIsActive } from './session-lifecycle.js';
 
 export interface SessionState {
   readonly id: string;
@@ -30,6 +26,7 @@ export interface SessionState {
 export interface SessionCredentialSnapshot {
   readonly session: SessionState;
   readonly credentialRevision: string;
+  readonly credentialDescriptor: NonNullable<ReturnType<typeof readCredentialDescriptor>>;
 }
 function state(
   row: Pick<Session, 'id' | 'accountId' | 'deviceId' | 'createdAt' | 'expiresAt' | 'lastSeenAt'>,
@@ -84,9 +81,11 @@ export class PostgresSessionRepository {
         identity.canonical !== before.canonical ||
         identity.verifiedAt.getTime() !== before.verifiedAtMs ||
         identity.verifiedAt > now ||
+        before.descriptor === undefined ||
+        !sameCredentialDescriptor(readCredentialDescriptor(credential), before.descriptor) ||
         credential.verifier !== before.verifier ||
         credential.revision !== before.revision ||
-        (credential.verifierUpdatedAt?.getTime() ?? null) !== before.verifierUpdatedAtMs
+        credential.verifierUpdatedAt.getTime() !== before.verifierUpdatedAtMs
       )
         throw new AuthenticationError('INVALID_CREDENTIALS');
       const leases = await tx.$queryRaw<{ id: string }[]>`
@@ -98,33 +97,6 @@ export class PostgresSessionRepository {
     });
   }
 
-  private async authenticated<T>(
-    token: unknown,
-    work: (
-      tx: Prisma.TransactionClient,
-      row: Awaited<ReturnType<typeof requireSessionInTransaction>>,
-    ) => Promise<T>,
-  ): Promise<T> {
-    const parsed = parseSessionToken(token);
-    try {
-      // Lookup only chooses the lock; all authentication decisions are repeated under it.
-      const selector = await this.client.session.findUnique({
-        where: parsed.version === 's2' ? { accessOperationId: parsed.id } : { id: parsed.id },
-        select: { accountId: true },
-      });
-      if (!selector) throw new SessionError('INVALID_SESSION');
-      return await this.locked(selector.accountId, async (tx) => {
-        const row = await requireSessionInTransaction(tx, selector.accountId, parsed, this.now());
-        return work(tx, row);
-      });
-    } catch (error) {
-      if (error instanceof SessionError || error instanceof AuthenticationError) throw error;
-      recordDatabaseFailure(error);
-      throw new SessionError('UNAVAILABLE');
-    } finally {
-      parsed.hash.fill(0);
-    }
-  }
   private async lookup(token: unknown) {
     const parsed = parseSessionToken(token);
     try {
@@ -143,21 +115,16 @@ export class PostgresSessionRepository {
     return state(row, row.device.authorizedAt);
   }
 
-  /** Reads the current credential revision only for this authenticated account. */
+  /** Reads the current revision and descriptor from the same authenticated snapshot. */
   public async readWithCredentialRevision(token: unknown): Promise<SessionCredentialSnapshot> {
     const row = await this.lookup(token);
-    if (row.credentialRevision === null) throw new SessionError('UNAVAILABLE');
+    const descriptor = readCredentialDescriptor(row);
+    if (row.credentialRevision === null || !descriptor) throw new SessionError('UNAVAILABLE');
     return {
       session: state(row, row.device.authorizedAt),
       credentialRevision: row.credentialRevision.toString(),
+      credentialDescriptor: descriptor,
     };
-  }
-  /** Revalidates the bearer under the account lock and revokes only that session. */
-  public async revokeCurrent(token: unknown): Promise<void> {
-    return this.authenticated(token, async (tx, caller) => {
-      if (caller.generation !== null) throw new SessionError('INVALID_SESSION');
-      await tx.session.update({ where: { id: caller.id }, data: { revokedAt: caller.now } });
-    });
   }
   /** Storage primitive only: caller must authorize the sensitive action (4.3C/SEC-CRYPTO-003).
    * A transaction revokes selected devices and all their sessions, without rotating E2EE keys.

@@ -60,7 +60,25 @@ vi.mock('../../../src/auth/sessions/session-workflow.js', async (importOriginal)
   createSessionWorkflow: () => ({
     login: fixture.login,
     validateCurrent: fixture.validateCurrent,
-    bootstrapSession: {},
+    requestRegistration: async () => {
+      const result = await fixture.http.requestWithStatus({
+        path: '/v1/auth/registration/request',
+        expectedStatuses: [202],
+      });
+      if (result.body.status !== 'accepted')
+        throw Object.assign(new Error(), { code: 'INVALID_RESPONSE' });
+      return { status: 'accepted' };
+    },
+    completeRegistration: async () => {
+      await fixture.http.requestWithStatus({
+        path: '/v1/auth/registration/complete',
+        expectedStatuses: [200],
+      });
+      return { status: 'account-created' };
+    },
+    bootstrapSession: {
+      withValidatedSession: (callback: (current: object) => unknown) => callback({ session }),
+    },
   }),
 }));
 vi.mock('../../../src/vault/bootstrap/initial-device-bootstrap-workflow.js', () => ({
@@ -109,6 +127,11 @@ const session = {
   deviceState: 'pending',
   expiresAt: '2099-12-16T12:00:00.000Z',
   credentialRevision: '17',
+  credentialDescriptor: {
+    version: 1,
+    profile: 'argon2id-64m-t3-p4-v19',
+    salt: 'A'.repeat(22),
+  } as const,
 };
 const identity = {
   accountId: ids.account,
@@ -162,7 +185,7 @@ function localAttempt() {
 
 function operationRecord(status: string) {
   return JSON.stringify({
-    version: 1,
+    format: 'bootstrap-operation-v1',
     account: ids.account,
     device: ids.device,
     sessionId: ids.sessionId,
@@ -237,7 +260,7 @@ it('rejects malformed registration responses and never reports delivery or accou
   fixture.http.requestWithStatus.mockResolvedValueOnce({ status: 202, body: { status: 'sent' } });
   const app = application();
   await expect(app.requestEmailVerification({ email: 'user@example.com' })).rejects.toMatchObject({
-    code: 'INVALID_REGISTRATION_RESPONSE',
+    code: 'INVALID_RESPONSE',
   });
   fixture.http.requestWithStatus.mockResolvedValueOnce({
     status: 200,
@@ -297,7 +320,12 @@ it.each([
   ],
   ['partial local metadata', { status: 'active', session }, 'inspection-state', 'partial'],
   ['divergent local metadata', { status: 'active', session }, 'inspection-context', 'divergent'],
-  ['journal from another session', { status: 'active', session }, 'session-mismatch', 'divergent'],
+  [
+    'prepared journal from the previous session',
+    { status: 'active', session },
+    'previous-session',
+    'prepared',
+  ],
 ])('discovers %s without mutation', async (_label, persisted, discoveryState, expected) => {
   fixture.persistedRead.mockResolvedValue(persisted);
   if (discoveryState === 'none') {
@@ -324,7 +352,7 @@ it.each([
       fixture.inspect.mockResolvedValue({ status: 'ready', operationMetadata: null });
     else if (discoveryState === 'malformed')
       fixture.inspect.mockResolvedValue({ status: 'ready', operationMetadata: '{' });
-    else if (discoveryState === 'session-mismatch')
+    else if (discoveryState === 'previous-session')
       fixture.inspect.mockResolvedValue({
         status: 'ready',
         operationMetadata: operationRecord('prepared').replace(
@@ -1142,7 +1170,7 @@ it.each([
   fixture.initialize.mockImplementationOnce(async (context, request) => {
     if (phase === 'at initializer handoff') mutate();
     expect(context).toEqual(localContext);
-    expect(request).toEqual({ mode: 'create', password: originalPassword, recoveryKey: key });
+    expect(request).toMatchObject({ mode: 'create', password: originalPassword, recoveryKey: key });
     expect(request.recoveryKey).toBe(key);
     expect(key).toEqual(new Uint8Array(32).fill(42));
     return fixture.local;
@@ -1211,31 +1239,23 @@ it('wipes transferred activation buffers on refusal, cancellation before dispatc
   await app.close();
 });
 
-it('drains both registration routes and preserves the server result and transport rejection', async () => {
+it('serializes registration and drains the active request on close', async () => {
   const request = barrier<{ status: 202; body: { status: 'accepted' } }>();
-  const completion = barrier<never>();
-  fixture.http.requestWithStatus
-    .mockImplementationOnce(request.wait)
-    .mockImplementationOnce(completion.wait);
+  fixture.http.requestWithStatus.mockImplementationOnce(request.wait);
   const app = application();
   const verification = app.requestEmailVerification({ email: 'user@example.com' });
-  const uncertain = new Error('synthetic transport timeout');
-  const completing = expect(
-    app.completeEmailVerification({ email: 'user@example.com', token: 'e1.proof', password: 'x' }),
-  ).rejects.toBe(uncertain);
-  await Promise.all([request.entered, completion.entered]);
+  await request.entered;
+  await expect(app.completeEmailVerification(credentials)).rejects.toMatchObject({
+    code: 'INITIAL_DEVICE_OPERATION_BUSY',
+  });
   const complete = vi.fn();
   const closing = app.close().then(complete);
   await expect(app.requestEmailVerification(credentials)).rejects.toMatchObject(closed);
-  await expect(app.completeEmailVerification(credentials)).rejects.toMatchObject(closed);
   expect(complete).not.toHaveBeenCalled();
   request.resolve({ status: 202, body: { status: 'accepted' } });
   await expect(verification).resolves.toEqual({ status: 'accepted' });
-  expect(complete).not.toHaveBeenCalled();
-  completion.reject(uncertain);
-  await completing;
   await closing;
-  expect(fixture.http.requestWithStatus).toHaveBeenCalledTimes(2);
+  expect(fixture.http.requestWithStatus).toHaveBeenCalledOnce();
 });
 
 it('does not dispatch queued registration, session or initialization after close', async () => {
@@ -1245,7 +1265,7 @@ it('does not dispatch queued registration, session or initialization after close
   const initialization = app.initializeLocal(input);
   await app.close();
   await expect(registration).rejects.toMatchObject(closed);
-  await expect(initialization).rejects.toMatchObject(closed);
+  await expect(initialization).rejects.toMatchObject({ code: 'INITIAL_DEVICE_OPERATION_BUSY' });
   expect(input.recoveryKey).toEqual(new Uint8Array(32));
   expect(fixture.http.requestWithStatus).not.toHaveBeenCalled();
   expect(fixture.validateCurrent).not.toHaveBeenCalled();

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { SessionDto, SessionIssueReceipt } from '@bunny-talks/contracts';
+import { credentialDescriptorSchema } from './credential.schema.js';
 import { databaseRevisionSchema } from './vault-publication.schema.js';
 
 const accountId = z.string().regex(/^[!-~]{1,128}$/);
@@ -22,6 +23,7 @@ const sessionIdentityDtoSchema = z.strictObject({
 
 export const sessionDtoSchema = sessionIdentityDtoSchema.extend({
   credentialRevision: databaseRevisionSchema,
+  credentialDescriptor: credentialDescriptorSchema,
 }) satisfies z.ZodType<SessionDto>;
 
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
@@ -31,8 +33,8 @@ function opaqueToken(version: string) {
     .length(83)
     .regex(new RegExp(`^(?:${version})\\.${uuid}\\.[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$`));
 }
-export const sessionTokenSchema = opaqueToken('s1|s2');
-export const accessCandidateSchema = opaqueToken('s2');
+export const sessionTokenSchema = opaqueToken('a1');
+export const accessCandidateSchema = sessionTokenSchema;
 export const refreshTokenSchema = opaqueToken('f1');
 export const installationTokenSchema = opaqueToken('i1');
 const generation = z.number().int().min(1).max(2147483647);

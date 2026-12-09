@@ -392,9 +392,11 @@ async function open(
   secret: string | Uint8Array,
   expectedContext: KeyEnvelopeContext,
   provider: Argon2idProvider = nobleArgon2idProvider,
+  credential?: { salt: string; secret?: Uint8Array },
 ): Promise<OpenKeyEnvelopeResult> {
   let secretBytes: Uint8Array | undefined;
   let key: Uint8Array | undefined;
+  let credentialSecret: Uint8Array | undefined;
   try {
     const validation = validate(input, access);
     if (!validation.ok) return validation;
@@ -402,16 +404,29 @@ async function open(
     const { header } = validation.envelope;
     if (expected.account !== header.account || expected.vaultId !== header.vaultId)
       return fail('CONTEXT_MISMATCH');
+    if (credential && (access !== 'password' || header.salt !== credential.salt))
+      return fail('CONTEXT_MISMATCH');
     secretBytes =
       access === 'password'
         ? encodeEnvelopePassword(secret as string)
         : copy(secret as Uint8Array, 32);
     const salt = decode(header.salt, 16);
-    key =
-      access === 'password'
-        ? (await derivePasswordKeys(secretBytes, salt, provider)).wrappingKey
-        : deriveRecoveryWrappingKey(secretBytes, salt);
-    return { ok: true, masterKey: decrypt(validation.envelope, key) };
+    if (access === 'password') {
+      ({ wrappingKey: key, credentialSecret } = await derivePasswordKeys(
+        secretBytes,
+        salt,
+        provider,
+        credential !== undefined,
+      ));
+    } else {
+      key = deriveRecoveryWrappingKey(secretBytes, salt);
+    }
+    const masterKey = decrypt(validation.envelope, key);
+    if (credential && credentialSecret) {
+      credential.secret = credentialSecret;
+      credentialSecret = undefined;
+    }
+    return { ok: true, masterKey };
   } catch (error) {
     return {
       ok: false,
@@ -419,6 +434,7 @@ async function open(
     };
   } finally {
     key?.fill(0);
+    credentialSecret?.fill(0);
     secretBytes?.fill(0);
   }
 }
@@ -429,6 +445,16 @@ export function openPasswordKeyEnvelope(
   provider: Argon2idProvider = nobleArgon2idProvider,
 ): Promise<OpenKeyEnvelopeResult> {
   return open('password', input, password, expectedContext, provider);
+}
+/** Internal handoff of the authentication branch from the verified envelope salt. */
+export function openPasswordKeyEnvelopeForAuthentication(
+  input: Uint8Array,
+  password: string,
+  expectedContext: KeyEnvelopeContext,
+  provider: Argon2idProvider,
+  credential: { salt: string; secret?: Uint8Array },
+): Promise<OpenKeyEnvelopeResult> {
+  return open('password', input, password, expectedContext, provider, credential);
 }
 export function openRecoveryKeyEnvelope(
   input: Uint8Array,

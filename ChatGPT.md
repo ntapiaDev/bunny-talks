@@ -28,6 +28,8 @@ Les priorités de conception sont :
 - Homogénéité : mutualiser autant que raisonnablement possible Android/iOS, puis harmoniser API/mobile dans le monorepo, sans imposer de symétrie artificielle. Rechallenger les deux applications.
 - Expérience utilisateur : complexité cryptographique presque invisible et qualité des parcours sur Android et iOS.
 
+La revue accompagne la première V1. Pour chaque lot, vérifier qu’une seule implémentation active couvre chaque responsabilité, que les traces de préproduction sont retirées avec leurs remplacements et que les preuves utiles restent disponibles. Une compatibilité active exige un besoin établi. Les identifiants durables, la séparation cryptographique et l’autorisation des suppressions d’état suivent les règles du dépôt. [Règles permanentes](AGENTS.md#hygiène-et-documentation)
+
 ## 3. Orientations techniques à préserver
 
 Comparer les propositions aux décisions d'architecture, aux spécifications de sécurité et aux versions des manifests et lockfiles. Pour une évolution structurelle ou native, vérifier les conventions du monorepo et le contrat du transport concerné. [Organisation du monorepo](docs/architecture/decisions/005-monorepo-organization.md) · [Transport mobile](docs/architecture/decisions/004-bounded-mobile-api-responses.md)

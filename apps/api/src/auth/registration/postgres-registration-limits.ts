@@ -18,7 +18,7 @@ import {
 import { diagnostics, recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
 import { recordAdmission } from '../../shared/observability/http-diagnostics.js';
 import type { RegistrationConfig } from './registration-config.js';
-import { RegistrationError } from './registration-policy.js';
+import { RegistrationError } from './registration-error.js';
 
 const minute = 60000;
 const hour = 3600000;
@@ -116,7 +116,7 @@ export class PostgresRegistrationLimits {
   }
 
   public async source(
-    kind: 'request' | 'complete' | 'receipt',
+    kind: 'request' | 'prepare' | 'complete' | 'receipt',
     source: string,
     proofId?: string,
   ): Promise<void> {
@@ -134,7 +134,10 @@ export class PostgresRegistrationLimits {
     ];
     if (proofId)
       local.push({
-        key: this.key(receipt ? 'receipt-proof' : 'proof', proofId),
+        key: this.key(
+          receipt ? 'receipt-proof' : kind === 'prepare' ? 'prepare-proof' : 'proof',
+          proofId,
+        ),
         windowMs: receipt ? minute : 1800000,
         limit: attemptsPerProof,
       });
@@ -143,13 +146,15 @@ export class PostgresRegistrationLimits {
       receipt ? 'ReceiptBudget' : 'RegistrationBudget',
       this.key(receipt ? 'receipt-allocation' : 'allocation', ''),
       local,
-      receipt ? { key: this.key('receipt-work', ''), windowMs: minute, limit: 60 } : undefined,
+      receipt || kind === 'prepare'
+        ? { key: this.key(`${kind}-work`, ''), windowMs: minute, limit: 60 }
+        : undefined,
     ).catch((error: unknown) => this.unavailable(error));
     recordAdmission(result);
     if (result !== 'admitted') throw new RegistrationError('RATE_LIMITED');
   }
 
-  public async acquire(kind: 'request' | 'policy' | 'complete'): Promise<{
+  public async acquire(kind: 'request' | 'complete'): Promise<{
     id: string;
     expiresAt: Date;
     release: () => Promise<void>;
@@ -157,12 +162,11 @@ export class PostgresRegistrationLimits {
     const accepted = await this.transaction(async (tx) => {
       if (kind === 'complete' && !(await hasKdfCapacity(tx))) return 'busy';
       if (kind !== 'complete') {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(44042, ${kind === 'request' ? 1 : 2})::text`;
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(44042, ${1})::text`;
       }
       const { hashesPerMinute, requestsGlobally, concurrentRequests } = this.config.limits;
       const budgets = {
         request: ['request-work', Math.min(requestsGlobally, concurrentRequests * 10)],
-        policy: ['password-policy', hashesPerMinute * 2],
         complete: ['hash-global', hashesPerMinute],
       } as const;
       const [scope, limit] = budgets[kind];

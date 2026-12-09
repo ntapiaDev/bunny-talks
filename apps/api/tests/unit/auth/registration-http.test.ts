@@ -7,8 +7,8 @@ import type {
 } from '../../../src/auth/registration/postgres-email-registration.js';
 import type { PostgresRegistrationLimits } from '../../../src/auth/registration/postgres-registration-limits.js';
 import { readRegistrationConfig } from '../../../src/auth/registration/registration-config.js';
+import { RegistrationError } from '../../../src/auth/registration/registration-error.js';
 import { RegistrationHttpService } from '../../../src/auth/registration/registration-http.service.js';
-import { RegistrationError } from '../../../src/auth/registration/registration-policy.js';
 import { classifyHttpError } from '../../../src/http-error-filter.js';
 
 const env = {
@@ -57,11 +57,9 @@ describe('registration configuration and public error contract', () => {
     ['INVALID_EMAIL', 400, 'BAD_REQUEST'],
     ['INVALID_PROOF', 400, 'INVALID_VERIFICATION'],
     ['EMAIL_UNAVAILABLE', 400, 'INVALID_VERIFICATION'],
-    ['INVALID_PASSWORD', 422, 'PASSWORD_REJECTED'],
-    ['BLOCKED_PASSWORD', 422, 'PASSWORD_REJECTED'],
+    ['FINALIZED', 409, 'CONFLICT'],
     ['RATE_LIMITED', 429, 'TOO_MANY_REQUESTS'],
     ['DELIVERY_UNAVAILABLE', 503, 'DELIVERY_UNAVAILABLE'],
-    ['POLICY_UNAVAILABLE', 503, 'PASSWORD_CHECK_UNAVAILABLE'],
     ['OUTCOME_UNKNOWN', 503, 'OUTCOME_UNKNOWN'],
     ['UNAVAILABLE', 503, 'SERVICE_UNAVAILABLE'],
   ] as const)(
@@ -110,14 +108,24 @@ describe('narrow anonymous registration capability', () => {
   }
   it('fails closed when registration is disabled', async () => {
     await expect(
-      new RegistrationHttpService().request({ email: 'a@example.com' }, 'source'),
+      new RegistrationHttpService().request(
+        { email: 'a@example.com', installationCommitment: 'A'.repeat(43) },
+        'source',
+      ),
     ).rejects.toThrow('UNAVAILABLE');
   });
   it('projects only the stable completion acknowledgement', async () => {
     const f = fixture();
     expect(
       await f.service.complete(
-        { email: 'a@example.com', token: 'invalid', password: 'long enough password' },
+        {
+          email: 'a@example.com',
+          token: 'invalid',
+          installation: `i1.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.${'A'.repeat(43)}`,
+          operationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          descriptor: { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) },
+          credentialSecret: 'A'.repeat(43),
+        },
         'source',
       ),
     ).toEqual({ status: 'account-created' });
@@ -129,9 +137,12 @@ describe('narrow anonymous registration capability', () => {
     vi.mocked(f.transport.checkAvailability!).mockRejectedValue(
       new RegistrationError('DELIVERY_UNAVAILABLE'),
     );
-    await expect(f.service.request({ email: 'a@example.com' }, 'source')).rejects.toThrow(
-      'DELIVERY_UNAVAILABLE',
-    );
+    await expect(
+      f.service.request(
+        { email: 'a@example.com', installationCommitment: 'A'.repeat(43) },
+        'source',
+      ),
+    ).rejects.toThrow('DELIVERY_UNAVAILABLE');
     expect(f.registration.requestVerification).not.toHaveBeenCalled();
     expect(f.release).toHaveBeenCalledOnce();
   });
@@ -140,11 +151,16 @@ describe('narrow anonymous registration capability', () => {
     vi.mocked(f.registration.requestVerification).mockRejectedValue(
       new RegistrationError('DELIVERY_UNAVAILABLE'),
     );
-    expect(await f.service.request({ email: 'a@example.com' }, 'source')).toEqual({
+    expect(
+      await f.service.request(
+        { email: 'a@example.com', installationCommitment: 'A'.repeat(43) },
+        'source',
+      ),
+    ).toEqual({
       status: 'accepted',
     });
     expect(f.registration.requestVerification).toHaveBeenCalledWith(
-      'a@example.com',
+      { email: 'a@example.com', installationCommitment: 'A'.repeat(43) },
       'request-lease',
     );
   });
@@ -153,9 +169,12 @@ describe('narrow anonymous registration capability', () => {
     vi.mocked(f.registration.requestVerification).mockRejectedValue(
       new RegistrationError('OUTCOME_UNKNOWN'),
     );
-    await expect(f.service.request({ email: 'a@example.com' }, 'source')).rejects.toThrow(
-      'OUTCOME_UNKNOWN',
-    );
+    await expect(
+      f.service.request(
+        { email: 'a@example.com', installationCommitment: 'A'.repeat(43) },
+        'source',
+      ),
+    ).rejects.toThrow('OUTCOME_UNKNOWN');
     expect(f.release).toHaveBeenCalledOnce();
   });
 });

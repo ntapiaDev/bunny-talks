@@ -1,8 +1,6 @@
 import type { HttpTransport } from '../../../src/shared/http/application-http';
-import { prefix as fixtureScope } from '../../https/standard-json-scenarios';
 import type { DiagnosticEntry } from './diagnostic-entry';
 
-const fixtureOrigin = 'https://10.0.2.2:29443';
 const responseLimit = 1024;
 const timeoutMs = 5000;
 
@@ -71,27 +69,15 @@ export function createInitializationHttpsDiagnostic(options: {
         fixtureOracle: false,
       },
       {
-        name: 'Refus d’une autorité inconnue',
-        url: `${fixtureOrigin.replace('29443', '29446')}/destination`,
-        expected: (value: Awaited<ReturnType<Transport>>) => !value.ok && value.kind === 'network',
-        fixtureOracle: true,
-      },
-      {
-        name: 'Refus d’un nom incorrect',
-        url: `${fixtureOrigin.replace('29443', '29447')}/destination`,
+        name: 'Refus d’une autre origine HTTPS',
+        url: 'https://10.0.2.2:29443/health/live',
         expected: (value: Awaited<ReturnType<Transport>>) => !value.ok && value.kind === 'network',
         fixtureOracle: true,
       },
       {
         name: 'Refus du HTTP en clair',
-        url: 'http://10.0.2.2:29445/destination',
+        url: 'http://10.0.2.2:30443/health/live',
         expected: (value: Awaited<ReturnType<Transport>>) => !value.ok && value.kind === 'network',
-        fixtureOracle: true,
-      },
-      {
-        name: 'Rejet client d’une redirection HTTPS',
-        url: `${fixtureOrigin}${fixtureScope}/redirect/307/host`,
-        expected: (value: Awaited<ReturnType<Transport>>) => !value.ok && value.kind === 'redirect',
         fixtureOracle: true,
       },
     ] as const;
@@ -112,7 +98,7 @@ export function createInitializationHttpsDiagnostic(options: {
     }
     if (signal.aborted) return;
     report({
-      label: 'Les essais négatifs restent à confirmer dans l’oracle fixture',
+      label: 'L’absence d’émission reste à confirmer côté destination',
       status: 'info',
     });
   };

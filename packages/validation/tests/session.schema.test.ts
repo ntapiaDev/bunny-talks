@@ -14,21 +14,37 @@ const session = {
   expiresAt: '2026-12-16T12:00:00.000Z',
 };
 
+const credentialDescriptor = {
+  version: 1,
+  profile: 'argon2id-64m-t3-p4-v19',
+  salt: 'A'.repeat(22),
+};
+
 describe('shared login and session response contracts', () => {
   it('preserves a large PostgreSQL credential revision as a canonical decimal string', () => {
     const credentialRevision = '9007199254740993';
-    expect(sessionDtoSchema.parse({ ...session, credentialRevision })).toEqual({
+    expect(
+      sessionDtoSchema.parse({ ...session, credentialRevision, credentialDescriptor }),
+    ).toEqual({
       ...session,
       credentialRevision,
+      credentialDescriptor,
     });
   });
 
   it.each(['0', '01', '-1', '9223372036854775808', 9007199254740992])(
     'rejects invalid or lossy credential revisions %#',
     (credentialRevision) => {
-      expect(sessionDtoSchema.safeParse({ ...session, credentialRevision }).success).toBe(false);
+      expect(
+        sessionDtoSchema.safeParse({ ...session, credentialRevision, credentialDescriptor })
+          .success,
+      ).toBe(false);
     },
   );
+
+  it('requires the current credential descriptor in the session snapshot', () => {
+    expect(sessionDtoSchema.safeParse({ ...session, credentialRevision: '1' }).success).toBe(false);
+  });
 
   it('projects an issuance receipt without returning either candidate', () => {
     const receipt = { operationId: session.deviceId, generation: 1, session };
@@ -41,7 +57,7 @@ describe('shared login and session response contracts', () => {
 
 it('separates installation, access and refresh roles and requires an exact operation pair', () => {
   const operation = session.sessionId;
-  const access = `s2.${operation}.${'A'.repeat(43)}`;
+  const access = `a1.${operation}.${'A'.repeat(43)}`;
   const refresh = `f1.${operation}.${'E'.repeat(43)}`;
   const installation = `i1.${session.deviceId}.${'I'.repeat(43)}`;
   const candidates = { access, refresh, preparedAt: 1 };

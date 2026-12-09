@@ -1,5 +1,9 @@
 # Vérificateurs de mot de passe serveur — jalon 4.3A
 
+## Credential J1-F.2
+
+`PasswordCredential.scheme` distingue `legacy-password` de `client-derived-v1`. Le profil et l’encodage PHC ci-dessous gardent les mêmes paramètres. Les nouveaux vérificateurs prennent les 32 octets décodés du secret client comme message Argon2id. L’ancien PHC et sa date éventuelle sont conservés sans reclassement cryptographique. Le lecteur de login cible n’authentifie que les lignes du schéma cible. [Contrat J1](authentication-j1.md#persistance-serveur-et-révisions)
+
 **Portée de 4.3A.** Le jalon décrit ici a livré les primitives de vérification. Elles sont depuis utilisées par l’[inscription HTTP](../development/http-email-registration.md), la [connexion HTTP](../development/http-login.md), la [réauthentification](../development/reauthentication-grants.md) et l’[amorçage initial](../development/http-initial-device-bootstrap.md). La vérification du mot de passe reste distincte de l’autorisation individuelle d’un appareil. Aucune qualification de production. SEC-CRYPTO-003 reste ouvert.
 
 Cette page conserve le profil, les garanties et les limites observées pour l’entrée historique. La cible J1 reprend les primitives et le PHC pour vérifier les octets du **secret dérivé client**, avec un schéma de credential distinct. La nouvelle politique de mot de passe et HIBP appartiennent au client officiel. [Contrat cible J1](authentication-j1.md)

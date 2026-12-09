@@ -1,1 +1,1 @@
-export { encodeBase64Url } from './base64url.js';
+export { decodeFixedBase64Url, encodeBase64Url } from './base64url.js';

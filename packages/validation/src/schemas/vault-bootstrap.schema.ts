@@ -1,17 +1,30 @@
 import { z } from 'zod';
-import { loginSchema } from './login.schema.js';
+import {
+  credentialDescriptorSchema,
+  credentialSecretSchema,
+  operationUuidSchema,
+} from './credential.schema.js';
+import { installationTokenSchema } from './session.schema.js';
 import {
   initialVaultPublicationSchema,
   publicationDigestSchema,
 } from './vault-publication.schema.js';
 
-export const vaultBootstrapReceiptSchema = z.strictObject({
+const publication = z.strictObject({
   request: initialVaultPublicationSchema,
   candidateDigest: publicationDigestSchema,
 });
+const origin = {
+  installation: installationTokenSchema,
+  originSessionId: operationUuidSchema,
+};
 
-export const vaultBootstrapSchema = vaultBootstrapReceiptSchema.extend({
-  password: loginSchema.shape.password,
+export const vaultBootstrapReceiptSchema = publication.extend(origin);
+
+export const vaultBootstrapSchema = publication.extend({
+  ...origin,
+  descriptor: credentialDescriptorSchema,
+  credentialSecret: credentialSecretSchema,
 });
 
 export type VaultBootstrapInput = z.infer<typeof vaultBootstrapSchema>;

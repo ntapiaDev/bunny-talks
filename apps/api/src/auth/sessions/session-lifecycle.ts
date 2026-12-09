@@ -1,11 +1,9 @@
 interface SessionLifetime {
-  readonly tokenHash: Uint8Array | null;
   readonly revokedAt: Date | null;
   readonly createdAt: Date;
   readonly expiresAt: Date;
   readonly lastSeenAt: Date;
-  readonly idleTimeoutMs: number | null;
-  readonly idleTimeoutSeconds?: number | null;
+  readonly idleTimeoutSeconds: number;
 }
 
 export const inactivitySeconds = 30 * 24 * 60 * 60;
@@ -19,13 +17,11 @@ export const futureSkewMs = 2 * 60_000;
 
 export function sessionWithinInactivity(row: SessionLifetime, now: Date): boolean {
   const t = now.getTime();
-  const idleMs = row.idleTimeoutSeconds == null ? row.idleTimeoutMs : row.idleTimeoutSeconds * 1000;
   return (
-    row.tokenHash !== null &&
     row.revokedAt === null &&
     t >= row.createdAt.getTime() &&
     t >= row.lastSeenAt.getTime() &&
-    (idleMs === null || t - row.lastSeenAt.getTime() < idleMs)
+    t - row.lastSeenAt.getTime() < row.idleTimeoutSeconds * 1000
   );
 }
 
@@ -34,11 +30,8 @@ export function sessionIsActive(row: SessionLifetime, now: Date): boolean {
 }
 
 export function deviceIsUsable(
-  device: { revokedAt: Date | null; pendingUntil: Date | null; authorizedAt: Date | null },
+  device: { revokedAt: Date | null; pendingUntil: Date; authorizedAt: Date | null },
   now: Date,
 ): boolean {
-  return (
-    device.revokedAt === null &&
-    (device.authorizedAt !== null || device.pendingUntil === null || now < device.pendingUntil)
-  );
+  return device.revokedAt === null && (device.authorizedAt !== null || now < device.pendingUntil);
 }

@@ -45,6 +45,19 @@ export class PostgresLoginLimits {
     throw new AuthenticationError('UNAVAILABLE');
   }
 
+  public async admitDescriptor(source: string): Promise<void> {
+    const { windowMs, requestsPerSource, requestsGlobally } = this.config;
+    const result = await admitPostgresBudgets(
+      this.client,
+      'LoginBudget',
+      this.key('allocation'),
+      [{ key: this.key('descriptor-source', source), windowMs, limit: requestsPerSource }],
+      { key: this.key('descriptor-read'), windowMs, limit: requestsGlobally },
+    ).catch((error: unknown) => this.unavailable(error));
+    recordAdmission(result);
+    if (result !== 'admitted') throw new AuthenticationError('RATE_LIMITED');
+  }
+
   public async admit(source: string, canonical: string): Promise<void> {
     const { windowMs, requestsPerSource, requestsPerEmail, requestsGlobally, hashesPerWindow } =
       this.config;

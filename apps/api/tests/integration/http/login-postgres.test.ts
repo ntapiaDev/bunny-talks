@@ -14,9 +14,10 @@ import { sessionIssueReceiptSchema, sessionRecoveryResponseSchema } from '@bunny
 import type { PrismaClient } from '../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../scripts/local-env.mjs';
 import { createHttpApplication } from '../../../src/application.js';
+import { credentialFields } from '../../../src/auth/credential-v1.js';
 import { LoginService } from '../../../src/auth/login/login.service.js';
 import {
-  createPasswordVerifier,
+  createCredentialVerifier,
   PasswordVerifierError,
 } from '../../../src/auth/password-verifier.js';
 import { cleanupSessionIssuances } from '../../../src/auth/sessions/postgres-session-issuance.js';
@@ -25,11 +26,13 @@ import { SessionError } from '../../../src/auth/sessions/session-token.js';
 import { VerifiedLogin } from '../../../src/auth/verified-login.js';
 import { Database } from '../../../src/shared/database/database.js';
 import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
+import { deviceProofFixture, issuedSessionFixture } from '../../support/issued-session-fixture.js';
 import { expectKnownLengthResponse } from '../../support/known-length-response.js';
-import { legacySessionFixture } from '../../support/legacy-session-fixture.js';
 import {
+  fixtureCredential,
   installationCandidates,
   loginApplication,
+  loginBody,
   loginPassword,
   loginTestConfig,
   registeredLoginAccount,
@@ -84,7 +87,7 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
     return fetch(`${origin}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify(loginBody(body)),
       signal,
     });
   }
@@ -122,14 +125,14 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
     expect(receipt.session.deviceState).toBe('pending');
     return { ...receipt, access: prepared.candidates.access };
   }
-  function proof(role: 'i1' | 's2' | 'f1', id: string = randomUUID()) {
+  function proof(role: 'i1' | 'a1' | 'f1', id: string = randomUUID()) {
     const value = `${role}.${id}.${randomBytes(32).toString('base64url')}`;
     trackTokens(value);
     return value;
   }
   function candidates() {
     const id = randomUUID();
-    return { access: proof('s2', id), refresh: proof('f1', id), preparedAt: Date.now() };
+    return { access: proof('a1', id), refresh: proof('f1', id), preparedAt: Date.now() };
   }
   function sessionPost(route: string, body: unknown, origin = base) {
     return fetch(`${origin}/v1/session/${route}`, {
@@ -265,7 +268,11 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
       });
       const passive = await sessionRead(winning.access);
       expect(passive.status).toBe(200);
-      await readSanitizedJson(passive);
+      expect(await readSanitizedJson(passive)).toEqual({
+        ...current.session,
+        credentialRevision: '1',
+        credentialDescriptor: account.descriptor,
+      });
       expect(
         (await client.session.findUniqueOrThrow({ where: { id: current.session.sessionId } }))
           .lastSeenAt,
@@ -387,7 +394,7 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
       data: Array.from({ length: 7 }, () => ({
         accountId: account.accountId,
         id: randomUUID(),
-        pendingUntil: new Date(Date.now() + 60_000),
+        ...deviceProofFixture(new Date(Date.now() + 60_000)),
       })),
     });
     await failure(
@@ -646,7 +653,7 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
     ).toEqual({ status: 'superseded' });
   });
 
-  it('rejects legacy issuance while preserving read and deletion for an existing s1 token', async () => {
+  it('rejects legacy credentials and session tokens without creating a session', async () => {
     const account = await registeredLoginAccount(client);
     await failure(
       await post({ email: account.email, password: account.password }),
@@ -654,27 +661,21 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
       'BAD_REQUEST',
     );
     expect(await client.session.count({ where: { accountId: account.accountId } })).toBe(0);
-    const original = await legacySessionFixture(client, account.accountId);
-    const headers = { Authorization: `Bearer ${original.token}` };
-    const read = await fetch(`${base}/v1/session`, { headers });
-    expect(read.status).toBe(200);
-    expect(await read.json()).toMatchObject({
-      sessionId: original.session.id,
-      credentialRevision: '1',
-    });
-    const revoked = await fetch(`${base}/v1/session`, { headers, method: 'DELETE' });
-    expect(revoked.status).toBe(204);
-    await expectKnownLengthResponse(revoked);
-    await failure(await fetch(`${base}/v1/session`, { headers }), 401, 'UNAUTHORIZED');
+    for (const prefix of ['s1', 's2'])
+      await failure(
+        await sessionRead(installationCandidates().candidates.access.replace(/^a1/, prefix)),
+        401,
+        'UNAUTHORIZED',
+      );
   });
   it('preserves UTF-8 exactly and never authorizes/reuses existing devices or publishes a vault', async () => {
     const account = await registeredLoginAccount(client);
-    const old = await legacySessionFixture(client, account.accountId);
+    const old = await issuedSessionFixture(client, account.accountId);
     await client.device.update({
       where: { id: old.session.deviceId },
       data: { authorizedAt: new Date(), revokedAt: new Date() },
     });
-    const trusted = await legacySessionFixture(client, account.accountId);
+    const trusted = await issuedSessionFixture(client, account.accountId);
     await client.device.update({
       where: { id: trusted.session.deviceId },
       data: { authorizedAt: new Date() },
@@ -727,7 +728,11 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
     const input = { email: account.email, password: account.password };
     await failure(await postCredentials(input), 401, 'UNAUTHORIZED');
     await client.passwordCredential.create({
-      data: { accountId: account.accountId, verifier: 'unusable' },
+      data: {
+        accountId: account.accountId,
+        verifier: 'unusable',
+        ...credentialFields(account.descriptor),
+      },
     });
     await failure(await postCredentials(input), 401, 'UNAUTHORIZED');
     await client.emailIdentity.delete({ where: { accountId: account.accountId } });
@@ -760,9 +765,9 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
       await measured.close();
     }
   });
-  it('accepts a short historical password without applying the current registration minimum', async () => {
+  it('accepts derived credentials from a short historical-form password without applying creation policy on login', async () => {
     const account = await registeredLoginAccount(client);
-    const verifier = await createPasswordVerifier('x');
+    const verifier = await createCredentialVerifier(fixtureCredential('x', account.descriptor));
     await client.passwordCredential.update({
       where: { accountId: account.accountId },
       data: { verifier, revision: { increment: 1 } },
@@ -849,7 +854,7 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
         await fetch(`${origin}/v1/auth/registration/request`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: '{"email":"a@example.com"}',
+          body: JSON.stringify({ email: 'a@example.com', installationCommitment: 'A'.repeat(43) }),
         }),
         503,
         'SERVICE_UNAVAILABLE',
@@ -866,11 +871,13 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
         const response = await fetch(`${origin}${path}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `192.0.2.${i}` },
-          body: JSON.stringify({
-            email: `${i}@example.com`,
-            password: 'x',
-            ...installationCandidates(),
-          }),
+          body: JSON.stringify(
+            loginBody({
+              email: `${i}@example.com`,
+              password: 'x',
+              ...installationCandidates(),
+            }),
+          ),
         });
         await failure(
           response,
@@ -973,7 +980,9 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
               },
             );
             outgoing.on('error', reject);
-            outgoing.end(JSON.stringify({ ...installationCandidates(), ...(input as object) }));
+            outgoing.end(
+              JSON.stringify(loginBody({ ...installationCandidates(), ...(input as object) })),
+            );
           });
         }
         const input = { email: 'unknown@example.com', password: 'synthetic input' };
@@ -1234,7 +1243,7 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
         (secret) => !captured.includes(secret),
       ),
     ).toBe(true);
-    expect(/(?:s1|s2|f1|i1)\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/.test(captured)).toBe(false);
+    expect(/(?:s1|s2|a1|f1|i1)\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/.test(captured)).toBe(false);
   });
   it('closes the shared pool once and leaves none of its backend connections', async () => {
     const isolated = await loginApplication(db.url);

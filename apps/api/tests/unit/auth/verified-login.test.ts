@@ -1,22 +1,24 @@
+const descriptor = { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) } as const;
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createPasswordVerifier } from '../../../src/auth/password-verifier.js';
+import { createCredentialVerifier } from '../../../src/auth/password-verifier.js';
 import type { LoginCredential } from '../../../src/auth/verified-login.js';
 import { requireVerifiedLogin, VerifiedLogin } from '../../../src/auth/verified-login.js';
 
 describe('runtime password verification capability', () => {
   let credential: LoginCredential;
   let proof: VerifiedLogin;
-  const password = 'runtime proof password';
+  const password = 'A'.repeat(43);
   beforeAll(async () => {
     credential = {
+      descriptor,
       accountId: 'account-a',
       canonical: 'a@example.com',
       verifiedAtMs: 1,
-      verifier: await createPasswordVerifier(password),
+      verifier: await createCredentialVerifier(password),
       revision: 1n,
       verifierUpdatedAtMs: 1,
     };
-    proof = (await VerifiedLogin.verify(password, credential))!;
+    proof = (await VerifiedLogin.verify(password, descriptor, credential))!;
   });
 
   it('accepts a real Argon2id success and exposes only its immutable snapshot', () => {
@@ -33,7 +35,7 @@ describe('runtime password verification capability', () => {
     expect(requireVerifiedLogin(proof).accountId).toBe('account-a');
   });
   it('never issues a proof after an incorrect real password verification', async () => {
-    expect(await VerifiedLogin.verify('incorrect password', credential)).toBeUndefined();
+    expect(await VerifiedLogin.verify('E'.repeat(43), descriptor, credential)).toBeUndefined();
     expect(() => requireVerifiedLogin(undefined)).toThrow('INVALID_CREDENTIALS');
   });
   it.each([

@@ -32,6 +32,7 @@ import {
   fillRandomBytes,
   generateMasterKey,
   openPasswordKeyEnvelope,
+  openPasswordKeyEnvelopeForAuthentication,
   openRecoveryKeyEnvelope,
   snapshotKeyEnvelopeContext,
 } from './key-envelopes.js';
@@ -136,26 +137,35 @@ function authenticate(parsed: ParsedVault, master: Uint8Array): Uint8Array {
     key.fill(0);
   }
 }
+type OpeningCredential = { salt: string; secret?: Uint8Array };
+
 async function unlock(
   parsed: ParsedVault,
   access: AccountVaultAccess,
   context: KeyEnvelopeContext,
   provider: Argon2idProvider = nobleArgon2idProvider,
+  credential?: OpeningCredential,
 ): Promise<Uint8Array> {
   const { publication } = parsed;
-  const result =
-    access.type === 'password'
-      ? await openPasswordKeyEnvelope(
-          vaultEncoder.encode(publication.passwordEnvelope),
+  if (access.type === 'password') {
+    const envelope = vaultEncoder.encode(publication.passwordEnvelope);
+    const result = credential
+      ? await openPasswordKeyEnvelopeForAuthentication(
+          envelope,
           access.password,
           context,
           provider,
+          credential,
         )
-      : await openRecoveryKeyEnvelope(
-          vaultEncoder.encode(publication.recoveryEnvelope),
-          access.recoveryKey,
-          context,
-        );
+      : await openPasswordKeyEnvelope(envelope, access.password, context, provider);
+    if (!result.ok) return rejectVault(result.code);
+    return result.masterKey;
+  }
+  const result = await openRecoveryKeyEnvelope(
+    vaultEncoder.encode(publication.recoveryEnvelope),
+    access.recoveryKey,
+    context,
+  );
   if (!result.ok) return rejectVault(result.code);
   return result.masterKey;
 }
@@ -295,19 +305,32 @@ async function open(
   access: AccountVaultAccess,
   context: KeyEnvelopeContext,
   provider: Argon2idProvider = nobleArgon2idProvider,
-): Promise<OpenAccountVaultResult> {
+  descriptor?: string,
+): Promise<OpenAccountVaultResult & { credentialSecret?: Uint8Array }> {
   let saved: AccountVaultAccess | undefined;
   let master: Uint8Array | undefined;
+  let credential: OpeningCredential | undefined;
   try {
     const parsed = parseVault(input, context);
     const expected = snapshotKeyEnvelopeContext(parsed.publication.header);
+    if (descriptor !== undefined)
+      credential = { salt: encodeBase64Url(credentialSaltV1(descriptor)) };
     saved = snapshotAccess(access);
-    master = await unlock(parsed, saved, expected, provider);
-    return { ok: true, plaintext: authenticate(parsed, master), revisions: revisions(parsed) };
+    master = await unlock(parsed, saved, expected, provider, credential);
+    const plaintext = authenticate(parsed, master);
+    const credentialSecret = credential?.secret;
+    if (credential) delete credential.secret;
+    return {
+      ok: true,
+      plaintext,
+      revisions: revisions(parsed),
+      ...(credentialSecret ? { credentialSecret } : {}),
+    };
   } catch (error) {
     return { ok: false, code: vaultFailure(error) };
   } finally {
     master?.fill(0);
+    credential?.secret?.fill(0);
     releaseAccess(saved);
   }
 }
@@ -318,6 +341,16 @@ export function openAccountVaultWithPassword(
   provider: Argon2idProvider = nobleArgon2idProvider,
 ): Promise<OpenAccountVaultResult> {
   return open(input, { type: 'password', password }, context, provider);
+}
+/** Opens the exact publication and derives authentication from the same validated salt. */
+export function openAccountVaultForAuthentication(
+  input: Uint8Array,
+  password: string,
+  descriptor: string,
+  context: KeyEnvelopeContext,
+  provider: Argon2idProvider,
+) {
+  return open(input, { type: 'password', password }, context, provider, descriptor);
 }
 export function openAccountVaultWithRecoveryKey(
   input: Uint8Array,
@@ -335,8 +368,54 @@ export async function rewrapAccountVaultPassword(
   random: CryptographicRandomSource,
   provider: Argon2idProvider = nobleArgon2idProvider,
 ): Promise<Uint8Array> {
+  return (await rewrapPassword(input, context, access, newPassword, random, provider)).publication;
+}
+
+/** Reuses the two envelope KDFs for authentication. The caller owns both returned secrets. */
+export async function rewrapAccountVaultWithCredential(
+  input: Uint8Array,
+  context: KeyEnvelopeContext,
+  currentPassword: string,
+  newPassword: string,
+  descriptors: { current: string; next: string },
+  random: CryptographicRandomSource,
+  provider: Argon2idProvider,
+) {
+  const result = await rewrapPassword(
+    input,
+    context,
+    { type: 'password', password: currentPassword },
+    newPassword,
+    random,
+    provider,
+    descriptors,
+  );
+  if (!result.currentSecret || !result.newSecret) {
+    result.currentSecret?.fill(0);
+    result.newSecret?.fill(0);
+    return rejectVault('CRYPTO_UNAVAILABLE');
+  }
+  return {
+    publication: result.publication,
+    currentSecret: result.currentSecret,
+    newSecret: result.newSecret,
+  };
+}
+
+async function rewrapPassword(
+  input: Uint8Array,
+  context: KeyEnvelopeContext,
+  access: AccountVaultAccess,
+  newPassword: string,
+  random: CryptographicRandomSource,
+  provider: Argon2idProvider,
+  descriptors?: { current: string; next: string },
+) {
   let master: Uint8Array | undefined;
   let saved: AccountVaultAccess | undefined;
+  let credential: OpeningCredential | undefined;
+  let nextSalt: Uint8Array | undefined;
+  let newSecret: Uint8Array | undefined;
   try {
     const parsed = parseVault(input, context);
     const expected = snapshotKeyEnvelopeContext(parsed.publication.header);
@@ -344,30 +423,45 @@ export async function rewrapAccountVaultPassword(
     const generation = increment(parsed.publication.manifest.generation);
     const revision = increment(parsed.passwordRevision);
     saved = snapshotAccess(access);
-    master = await unlock(parsed, saved, expected, provider);
+    if (descriptors) {
+      const currentSalt = credentialSaltV1(descriptors.current);
+      try {
+        nextSalt = credentialSaltV1(descriptors.next);
+        if (equalBytes(currentSalt, nextSalt)) return rejectVault('INVALID_INPUT');
+        credential = { salt: encodeBase64Url(currentSalt) };
+      } finally {
+        currentSalt.fill(0);
+      }
+    }
+    master = await unlock(parsed, saved, expected, provider, credential);
     authenticate(parsed, master).fill(0);
-    const { envelope } = await createVerifiedPasswordKeyEnvelope(
+    const wrapped = await createVerifiedPasswordKeyEnvelope(
       master,
       newPassword,
       { ...expected, revision },
       random,
       provider,
+      nextSalt,
     );
+    newSecret = wrapped.credentialSecret;
     const next = sign(
       {
         ...parsed.publication,
-        passwordEnvelope: new TextDecoder().decode(envelope),
+        passwordEnvelope: new TextDecoder().decode(wrapped.envelope),
         manifest: { version: 1, generation, mac: '' },
       },
       master,
     );
     const output = vaultEncoder.encode(vaultCanonical(next));
     authenticate(parseVault(output, expected), master).fill(0);
-    return output;
+    return { publication: output, currentSecret: credential?.secret, newSecret };
   } catch (error) {
+    credential?.secret?.fill(0);
+    newSecret?.fill(0);
     throw new AccountVaultError(vaultFailure(error));
   } finally {
     master?.fill(0);
+    nextSalt?.fill(0);
     releaseAccess(saved);
   }
 }

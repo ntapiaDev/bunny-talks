@@ -1,6 +1,14 @@
 # Amorçage initial E2EE par HTTP — jalon 4.4C3
 
-Cette page décrit l’amorçage historique. La cible J1 exige en plus la preuve d’installation liée à l’inscription et vérifie le secret dérivé. Les preuves existantes conservent leur périmètre. [Contrat cible J1](../security/authentication-j1.md)
+## Frontière synthétique J1-F.2
+
+`POST /v1/vault/bootstrap` reçoit `request`, `candidateDigest`, `descriptor`, `credentialSecret`, `installation` et `originSessionId` avec le Bearer `a1` courant. L’installation est celle désignée à l’inscription et la session logique est celle du Bearer. Le header V1 de l’enveloppe doit correspondre au descripteur. Sous verrou de compte, la transaction revérifie le Bearer, l’époque, l’appareil, la preuve d’installation, le credential et l’historique. Le premier résultat durable fixe `bootstrapSessionId` dans le même commit que le reçu et son association, y compris pour un refus métier journalisé. Un rollback laisse l’inscription sans liaison si la tentative était la première. Le reçu engage les octets candidats et leur contexte par un HMAC dans le domaine V1 de la publication initiale.
+
+`POST /v1/vault/bootstrap/receipt` identifie son contrat par la route et reprend `request`, `candidateDigest`, `installation` et `originSessionId`. Une session de remplacement du même appareil peut relire le reçu exact sous les autorisations courantes en présentant la session logique d’origine. La lecture laisse la liaison et le résultat intacts. Le corps strict contient ces quatre champs. Les migrations, fixtures et clés nécessaires aux preuves historiques restent conservées.
+
+Avant le premier résultat durable, une nouvelle session valide de l’installation désignée peut porter une nouvelle tentative. La rotation technique garde la même session logique. Lorsque le login de remplacement rend l’ancienne session définitivement inutilisable, l’ancienne émission échoue à la revalidation sous verrou. Le mobile peut reprendre le même coffre avec un nouvel UUID si le journal est absent ou si un CAS remplace une préparation de l’ancienne session restée `prepared` sur la même publication. Le journal SQLCipher porte le format `bootstrap-operation-v1`, avec un code métier obligatoire pour un rejet. L’état `emission-uncertain` est écrit avant l’envoi. Un reçu `unknown`, une erreur de transport ou un changement de session laisse en place toute tentative qui a pu être émise. [Contrat J1](../security/authentication-j1.md#3-échanges-et-reprise)
+
+Les sections suivantes décrivent le contrat historique 4.4C3 et les qualifications antérieures dans leurs versions respectives.
 
 Statut de l’implémentation 4.4C3. Activation indépendante, désactivée par défaut et interdite en production. Les appareils supplémentaires, la reconnexion à un appareil historique, le transfert d’identité et la récupération de compte restent hors périmètre. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants pour la production.
 

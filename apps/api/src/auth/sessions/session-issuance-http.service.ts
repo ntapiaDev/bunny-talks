@@ -36,7 +36,9 @@ export class SessionIssuanceHttpService {
     const key = this.key;
     const table = recovery ? 'SessionRecoveryBudget' : 'SessionBudget';
     const scoped = (value: string) =>
-      createHmac('sha256', key).update(`session-v2\0${table}\0${value}`).digest('hex');
+      createHmac('sha256', key)
+        .update(`bunny-talks/session/admission/v1\0${table}\0${value}`)
+        .digest('hex');
     await this.cleanup();
     const accepted = await admitPostgresBudgets(
       this.client,

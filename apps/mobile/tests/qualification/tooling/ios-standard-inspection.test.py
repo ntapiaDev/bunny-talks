@@ -101,6 +101,12 @@ class StandardInspectionTest(unittest.TestCase):
                 result = inspection.inspect_release(derived, source_map, settings, mobile=mobile)
             self.assertEqual(result["verdict"], "PASS")
             self.assertEqual(result["transport"], "urlsession")
+            executable = app / "BunnyTalks"
+            original = executable.read_bytes()
+            executable.write_bytes(original + b"\0" + b"\0".join(inspection.CRYPTO_NATIVE_MARKERS))
+            with patch.object(inspection, "command", side_effect=fake_command):
+                with self.assertRaisesRegex(inspection.CheckFailed, "crypto-native-markers"):
+                    inspection.inspect_release(derived, source_map, settings, mobile=mobile)
 
             bundle_id = inspection._runtime.CRYPTO_BUNDLE_ID
             info = app / "Info.plist"
@@ -112,6 +118,11 @@ class StandardInspectionTest(unittest.TestCase):
             source_map.write_text(json.dumps({"sources": [
                 f"apps/mobile/qualification/{name}" for name in sorted(inspection.CRYPTO_SOURCES)
             ]}))
+            rows = json.loads(settings.read_bytes())
+            with self.assertRaisesRegex(inspection.CheckFailed, "crypto-fixture-flags"):
+                inspection.check_pod_settings(rows, crypto=True)
+            rows[0]["buildSettings"]["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "BUNNY_IOS_PASSWORD_RANGE_FIXTURE"
+            settings.write_text(json.dumps(rows))
             with patch.object(inspection, "command", side_effect=fake_command), \
                  patch.object(inspection, "inspect_argon2", return_value={"machoUuid": "fixture"}):
                 result = inspection.inspect_release(derived, source_map, settings, mobile=mobile,

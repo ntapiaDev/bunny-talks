@@ -17,6 +17,11 @@ const session = {
   deviceState: 'pending' as const,
   expiresAt: '2026-12-16T12:00:00.000Z',
   credentialRevision: '17',
+  credentialDescriptor: {
+    version: 1,
+    profile: 'argon2id-64m-t3-p4-v19',
+    salt: 'A'.repeat(22),
+  } as const,
 };
 const publication = new TextEncoder().encode('{"encrypted":"candidate"}');
 
@@ -84,7 +89,9 @@ describe('bootstrap operation durable metadata', () => {
     const candidate = await prepared();
     const created = await journal.create(candidate, session);
     expect(created.status).toBe('saved');
-    expect(created.record).toMatchObject({
+    const raw = await persistentStore.read();
+    expect(raw).toBe(created.raw);
+    expect(JSON.parse(raw!)).toMatchObject({
       account: context.account,
       device: context.device,
       sessionId: context.sessionId,
@@ -96,11 +103,10 @@ describe('bootstrap operation durable metadata', () => {
     });
     expect(created.raw).not.toContain(candidate.request.publicationBase64Url);
     expect(created.raw).not.toContain('password');
-    expect(created.raw).not.toContain('s1.');
+    expect(created.raw).not.toContain('a1.');
     expect(await journal.create(candidate, session)).toMatchObject({
       status: 'found',
-      record: created.record,
-      raw: created.raw!,
+      raw,
     });
     await expect(
       journal.create(await prepared('b8599652-8588-4de6-9b69-82e775929fd8'), session),
@@ -113,7 +119,7 @@ describe('bootstrap operation durable metadata', () => {
     const candidate = await prepared();
     const created = await journal.create(candidate, session);
     const restored = await journal.read(session, publication);
-    expect(restored?.record).toEqual(created.record);
+    expect(restored?.raw).toBe(created.raw);
     expect(restored?.prepared).toEqual(candidate);
     await expect(journal.read({ ...session, accountId: 'other' }, publication)).rejects.toThrow();
     await expect(
@@ -180,18 +186,17 @@ describe('bootstrap operation durable metadata', () => {
     ).rejects.toMatchObject({ code: 'OUTCOME_UNKNOWN' });
     expect((await owned.read(session, publication))?.record.status).toBe('committed');
   });
-  it('preserves a legacy terminal rejection when no durable business code exists', async () => {
+  it('fails closed on a rejection missing its durable business code', async () => {
     const candidate = await prepared();
     const backing = storage();
     const journal = createBootstrapOperationPersistence(backing, context);
     const created = await journal.create(candidate, session);
-    const legacy = JSON.stringify({ ...created.record, status: 'rejected' });
+    const legacy = JSON.stringify({ ...JSON.parse(created.raw!), status: 'rejected' });
     expect(await backing.compareAndSet(created.raw!, legacy, candidate.candidateDigest)).toEqual({
       acquired: true,
       observed: legacy,
     });
-    const restored = await journal.read(session, publication);
-    expect(restored?.record).toEqual({ ...created.record, status: 'rejected' });
+    await expect(journal.read(session, publication)).rejects.toMatchObject({ code: 'STATE' });
     await expect(
       journal.transition(legacy, candidate, { status: 'emission-uncertain' }),
     ).rejects.toMatchObject({ code: 'STATE' });

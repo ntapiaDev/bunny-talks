@@ -23,8 +23,11 @@ model Account {
 model PasswordCredential {
   accountId String  @id @db.VarChar(128)
   verifier  String
+  descriptorVersion Int
+  descriptorProfile String @db.VarChar(32)
+  descriptorSalt Bytes
   revision  BigInt  @default(1)
-  verifierUpdatedAt DateTime? @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(3)
+  verifierUpdatedAt DateTime @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(3)
   account   Account @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 }
 
@@ -41,10 +44,18 @@ model EmailRegistration {
   canonical String @db.VarChar(254)
   display String @db.VarChar(254)
   tokenHash Bytes
+  installationCommitment Bytes
+  installationId String? @db.Uuid
+  descriptorSalt Bytes?
+  operationId String? @unique @db.Uuid
+  bootstrapDeviceId String? @db.Uuid
+  bootstrapSessionId String? @db.Uuid
+  bootstrapDevice Device? @relation("RegistrationBootstrapDevice", fields: [accountId, bootstrapDeviceId], references: [accountId, id], onDelete: Restrict, onUpdate: Restrict, map: "Registration_bootstrap_device_fkey")
+  bootstrapSession Session? @relation("RegistrationBootstrapSession", fields: [accountId, bootstrapSessionId, bootstrapDeviceId], references: [accountId, id, deviceId], onDelete: Restrict, onUpdate: Restrict, map: "Registration_bootstrap_session_fkey")
   createdAt DateTime @db.Timestamptz(3)
   expiresAt DateTime @db.Timestamptz(3)
   completedAt DateTime? @db.Timestamptz(3)
-  submissionState String @default("legacy") @db.VarChar(16)
+  submissionState String @db.VarChar(16)
   accountId String? @unique @db.VarChar(128)
   account Account? @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([expiresAt])
@@ -84,6 +95,7 @@ model VaultOperation {
   kind                       String  @db.VarChar(32)
   expectedStorageRevision    BigInt?
   expectedCredentialRevision BigInt
+  fingerprintVersion         Int     @default(1)
   fingerprintKeyId           String  @db.VarChar(128)
   fingerprint                Bytes
   status                     String  @db.VarChar(16)
@@ -96,10 +108,11 @@ model VaultOperation {
 }
 
 model Device {
-  installationId String? @unique @db.Uuid
-  installationHash Bytes?
-  pendingUntil DateTime? @db.Timestamptz(3)
+  installationId String @unique @db.Uuid
+  installationHash Bytes
+  pendingUntil DateTime @db.Timestamptz(3)
   bootstrapOperations InitialBootstrapOperation[]
+  registrations EmailRegistration[] @relation("RegistrationBootstrapDevice")
   authorizedAt DateTime? @db.Timestamptz(3)
   id        String    @id @db.Uuid
   accountId String    @db.VarChar(128)
@@ -114,6 +127,8 @@ model InitialBootstrapOperation {
   accountId String @db.VarChar(128)
   operationId String @db.Uuid
   deviceId String @db.Uuid
+  originSessionId String @db.Uuid
+  originSession Session @relation(fields: [accountId, originSessionId, deviceId], references: [accountId, id, deviceId], onDelete: Restrict, onUpdate: Restrict, map: "Bootstrap_origin_session_fkey")
   operation VaultOperation @relation(fields: [accountId, operationId], references: [accountId, operationId], onDelete: Restrict, onUpdate: Restrict, map: "Bootstrap_operation_fkey")
   device Device @relation(fields: [accountId, deviceId], references: [accountId, id], onDelete: Restrict, onUpdate: Restrict, map: "Bootstrap_device_fkey")
   @@id([accountId, operationId])
@@ -121,21 +136,22 @@ model InitialBootstrapOperation {
 
 model Session {
   authenticationEpoch BigInt @default(1)
-  idleTimeoutSeconds Int?
-  generation Int?
-  accessOperationId String? @unique @db.Uuid
-  accessPreparedAt DateTime? @db.Timestamptz(3)
-  refreshHash Bytes?
+  idleTimeoutSeconds Int
+  generation Int
+  accessOperationId String @unique @db.Uuid
+  accessPreparedAt DateTime @db.Timestamptz(3)
+  refreshHash Bytes
   logoutOperationId String? @unique @db.Uuid
   issuance SessionIssuance[]
-  @@index([deviceId])
+  registrations EmailRegistration[] @relation("RegistrationBootstrapSession")
   grants ReauthenticationGrant[]
+  bootstrapOperations InitialBootstrapOperation[]
   @@unique([accountId, id, deviceId])
-  tokenHash Bytes?
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  expiresAt DateTime @default(now()) @db.Timestamptz(3)
-  lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
-  idleTimeoutMs Int?
+  @@index([deviceId])
+  tokenHash Bytes
+  createdAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  lastSeenAt DateTime @db.Timestamptz(3)
   id        String    @id @db.Uuid
   accountId String    @db.VarChar(128)
   deviceId  String    @db.Uuid
@@ -150,14 +166,20 @@ model ReauthenticationGrant {
   accountId String @db.VarChar(128)
   sessionId String @db.Uuid
   deviceId String @db.Uuid
-  kind String @db.VarChar(32)
   operationId String @db.Uuid
   intentHash Bytes
   credentialRevision BigInt
   createdAt DateTime @db.Timestamptz(3)
   expiresAt DateTime @db.Timestamptz(3)
   consumedAt DateTime? @db.Timestamptz(3)
+  authenticationEpoch BigInt
+  requestHash Bytes
+  credentialHash Bytes
+  preparedVerifier String? @db.VarChar(128)
+  descriptorSalt Bytes
+  reissued Boolean @default(false)
   session Session @relation(fields: [accountId, sessionId, deviceId], references: [accountId, id, deviceId], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([accountId, operationId])
 }
 
 model RegistrationBudget {
