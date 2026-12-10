@@ -142,6 +142,71 @@ try {
           await bob.encryptMessage(alice.address(), 'after reply'),
         )) === 'after reply',
       );
+    } else if (phase === 'archive') {
+      const alice = await start('alice', aliceStore);
+      const bob = await start('bob', bobStore);
+      const peer = alice.address();
+      const delayed = await alice.encryptMessage(bob.address(), 'delayed after archive');
+      const current = await bobStore.getSessionRecord(peer);
+      const handoff = {
+        groupId: 'group',
+        senderKeyId: 'key',
+        generation: 1,
+        recipientUserId: peer.userId,
+        recipientDeviceId: peer.deviceId,
+        recipientRegistrationId: 41,
+        acceptedAt: 1,
+      };
+      await bobStore.recordSenderKeyHandoff(handoff);
+      await bobStore.recordSenderKeyHandoff({ ...handoff, recipientDeviceId: 2 });
+      // Fault seam on this synthetic store. An invalidation failure must roll back the archive.
+      await bobStore.db.run(
+        "CREATE TEMP TRIGGER fail_handoff BEFORE DELETE ON sender_key_handoff BEGIN SELECT RAISE(ABORT, 'fixture'); END",
+      );
+      try {
+        await bob.archiveSession(peer);
+        throw new Error('Unexpected successful archive');
+      } catch (error) {
+        check(error.code === 'SESSION_CORRUPTED');
+      }
+      check(isDeepStrictEqual(await bobStore.getSessionRecord(peer), current));
+      check((await bobStore.listSenderKeyHandoffs('group', 1)).length === 2);
+      await bobStore.db.run('DROP TRIGGER fail_handoff');
+      await bob.archiveSession(peer);
+      const archived = await bobStore.getSessionRecord(peer);
+      check(archived.currentSession === null);
+      check(!!archived.archivedSessions[current.currentSession.baseKey]);
+      await bob.archiveSession(peer);
+      check(isDeepStrictEqual(await bobStore.getSessionRecord(peer), archived));
+      check(
+        isDeepStrictEqual(await bobStore.listSenderKeyHandoffs('group', 1), [
+          { ...handoff, recipientDeviceId: 2 },
+        ]),
+      );
+      await writeFile(join(directory, 'delayed.bin'), serialize(delayed), { mode: 0o600 });
+    } else if (phase === 'read-archive') {
+      const alice = await start('alice', aliceStore);
+      const bob = await start('bob', bobStore);
+      const peer = alice.address();
+      const delayed = deserialize(await readFile(join(directory, 'delayed.bin')));
+      check((await bobStore.getSessionRecord(peer)).currentSession === null);
+      check((await bob.decryptMessage(peer, delayed)) === 'delayed after archive');
+
+      // Queue explicit deletion while archiving holds the SDK's session lock.
+      const entered = Promise.withResolvers();
+      const proceed = Promise.withResolvers();
+      const archive = bobStore.archiveCurrentSession.bind(bobStore);
+      bobStore.archiveCurrentSession = async (...args) => {
+        entered.resolve();
+        await proceed.promise;
+        return archive(...args);
+      };
+      const archiving = bob.archiveSession(peer);
+      await entered.promise;
+      const deleting = bob.deleteSession(peer);
+      proceed.resolve();
+      await Promise.all([archiving, deleting]);
+      check((await bobStore.getSessionRecord(peer)) === null);
     } else throw new Error('Invalid phase');
   }
 } finally {

@@ -9,7 +9,7 @@ import {
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
 import type { SignalProtocolLocalSecretVault } from '@open-e2ee/signal-protocol-sdk/local/vault';
 import { expect, it } from 'vitest';
-import { importIdentity } from '../src/open-e2ee.js';
+import { prepareImportedIdentity } from '../src/open-e2ee.js';
 import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 
 it('persists an identity in an independent encrypted Node store after reopening', async () => {
@@ -48,36 +48,41 @@ it('persists an identity in an independent encrypted Node store after reopening'
     expect(await destination.getIdentityKey('aci')).toBeNull();
     const prekeys = await generateEcOneTimePreKeys(1);
     await destination.storeEcOneTimePreKeys(prekeys, 'aci');
-    await expect(importIdentity(destination, {}, registrationId)).rejects.toMatchObject({
-      code: 'INVALID_INPUT',
-    });
-    expect(await destination.getIdentityKey('aci')).toBeNull();
-    expect(await destination.getLocalRegistrationId('aci')).toBe(0);
+    const candidate = prepareImportedIdentity(stored, registrationId);
+    await expect(
+      destination.initializeLocalIdentityIfAbsent({ ...candidate, registrationId: 0 }),
+    ).rejects.toThrow('Invalid local registration ID');
+    const invalid = {
+      ...candidate,
+      dhKey: { ...candidate.dhKey, privateKey: 'invalid' as typeof candidate.dhKey.privateKey },
+    };
+    await expect(destination.initializeLocalIdentityIfAbsent(invalid)).rejects.toThrow('encoding');
+    expect(await destination.inspectLocalIdentity()).toEqual({ status: 'absent' });
     initialized = await nodeStore({ directory, name: 'initialized.db', vault });
     await initialized.setLocalRegistrationId(42, 'aci');
-    await expect(importIdentity(initialized, stored, registrationId)).rejects.toMatchObject({
-      code: 'KEY_ACCESS_DENIED',
-    });
+    expect(await initialized.inspectLocalIdentity()).toEqual({ status: 'partial' });
+    expect(await initialized.initializeLocalIdentityIfAbsent(candidate)).toBe('partial');
     expect(await initialized.getLocalRegistrationId('aci')).toBe(42);
     expect(await initialized.getIdentityKey('aci')).toBeNull();
-    const concurrent = await Promise.allSettled([
-      importIdentity(destination, stored, registrationId),
-      importIdentity(destination, stored, registrationId),
-    ]);
-    expect(concurrent.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect(concurrent.filter((result) => result.status === 'rejected')).toHaveLength(1);
-    const rejected = concurrent.find((result) => result.status === 'rejected');
-    expect(rejected?.status === 'rejected' && rejected.reason.code === 'KEY_ACCESS_DENIED').toBe(
-      true,
+
+    const other = prepareImportedIdentity(await generateIdentityKeyPair(), 43);
+    const first = destination.initializeLocalIdentityIfAbsent(candidate);
+    const second = destination.initializeLocalIdentityIfAbsent(other);
+    candidate.dhKey.privateKey = other.dhKey.privateKey;
+    expect(await Promise.all([first, second])).toEqual(['created', 'complete']);
+    expect(await destination.initializeLocalIdentityIfAbsent(other)).toBe('complete');
+    expect(await destination.inspectLocalIdentity('pni')).toEqual({ status: 'absent' });
+    await initialized.storeIdentityKey(other);
+    await initialized.setMetadata('registrationId:aci', '42x');
+    await expect(initialized.inspectLocalIdentity()).rejects.toThrow(
+      'Invalid stored local identity',
     );
-    await expect(importIdentity(destination, stored, registrationId)).rejects.toMatchObject({
-      code: 'KEY_ACCESS_DENIED',
-    });
-    const other = await generateIdentityKeyPair();
-    await expect(importIdentity(destination, other, registrationId)).rejects.toMatchObject({
-      code: 'KEY_ACCESS_DENIED',
-    });
+    await expect(initialized.initializeLocalIdentityIfAbsent(other)).rejects.toThrow(
+      'Invalid stored local identity',
+    );
+    expect(await initialized.getMetadata('registrationId:aci')).toBe('42x');
     await destination.close();
+    await expect(destination.inspectLocalIdentity()).rejects.toThrow();
     destination = undefined;
     const bytes = await readFile(join(directory, 'destination.db'));
     expect(bytes.subarray(0, 16).toString('ascii')).not.toBe('SQLite format 3\u0000');

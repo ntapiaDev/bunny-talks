@@ -11,8 +11,8 @@ import {
 } from '@open-e2ee/signal-protocol-sdk/keys';
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
 import { SessionRecord } from '@open-e2ee/signal-protocol-sdk/types';
-import { expect, it } from 'vitest';
-import { importIdentity, prepareImportedIdentity } from '../src/open-e2ee.js';
+import { expect, it, vi } from 'vitest';
+import { prepareImportedIdentity } from '../src/open-e2ee.js';
 import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 
 it('exchanges and resumes direct device sessions using independent SQLCipher stores', async () => {
@@ -60,9 +60,15 @@ it('exchanges and resumes direct device sessions using independent SQLCipher sto
     let b1 = await open('b1.db', 'bob', 1);
     const aliceIdentity = await generateIdentityKeyPair();
     const bobIdentity = await generateIdentityKeyPair();
-    await importIdentity(a1.store, aliceIdentity, 1);
-    await importIdentity(a2.store, aliceIdentity, 2);
-    await importIdentity(b1.store, bobIdentity, 3);
+    expect(
+      await a1.store.initializeLocalIdentityIfAbsent(prepareImportedIdentity(aliceIdentity, 1)),
+    ).toBe('created');
+    expect(
+      await a2.store.initializeLocalIdentityIfAbsent(prepareImportedIdentity(aliceIdentity, 2)),
+    ).toBe('created');
+    expect(
+      await b1.store.initializeLocalIdentityIfAbsent(prepareImportedIdentity(bobIdentity, 3)),
+    ).toBe('created');
     for (const device of [a1, a2, b1]) {
       const identity = await device.store.getIdentityKey('aci');
       if (!identity) throw new Error('Missing identity');
@@ -125,6 +131,36 @@ it('exchanges and resumes direct device sessions using independent SQLCipher sto
         await bob.encryptMessage(alice2.address(), 'b-a2'),
       ),
     ).toBe('b-a2');
+    // A real second writer completes an own-pin repair after the first writer took its snapshot.
+    const ownAddress = alice2.address();
+    const ownBundle = await bundle(a2);
+    await a1.store.saveContactIdentity(ownAddress, bobBundle.identity);
+    expect((await a1.store.getContactIdentity(ownAddress))?.identity).toEqual(bobBundle.identity);
+    const listSessions = a1.store.getSessionsForUser.bind(a1.store);
+    let winner: Awaited<ReturnType<typeof a1.store.getSessionRecord>> = null;
+    const competingRepair = vi
+      .spyOn(a1.store, 'getSessionsForUser')
+      .mockImplementationOnce(async (user) => {
+        await alice1.establishSession(ownAddress, ownBundle);
+        winner = await a1.store.getSessionRecord(ownAddress);
+        return listSessions(user);
+      });
+    try {
+      await expect(alice1.establishSession(ownAddress, ownBundle)).rejects.toMatchObject({
+        code: 'SESSION_LOCK_CONTENTION',
+      });
+    } finally {
+      competingRepair.mockRestore();
+    }
+    expect(winner).not.toBeNull();
+    expect(await a1.store.getSessionRecord(ownAddress)).toEqual(winner);
+    expect((await a1.store.getContactIdentity(ownAddress))?.identity).toEqual(ownBundle.identity);
+    expect(
+      await alice2.decryptMessage(
+        alice1.address(),
+        await alice1.encryptMessage(ownAddress, 'after repair'),
+      ),
+    ).toBe('after repair');
     const forA1 = await bob.encryptMessage(alice1.address(), 'account message');
     const forA2 = await bob.encryptMessage(alice2.address(), 'account message');
     expect(await alice1.decryptMessage(bob.address(), forA1)).toBe('account message');

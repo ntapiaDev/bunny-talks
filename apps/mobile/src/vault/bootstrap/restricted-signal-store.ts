@@ -108,7 +108,7 @@ async function deny(): Promise<never> {
   throw new Error('Local identity store access denied');
 }
 
-// OpenE2EE 14.5.0 SQLite registration metadata. Revalidate on every SDK upgrade.
+// OpenE2EE 15.1.0 SQLite registration metadata. Revalidate on every SDK upgrade.
 function isProtectedMetadataKey(key: string): boolean {
   return (
     key === initializationMetadataKey ||

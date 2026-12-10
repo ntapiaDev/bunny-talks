@@ -13,7 +13,10 @@ import { asBase64 } from '@open-e2ee/signal-protocol-sdk/types/utils';
 import { CryptoDigestAlgorithm, digestStringAsync, getRandomValues } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { openDatabaseAsync } from 'expo-sqlite';
-import { importIdentity, validateExportedIdentity } from '@bunny-talks/crypto-engine/open-e2ee';
+import {
+  prepareImportedIdentity,
+  validateExportedIdentity,
+} from '@bunny-talks/crypto-engine/open-e2ee';
 import type { DiagnosticEntry } from './diagnostic-entry';
 import { assertFreshDiagnosticStores } from './initial-state';
 import { checkWitness } from './witness';
@@ -219,9 +222,21 @@ export async function runDiagnostics(report: (entry: DiagnosticEntry) => void): 
       await assertFreshDiagnosticStores(a1.store, a2.store, b.store);
       const alice = await generateIdentityKeyPair();
       const bob = await generateIdentityKeyPair();
-      await importIdentity(a1.store, alice, a1.registrationId);
-      await importIdentity(a2.store, alice, a2.registrationId);
-      await importIdentity(b.store, bob, b.registrationId);
+      requireCondition(
+        (await a1.store.initializeLocalIdentityIfAbsent(
+          prepareImportedIdentity(alice, a1.registrationId),
+        )) === 'created',
+      );
+      requireCondition(
+        (await a2.store.initializeLocalIdentityIfAbsent(
+          prepareImportedIdentity(alice, a2.registrationId),
+        )) === 'created',
+      );
+      requireCondition(
+        (await b.store.initializeLocalIdentityIfAbsent(
+          prepareImportedIdentity(bob, b.registrationId),
+        )) === 'created',
+      );
       for (const device of [a1, a2, b]) {
         const identity = await device.store.getIdentityKey('aci');
         requireCondition(identity);
@@ -245,13 +260,11 @@ export async function runDiagnostics(report: (entry: DiagnosticEntry) => void): 
       requireCondition(await device.store.getEcSignedPreKey(undefined, 'aci'));
       requireCondition(await device.store.getKyberPreKey('aci'));
     }
-    let replacementRejected = false;
-    try {
-      await importIdentity(a2.store, alice1Identity, a2.registrationId);
-    } catch (error) {
-      replacementRejected = errorCode(error) === 'KEY_ACCESS_DENIED';
-    }
-    requireCondition(replacementRejected);
+    requireCondition(
+      (await a2.store.initializeLocalIdentityIfAbsent(
+        prepareImportedIdentity(alice1Identity, a2.registrationId),
+      )) === 'complete',
+    );
     complete(stage, opening);
 
     stage = 'Vérification du témoin';

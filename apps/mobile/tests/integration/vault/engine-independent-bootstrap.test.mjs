@@ -3,7 +3,7 @@ import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 import { expect, it } from 'vitest';
 
-it('opens and uses a recovery publication in a process that refuses OpenE2EE', () => {
+it('restores an archive object and uses the bootstrap workflow in a process that refuses OpenE2EE', () => {
   const scenario = fileURLToPath(
     new URL('./fixtures/engine-independent-bootstrap.mjs', import.meta.url),
   );

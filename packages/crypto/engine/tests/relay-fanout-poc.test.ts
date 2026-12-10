@@ -1,4 +1,6 @@
+import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,13 +12,13 @@ import {
 import { generateIdentityKeyPair } from '@open-e2ee/signal-protocol-sdk/keys';
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
 import { expect, it } from 'vitest';
-import { importIdentity } from '../src/open-e2ee.js';
+import { prepareImportedIdentity } from '../src/open-e2ee.js';
 import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 import { TestRelay } from './fixtures/test-relay.js';
 
 it('fans out with the public client and enforces test relay device capabilities', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'bunny-relay-'));
-  const { vault, wipe } = createMemorySecretVault();
+  const { vault, secrets, wipe } = createMemorySecretVault();
   const stores: Awaited<ReturnType<typeof nodeStore>>[] = [];
   const clients: Awaited<ReturnType<typeof createSignalProtocolClient>>[] = [];
   const relay = new TestRelay();
@@ -31,17 +33,13 @@ it('fans out with the public client and enforces test relay device capabilities'
     await bRelay.registerDevice('bob', { deviceId: 1 });
     const alice = await generateIdentityKeyPair();
     const bob = await generateIdentityKeyPair();
-    const make = async (
+    const startClient = async (
       name: string,
       userId: string,
       deviceId: number,
-      identity: typeof alice,
-      id: number,
+      store: Awaited<ReturnType<typeof nodeStore>>,
       transport: typeof a1Relay,
     ) => {
-      const store = await nodeStore({ directory, name: `${name}.db`, vault });
-      stores.push(store);
-      await importIdentity(store, identity, id);
       const client = await createSignalProtocolClient({
         identity: { userId, deviceId },
         adapters: { storage: store, relay: transport },
@@ -55,12 +53,28 @@ it('fans out with the public client and enforces test relay device capabilities'
         },
       });
       clients.push(client);
+      return client;
+    };
+    const make = async (
+      name: string,
+      userId: string,
+      deviceId: number,
+      identity: typeof alice,
+      id: number,
+      transport: typeof a1Relay,
+    ) => {
+      const store = await nodeStore({ directory, name: name + '.db', vault });
+      stores.push(store);
+      expect(
+        await store.initializeLocalIdentityIfAbsent(prepareImportedIdentity(identity, id)),
+      ).toBe('created');
+      const client = await startClient(name, userId, deviceId, store, transport);
       await client.syncToServer();
       return { store, client };
     };
     const a1 = await make('a1', 'alice', 1, alice, 11, a1Relay);
     const a2 = await make('a2', 'alice', 2, alice, 12, a2Relay);
-    const b = await make('b', 'bob', 1, bob, 13, bRelay);
+    let b = await make('b', 'bob', 1, bob, 13, bRelay);
     expect((await bRelay.getDevices('alice')).map((device) => device.deviceId)).toEqual([1, 2]);
     expect((await bRelay.getPreKeyInventory('alice', 1)).ecOneTimePreKeyCount).toBeGreaterThan(0);
     expect((await bRelay.getPreKeyInventory('alice', 2)).kemOneTimePreKeyCount).toBeGreaterThan(0);
@@ -132,10 +146,53 @@ it('fans out with the public client and enforces test relay device capabilities'
     );
     const countAfterLost = relay.posts.length;
     const duplicatesBeforeRetry = relay.duplicates.length;
-    const retried = await b.client.send('alice', 'response lost', { clientMessageId: lostId });
-    expect(retried.clientMessageId).toBe(lostId);
+    await b.client.stop();
+    clients.splice(clients.indexOf(b.client), 1);
+    await b.store.close();
+    stores.splice(stores.indexOf(b.store), 1);
+    const replay = fork(new URL('./fixtures/replay-uncertain-send.mjs', import.meta.url), {
+      serialization: 'advanced',
+      timeout: 10000,
+    });
+    const exited = once(replay, 'exit');
+    replay.on('message', async (message) => {
+      const { id, method, args } = message as { id: number; method: string; args: [unknown] };
+      try {
+        let result;
+        switch (method) {
+          case 'getDevices':
+            result = await bRelay.getDevices(args[0] as string);
+            break;
+          case 'getActiveDevices':
+            result = await bRelay.getActiveDevices!(args[0] as string);
+            break;
+          case 'send':
+            result = await bRelay.send(args[0] as Parameters<typeof bRelay.send>[0]);
+            break;
+          default:
+            throw new Error('Unexpected relay call');
+        }
+        if (replay.connected) replay.send({ id, result });
+      } catch (error) {
+        if (replay.connected) replay.send({ id, error: String(error) });
+      }
+    });
+    replay.send({ directory, secrets, clientMessageId: lostId });
+    expect(await exited).toEqual([0, null]);
+    const bobStore = await nodeStore({ directory, name: 'b.db', vault });
+    stores.push(bobStore);
+    const bobClient = await startClient('b', 'bob', 1, bobStore, bRelay);
+    b = { store: bobStore, client: bobClient };
     expect(relay.duplicates.slice(duplicatesBeforeRetry)).toEqual([lostA1.id]);
     expect(relay.posts.length).toBe(countAfterLost);
+    const acknowledge = a1Relay.markDelivered.bind(a1Relay);
+    let acknowledgments = 0;
+    a1Relay.markDelivered = async (id) => {
+      await acknowledge(id);
+      if (id === lostA1.id && ++acknowledgments === 1) {
+        throw new Error('Synthetic response loss after acknowledgment');
+      }
+    };
     await relay.deliver('alice', 1);
     await relay.deliver('alice', 2);
     await viWait(
@@ -143,6 +200,11 @@ it('fans out with the public client and enforces test relay device capabilities'
     );
     expect(received.a1!.filter((body) => body === 'response lost')).toHaveLength(1);
     await viWait(() => !relay.pending('alice', 1).some((envelope) => envelope.id === lostA1.id));
+    expect(acknowledgments).toBe(1);
+    await relay.redeliver('alice', 1, lostA1);
+    expect(acknowledgments).toBe(2);
+    a1Relay.markDelivered = acknowledge;
+    expect(received.a1!.filter((body) => body === 'response lost')).toHaveLength(1);
     const duplicateAfterAck = await bRelay.send(repeatRequest);
     expect(duplicateAfterAck.messageId).toBe(lostA1.id);
     expect(duplicateAfterAck.duplicate).toBe(true);
@@ -358,3 +420,91 @@ it('fans out with the public client and enforces test relay device capabilities'
 async function viWait(predicate: () => boolean): Promise<void> {
   await expect.poll(predicate, { timeout: 10000, interval: 20 }).toBe(true);
 }
+
+it.each([true, false])(
+  'keeps delayed traffic across STALE_DEVICE with bundle=%s',
+  async (immediate) => {
+    const directory = await mkdtemp(join(tmpdir(), 'bunny-stale-session-'));
+    const { vault, wipe } = createMemorySecretVault();
+    const relay = new TestRelay();
+    const stores: Awaited<ReturnType<typeof nodeStore>>[] = [];
+    const clients: Awaited<ReturnType<typeof createSignalProtocolClient>>[] = [];
+    const alice = relay.capability('alice', 1);
+    const bob = relay.capability('bob', 1);
+    const send = bob.send;
+    const fetchBundle = bob.fetchPreKeyBundle;
+    let refuse = false;
+    let bundleAvailable = immediate;
+    let refreshes = 0;
+    bob.send = async (envelope) => {
+      if (refuse && envelope.targetUserId === 'alice') {
+        refuse = false;
+        throw Object.assign(new Error('Synthetic stale device'), {
+          data: { code: 'STALE_DEVICE' },
+        });
+      }
+      return send(envelope);
+    };
+    bob.fetchPreKeyBundle = async (...address) => {
+      refreshes++;
+      return bundleAvailable ? fetchBundle(...address) : null;
+    };
+    try {
+      for (const [userId, transport] of [
+        ['alice', alice],
+        ['bob', bob],
+      ] as const) {
+        await transport.registerDevice(userId, { deviceId: 1 });
+        const store = await nodeStore({ directory, name: userId + '.db', vault });
+        stores.push(store);
+        const client = await createSignalProtocolClient({
+          identity: { userId, deviceId: 1, enablePniKeys: false },
+          adapters: { storage: store, relay: transport },
+        });
+        clients.push(client);
+        await client.syncToServer();
+      }
+      const [a, b] = [clients[0]!, clients[1]!];
+      const store = stores[1]!;
+      const address = a.address();
+      const bundle = await fetchBundle('alice', 1);
+      expect(bundle).not.toBeNull();
+      await b.establishSession(address, bundle!);
+      expect(await a.decryptMessage(b.address(), await b.encryptMessage(address, 'first'))).toBe(
+        'first',
+      );
+      expect(await b.decryptMessage(address, await a.encryptMessage(b.address(), 'reply'))).toBe(
+        'reply',
+      );
+      const delayed = await a.encryptMessage(b.address(), 'delayed');
+      const original = (await store.getSessionRecord(address))!.currentSession!.baseKey;
+      refuse = true;
+      if (immediate) {
+        expect((await b.send('alice', 'refresh')).recipientDeviceCount).toBe(1);
+      } else {
+        await expect(b.send('alice', 'refused')).rejects.toThrow();
+        expect((await store.getSessionRecord(address))?.currentSession).toBeNull();
+        bundleAvailable = true;
+        expect((await b.send('alice', 'refresh')).recipientDeviceCount).toBe(1);
+      }
+      expect(refreshes).toBeGreaterThan(0);
+      const renewed = (await store.getSessionRecord(address))!;
+      expect(renewed.currentSession?.baseKey).toBeDefined();
+      expect(renewed.currentSession?.baseKey).not.toBe(original);
+      expect(renewed.archivedSessions[original]).toBeDefined();
+      await b.archiveSession(address);
+      const twice = (await store.getSessionRecord(address))!;
+      expect(twice.archivedSessions[original]).toEqual(renewed.archivedSessions[original]);
+      expect(await b.decryptMessage(address, delayed)).toBe('delayed');
+    } finally {
+      try {
+        await Promise.allSettled(clients.map((client) => client.stop()));
+        await Promise.allSettled(stores.map((store) => store.close()));
+      } finally {
+        wipe();
+        await rm(directory, { recursive: true, force: true });
+      }
+    }
+  },
+  15000,
+);

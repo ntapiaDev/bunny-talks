@@ -2,19 +2,14 @@ import type { ExpoSignalProtocolStore } from '@open-e2ee/signal-protocol-sdk/loc
 
 type Store = Pick<
   ExpoSignalProtocolStore,
-  | 'hasIdentityKey'
-  | 'getLocalRegistrationId'
-  | 'getEcSignedPreKey'
-  | 'getKyberPreKey'
-  | 'getSessionRecord'
+  'inspectLocalIdentity' | 'getEcSignedPreKey' | 'getKyberPreKey' | 'getSessionRecord'
 >;
 
 // Only the addresses and key kinds owned by this diagnostic are checked.
 export async function assertFreshDiagnosticStores(a1: Store, a2: Store, b: Store): Promise<void> {
   for (const store of [a1, a2, b]) {
     if (
-      (await store.hasIdentityKey('aci')) ||
-      (await store.getLocalRegistrationId('aci')) !== 0 ||
+      (await store.inspectLocalIdentity('aci')).status !== 'absent' ||
       (await store.getEcSignedPreKey(undefined, 'aci')) !== null ||
       (await store.getKyberPreKey('aci')) !== null
     ) {

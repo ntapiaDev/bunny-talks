@@ -1,8 +1,28 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import type { IdentityKeyPair } from '@open-e2ee/signal-protocol-sdk/keys';
+import type { IdentityKeyStore } from '@open-e2ee/signal-protocol-sdk/types';
 import { generateRecoveryKey } from '@bunny-talks/crypto-backup';
-import { readLocalIdentity } from '@bunny-talks/crypto-engine/open-e2ee';
+
+export async function readLocalIdentity(store: IdentityKeyStore) {
+  const identity = await store.getIdentityKey('aci');
+  return {
+    identity,
+    hasIdentity: identity !== null,
+    registrationId: await store.getLocalRegistrationId('aci'),
+  };
+}
+
+export function matchesLocalIdentity(
+  state: Awaited<ReturnType<typeof readLocalIdentity>>,
+  expected: IdentityKeyPair,
+) {
+  return (
+    state.registrationId === expected.registrationId && isDeepStrictEqual(state.identity, expected)
+  );
+}
 import { initializationMetadataKey } from '../../../../src/vault/bootstrap/bootstrap-metadata-keys';
 import { nodeInitializationFixture } from './node-local-initialization';
 

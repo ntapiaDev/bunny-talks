@@ -24,7 +24,7 @@ import {
 import { nodeStore } from '@open-e2ee/signal-protocol-sdk/local/store/node';
 import { asBase64 } from '@open-e2ee/signal-protocol-sdk/types/utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { importIdentity, validateExportedIdentity } from '../src/open-e2ee.js';
+import { prepareImportedIdentity, validateExportedIdentity } from '../src/open-e2ee.js';
 import { createMemorySecretVault } from './fixtures/memory-secret-vault.js';
 
 // These tests characterize primitives; they do not authenticate an association.
@@ -101,7 +101,11 @@ describe('OpenE2EE device transfer primitives', () => {
       );
       const received = await decryptBackup(encrypted, fixture.receiverKeys.encryptionKey);
       const registrationId = fixture.identity.registrationId === 1 ? 2 : 1;
-      await importIdentity(destination, received.identityKey, registrationId);
+      expect(
+        await destination.initializeLocalIdentityIfAbsent(
+          prepareImportedIdentity(received.identityKey, registrationId),
+        ),
+      ).toBe('created');
       const restored = await destination.getIdentityKey('aci');
       expect(restored?.dhKey.publicKey === fixture.identity.dhKey.publicKey).toBe(true);
       expect(restored?.dhKey.privateKey === fixture.identity.dhKey.privateKey).toBe(true);

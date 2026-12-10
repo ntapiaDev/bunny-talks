@@ -8,6 +8,9 @@ overrides:
   '@prisma/config@7.10.1>effect': 3.22.1
 
 patchedDependencies:
+  '@open-e2ee/signal-protocol-sdk@15.1.0':
+    hash: 0a2688e6a4191faaee42bfff65af285f8db09bfed6c6f1b3fa0b0b76b235770a
+    path: patches/open-e2ee-signal-protocol-sdk@15.1.0.patch
   '@sonnetstationsolutions/expo-argon2@0.1.1':
     hash: 94fdace7a0df95f4f832a81f21d3ac2c9ee1466786246ebd8a7dd73133f59c03
     path: patches/expo-argon2@0.1.1.patch
@@ -111,8 +114,8 @@ importers:
         specifier: 2.4.0
         version: 2.4.0
       '@open-e2ee/signal-protocol-sdk':
-        specifier: 14.5.0
-        version: 14.5.0(better-sqlite3-multiple-ciphers@13.0.3)(expo-constants@57.0.24(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3)))(expo-secure-store@57.0.4(expo@57.0.25))(expo-sqlite@57.0.3(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        specifier: 15.1.0
+        version: 15.1.0(patch_hash=0a2688e6a4191faaee42bfff65af285f8db09bfed6c6f1b3fa0b0b76b235770a)(better-sqlite3-multiple-ciphers@13.0.3)(expo-constants@57.0.24(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3)))(expo-secure-store@57.0.4(expo@57.0.25))(expo-sqlite@57.0.3(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       '@sonnetstationsolutions/expo-argon2':
         specifier: 0.1.1
         version: 0.1.1(patch_hash=94fdace7a0df95f4f832a81f21d3ac2c9ee1466786246ebd8a7dd73133f59c03)(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
@@ -180,8 +183,8 @@ importers:
         specifier: 2.4.0
         version: 2.4.0
       '@open-e2ee/signal-protocol-sdk':
-        specifier: 14.5.0
-        version: 14.5.0(better-sqlite3-multiple-ciphers@13.0.3)(expo-constants@57.0.24(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3)))(expo-secure-store@57.0.4(expo@57.0.25))(expo-sqlite@57.0.3(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        specifier: 15.1.0
+        version: 15.1.0(patch_hash=0a2688e6a4191faaee42bfff65af285f8db09bfed6c6f1b3fa0b0b76b235770a)(better-sqlite3-multiple-ciphers@13.0.3)(expo-constants@57.0.24(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3)))(expo-secure-store@57.0.4(expo@57.0.25))(expo-sqlite@57.0.3(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       base64-js:
         specifier: 1.5.1
         version: 1.5.1
@@ -968,8 +971,8 @@ packages:
       react-native-keychain:
         optional: true
 
-  '@open-e2ee/signal-protocol-sdk@14.5.0':
-    resolution: {integrity: sha512-qTbcDtjA4Szg/4KYKshn8Cd8UlE+1NSaVj32ZhnUpqIKyGxb8qiqqOWNUnEAgUcfGw53aehDZ2puogY6sXAZ6w==}
+  '@open-e2ee/signal-protocol-sdk@15.1.0':
+    resolution: {integrity: sha512-DOY1xs0t4KCsIqwrwG36GKwy24pVzmFuvnY57OrYj8y8dKhe2R8dJlIJsYb4TOSAyA+2DZodRN/g7FjTBXXApQ==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@op-engineering/op-sqlite': '>=18.2.5'
@@ -4960,7 +4963,7 @@ snapshots:
       react: 19.2.3
       react-native: 0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3)
 
-  '@open-e2ee/signal-protocol-sdk@14.5.0(better-sqlite3-multiple-ciphers@13.0.3)(expo-constants@57.0.24(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3)))(expo-secure-store@57.0.4(expo@57.0.25))(expo-sqlite@57.0.3(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)':
+  '@open-e2ee/signal-protocol-sdk@15.1.0(patch_hash=0a2688e6a4191faaee42bfff65af285f8db09bfed6c6f1b3fa0b0b76b235770a)(better-sqlite3-multiple-ciphers@13.0.3)(expo-constants@57.0.24(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3)))(expo-secure-store@57.0.4(expo@57.0.25))(expo-sqlite@57.0.3(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)':
     dependencies:
       '@noble/ciphers': 2.4.0
       '@noble/curves': 2.4.0

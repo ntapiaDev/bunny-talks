@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 
 it.each(['@open-e2ee/signal-protocol-sdk', '@bunny-talks/open-e2ee-14-4'])(
-  'resumes SQLCipher sessions from %s in a fresh 14.5.0 process',
+  'resumes SQLCipher sessions from %s in a fresh 15.1.0 process',
   async (source) => {
     const directory = await mkdtemp(join(tmpdir(), 'bunny-cold-restart-'));
     const script = fileURLToPath(new URL('./fixtures/cold-restart.mjs', import.meta.url));
@@ -35,3 +35,16 @@ it.each(['@open-e2ee/signal-protocol-sdk', '@bunny-talks/open-e2ee-14-4'])(
   },
   70000,
 );
+
+it('archives in SQLCipher and decrypts a delayed message in a new process', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'bunny-cold-archive-'));
+  const script = fileURLToPath(new URL('./fixtures/cold-restart.mjs', import.meta.url));
+  const run = promisify(execFile);
+  try {
+    for (const phase of ['prepare', 'archive', 'read-archive']) {
+      await run(process.execPath, [script, directory, phase], { timeout: 10000 });
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

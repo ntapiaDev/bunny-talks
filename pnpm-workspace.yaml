@@ -4,6 +4,7 @@ packages:
   - 'packages/crypto/*'
 
 patchedDependencies:
+  '@open-e2ee/signal-protocol-sdk@15.1.0': patches/open-e2ee-signal-protocol-sdk@15.1.0.patch
   '@sonnetstationsolutions/expo-argon2@0.1.1': patches/expo-argon2@0.1.1.patch
 
 overrides:

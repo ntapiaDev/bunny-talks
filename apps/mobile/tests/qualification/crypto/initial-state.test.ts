@@ -3,8 +3,9 @@ import { assertFreshDiagnosticStores } from '../../../qualification/crypto/diagn
 
 function emptyStore() {
   return {
-    hasIdentityKey: vi.fn(async () => false),
-    getLocalRegistrationId: vi.fn(async () => 0),
+    inspectLocalIdentity: vi.fn(async (): Promise<{ status: 'absent' | 'partial' }> => ({
+      status: 'absent',
+    })),
     getEcSignedPreKey: vi.fn(async () => null),
     getKyberPreKey: vi.fn(async () => null),
     getSessionRecord: vi.fn(async () => null),
@@ -23,8 +24,10 @@ describe('diagnostic initialization', () => {
     const a = emptyStore();
     const b = emptyStore();
     const c = emptyStore();
-    b.getLocalRegistrationId.mockResolvedValueOnce(7);
+    b.inspectLocalIdentity.mockResolvedValueOnce({ status: 'partial' });
     await expect(assertFreshDiagnosticStores(a, b, c)).rejects.toThrow('partially initialized');
+    b.inspectLocalIdentity.mockRejectedValueOnce(new Error('Synthetic read failure'));
+    await expect(assertFreshDiagnosticStores(a, b, c)).rejects.toThrow('Synthetic read failure');
     c.getSessionRecord.mockResolvedValueOnce({} as never);
     await expect(assertFreshDiagnosticStores(a, b, c)).rejects.toThrow('contains a session');
   });

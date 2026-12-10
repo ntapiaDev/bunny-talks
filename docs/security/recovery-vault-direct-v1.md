@@ -1,6 +1,6 @@
 # CRYPTO-008 — Spécification candidate du coffre direct V1
 
-**Retrait en J2-B.** Le code et les exports du coffre direct ont été retirés. Cette référence conserve le format expérimental, les vecteurs et les instructions de reproduction historiques. Les assertions applicables à la cible sont couvertes par le [coffre à deux enveloppes](account-vault-v1.md). [Consolidation J2-B](../development/j2-crypto-foundations.md#reprise-ciblée-de-j2-b)
+**Retrait en J2-B.** Le code et les exports du coffre direct ont été retirés. Cette référence conserve le format expérimental, les vecteurs et les instructions de reproduction historiques. Les assertions applicables à la cible sont couvertes par le [coffre à deux enveloppes](account-vault-v1.md). [Consolidation J2-B](../development/j2-crypto-foundations.md#reprise-historique-ciblée-de-j2-b)
 
 **Statut : format et moteur expérimentaux pour revue ; aucun protocole complet de coffre n'est validé pour la production.** Au jalon CRYPTO-008, le format ci-dessous remplaçait pour les expériences l'enveloppe à deux clés de CRYPTO-006, conservée comme comparaison. Les limites, identifiants, contrats et octets restent candidats ; les modifier exige de régénérer les vecteurs. Les tests des primitives ne valident pas le protocole complet.
 

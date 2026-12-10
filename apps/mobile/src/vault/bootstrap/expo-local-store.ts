@@ -1,10 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { base64ToBytes, bytesToBase64 } from '@open-e2ee/signal-protocol-sdk/encoding';
 import type { ExpoSignalProtocolStore } from '@open-e2ee/signal-protocol-sdk/local/store/expo';
-import { expoStore } from '@open-e2ee/signal-protocol-sdk/local/store/expo';
 import type { SignalProtocolLocalSecretVault } from '@open-e2ee/signal-protocol-sdk/local/vault';
-import { asBase64 } from '@open-e2ee/signal-protocol-sdk/types/utils';
 import { Directory, File } from 'expo-file-system';
 import { readDirectoryAsync } from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
@@ -41,7 +38,7 @@ export function localExpoStorePaths(context: BootstrapStoreContext) {
   // One store per account/device. Changing the supplied vault ID must conflict.
   const scope = bytesToHex(sha256(encoder.encode(JSON.stringify([account, device]))));
   const name = `bunny-local-crypto-${scope}.db`;
-  // OpenE2EE 14.5.0 Expo conventions. Revalidate both slots and suffix on upgrade.
+  // OpenE2EE 15.1.0 Expo conventions. Revalidate both slots and suffix on upgrade.
   return {
     scope,
     name,
@@ -228,6 +225,12 @@ async function openGuardedStore(
     } else if (!coordination.size) {
       throw new ExpoLocalStoreError('FILE');
     }
+    // Discovery only needs the reservation. Load the encrypted store before taking its writer lock.
+    const [{ expoStore }, { base64ToBytes, bytesToBase64 }, { asBase64 }] = await Promise.all([
+      import('@open-e2ee/signal-protocol-sdk/local/store/expo'),
+      import('@open-e2ee/signal-protocol-sdk/encoding'),
+      import('@open-e2ee/signal-protocol-sdk/types/utils'),
+    ]);
     db = await openDatabaseAsync(coordinationName, { useNewConnection: true });
     // Keep the coordination file's writer lock across the fresh reservation commit.
     // This connection closes immediately after the handover to the SDK.

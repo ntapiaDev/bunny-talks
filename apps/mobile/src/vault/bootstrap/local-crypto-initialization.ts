@@ -25,12 +25,8 @@ import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
 import type { SqliteIdentityStore } from '@bunny-talks/crypto-engine/open-e2ee';
 import {
   decodeExportedIdentityKeyPairs,
-  importIdentity,
-  isLocalIdentityAbsent,
-  matchesLocalIdentity,
   prepareImportedIdentity,
   prepareImportedIdentityFromKeyPairs,
-  readLocalIdentity,
 } from '@bunny-talks/crypto-engine/open-e2ee';
 import type { PasswordChange } from '@bunny-talks/validation';
 import { passwordChangeSchema, sessionDtoSchema } from '@bunny-talks/validation';
@@ -472,6 +468,21 @@ function decodeRecoveryIdentity(plaintext: Uint8Array, registrationId: number): 
   }
 }
 
+function matchesLocalIdentity(
+  state: Awaited<ReturnType<SqliteIdentityStore['inspectLocalIdentity']>>,
+  expected: IdentityKeyPair,
+): boolean {
+  if (state.status !== 'complete') return false;
+  const stored = state.identity;
+  return (
+    stored.registrationId === expected.registrationId &&
+    stored.dhKey.publicKey === expected.dhKey.publicKey &&
+    stored.dhKey.privateKey === expected.dhKey.privateKey &&
+    stored.signingKey.publicKey === expected.signingKey.publicKey &&
+    stored.signingKey.privateKey === expected.signingKey.privateKey
+  );
+}
+
 async function completeInitialization(
   store: SqliteIdentityStore,
   context: BootstrapStoreContext,
@@ -479,12 +490,12 @@ async function completeInitialization(
   dependencies: Dependencies,
 ) {
   const existing = await store.getMetadata(initializationMetadataKey);
-  const local = await readLocalIdentity(store);
+  const local = await store.inspectLocalIdentity();
   let pending: string;
   let attempt: Attempt;
   let identity: IdentityKeyPair;
   if (request.mode === 'create') {
-    if (existing !== null || !isLocalIdentityAbsent(local)) {
+    if (existing !== null || local.status !== 'absent') {
       throw new LocalCryptoInitializationError('STATE');
     }
     ({ attempt, identity } = await prepareAttempt(context, request, dependencies));
@@ -502,17 +513,18 @@ async function completeInitialization(
       dependencies.argon2,
     );
   }
-  // Absence here relies on exclusive custody and the SDK's joint write of the keys and ID.
-  // Its public reads also look empty if a raw writer removed only the ID.
-  if (attempt.status === 'pending' && isLocalIdentityAbsent(local)) {
+  if (attempt.status === 'pending' && local.status === 'absent') {
     try {
-      await importIdentity(store, identity, attempt.registrationId);
+      await store.initializeLocalIdentityIfAbsent(identity);
     } catch {
-      // Only a subsequent exact read can establish success after an uncertain import.
+      // The write may already have committed. Decide from storage before proceeding.
     }
-    const observed = await readLocalIdentity(store).catch(() => undefined);
-    if (!observed || !matchesLocalIdentity(observed, identity)) {
+    const observed = await store.inspectLocalIdentity().catch(() => undefined);
+    if (!observed || observed.status === 'absent') {
       throw new LocalCryptoInitializationError('OUTCOME_UNKNOWN');
+    }
+    if (!matchesLocalIdentity(observed, identity)) {
+      throw new LocalCryptoInitializationError('STATE');
     }
   } else if (!matchesLocalIdentity(local, identity)) {
     throw new LocalCryptoInitializationError('STATE');
@@ -521,7 +533,7 @@ async function completeInitialization(
   if (attempt.status === 'pending') await persistAttempt(store, pending, ready);
   if (
     (await store.getMetadata(initializationMetadataKey)) !== ready ||
-    !matchesLocalIdentity(await readLocalIdentity(store), identity)
+    !matchesLocalIdentity(await store.inspectLocalIdentity(), identity)
   ) {
     throw new LocalCryptoInitializationError('STATE');
   }
@@ -609,7 +621,7 @@ async function openLocalCrypto(
 
     async function requireMatchingIdentity(recovered: IdentityKeyPair) {
       lifetime.assertAvailable();
-      if (!matchesLocalIdentity(await readLocalIdentity(store), recovered)) {
+      if (!matchesLocalIdentity(await store.inspectLocalIdentity(), recovered)) {
         throw new LocalCryptoInitializationError('STATE');
       }
     }

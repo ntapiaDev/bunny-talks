@@ -20,7 +20,7 @@ for (const [version, api, keys, storage] of [
     oldKeys as unknown as typeof currentKeys,
     oldStore as unknown as typeof currentStore,
   ],
-  ['14.5.0', currentClient, currentKeys, currentStore],
+  ['15.1.0', currentClient, currentKeys, currentStore],
 ] as const) {
   it(`${version}: characterizes own-device substitution and stale own pins`, async () => {
     const directory = await mkdtemp(join(tmpdir(), 'bunny-own-identity-'));
@@ -127,7 +127,7 @@ for (const [version, api, keys, storage] of [
           ),
         ).rejects.toMatchObject({ name: 'UntrustedIdentityError' });
       }
-      if (version === '14.5.0') {
+      if (version === '15.1.0') {
         const sender = await oldClient.createSignalProtocolClient({
           identity: { userId: 'alice', deviceId: 2 },
           adapters: {
@@ -163,7 +163,7 @@ for (const [version, api, keys, storage] of [
         composite(other),
       );
       // Reproduce the stale own pin through the public store API, without editing SQL tables.
-      if (version === '14.5.0') {
+      if (version === '15.1.0') {
         // Create genuinely stale sessions with 14.4.0 through its public API.
         const legacy = await oldClient.createSignalProtocolClient({
           identity: { userId: 'alice', deviceId: 1 },

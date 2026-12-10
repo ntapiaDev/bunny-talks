@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { fork, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,6 @@ import {
   openAccountVaultWithRecoveryKey,
 } from '@bunny-talks/crypto-backup';
 import { decodeRecoveryPayloadV1, serializeRecoveryPayloadV1 } from '@bunny-talks/crypto-backup';
-import { matchesLocalIdentity, readLocalIdentity } from '@bunny-talks/crypto-engine/open-e2ee';
 import {
   initialBootstrapOperationMetadataKey,
   initializationMetadataKey as key,
@@ -32,7 +31,9 @@ import {
 } from '../../../src/vault/bootstrap/local-crypto-initialization';
 import {
   createNodeInitializationScenario,
+  matchesLocalIdentity,
   readInitializationFields as fields,
+  readLocalIdentity,
 } from './fixtures/local-initialization-scenario';
 import type { nodeInitializationFixture } from './fixtures/node-local-initialization';
 import { context, credentialDescriptor, password } from './fixtures/node-local-initialization';
@@ -51,25 +52,27 @@ function monitor(store: Store, fault: Fault) {
     fault(phase, 'after', next);
     return result;
   });
-  const write = store.storeIdentityKey.bind(store);
-  vi.spyOn(store, 'storeIdentityKey').mockImplementation(async (...input) => {
+  const write = store.initializeLocalIdentityIfAbsent.bind(store);
+  vi.spyOn(store, 'initializeLocalIdentityIfAbsent').mockImplementation(async (...input) => {
     fault('identity', 'before');
-    await write(...input);
+    const result = await write(...input);
     fault('identity', 'after');
+    return result;
   });
   return store;
 }
 
-async function startFixtureProcess(directory: string, phase: Phase | 'busy') {
-  const child = spawn(
-    process.execPath,
-    [
-      fileURLToPath(new URL('./fixtures/local-initialization-interruption.mjs', import.meta.url)),
-      directory,
-      phase,
-    ],
-    { stdio: 'ignore' },
-  );
+const interruptionFixture = fileURLToPath(
+  new URL('./fixtures/local-initialization-interruption.mjs', import.meta.url),
+);
+
+async function startFixtureProcess(
+  directory: string,
+  phase: Phase | 'busy' | 'identity-uncommitted',
+) {
+  const child = spawn(process.execPath, [interruptionFixture, directory, phase], {
+    stdio: 'ignore',
+  });
   return once(child, 'exit');
 }
 
@@ -101,7 +104,10 @@ describe('local cryptographic initialization with SQLCipher', () => {
       dependencies,
     );
 
-  it('resumes an existing V1 journal and its exact registration from SQLCipher', async () => {
+  async function seedBootstrapJournal(
+    status: 'pending' | 'ready',
+    archiveKeys: { version: number; key: Uint8Array }[],
+  ) {
     const identity = { ...(await generateIdentityKeyPair()), registrationId: 41 };
     // Populate the durable V1 state without going through the current initializer.
     const keys = {
@@ -110,7 +116,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       signingPublicKey: base64ToBytes(identity.signingKey.publicKey),
       signingPrivateKey: base64ToBytes(identity.signingKey.privateKey),
     };
-    const encoded = serializeRecoveryPayloadV1({ identity: keys, archiveKeys: [] });
+    const encoded = serializeRecoveryPayloadV1({ identity: keys, archiveKeys });
     if (!encoded.ok) throw new Error(encoded.code);
     const publication = await createAccountVault(
       context,
@@ -127,17 +133,22 @@ describe('local cryptographic initialization with SQLCipher', () => {
     const raw = JSON.stringify({
       version: 1,
       ...context,
-      status: 'ready',
+      status,
       registrationId: identity.registrationId,
       publication: new TextDecoder().decode(publication),
     });
     const store = await fixture.openFreshStore();
     try {
       await store.setMetadata(key, raw);
-      await store.storeIdentityKey(identity, 'aci');
+      if (status === 'ready') await store.storeIdentityKey(identity, 'aci');
     } finally {
       await store.close();
     }
+    return { identity, raw, publication };
+  }
+
+  it('resumes an existing V1 journal and its exact registration from SQLCipher', async () => {
+    const { identity, raw, publication } = await seedBootstrapJournal('ready', []);
     const resumed = await initializeLocalCrypto(
       context,
       { mode: 'resume', access: { type: 'recovery', recoveryKey } },
@@ -152,6 +163,26 @@ describe('local cryptographic initialization with SQLCipher', () => {
     const persisted = await inspect();
     expect(persisted.raw === raw).toBe(true);
     expect(matchesLocalIdentity(persisted.local, identity)).toBe(true);
+  });
+
+  it('refuses archive roots before installing a pending bootstrap identity', async () => {
+    const { raw } = await seedBootstrapJournal('pending', [
+      { version: 1, key: new Uint8Array(32).fill(17) },
+    ]);
+    await expect(
+      initializeLocalCrypto(
+        context,
+        { mode: 'resume', access: { type: 'recovery', recoveryKey } },
+        fixture,
+      ),
+    ).rejects.toMatchObject({ code: 'STATE' });
+    const reopened = await fixture.openExistingStore();
+    try {
+      expect(await reopened.getMetadata(key)).toBe(raw);
+      expect(await reopened.inspectLocalIdentity('aci')).toMatchObject({ status: 'absent' });
+    } finally {
+      await reopened.close();
+    }
   });
 
   it('inspects an interrupted reservation as pending without repairing or replacing it', async () => {
@@ -223,7 +254,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
         });
         const setLogger = store.setLogger.bind(store);
         vi.spyOn(store, 'setLogger').mockImplementation((logger) => {
-          expect(store?.storeIdentityKey).toHaveBeenCalledTimes(1);
+          expect(store?.initializeLocalIdentityIfAbsent).toHaveBeenCalledTimes(1);
           expect(store?.compareAndSetMetadata).toHaveBeenCalledTimes(2);
           setLogger(logger);
         });
@@ -312,14 +343,15 @@ describe('local cryptographic initialization with SQLCipher', () => {
     expect(dependencies.openExistingStore).not.toHaveBeenCalled();
   });
 
-  it.each(['reservation', 'identity', 'ready'] as const)(
-    'reopens after SIGKILL immediately after %s and performs only the missing writes',
+  it.each(['reservation', 'identity-uncommitted', 'identity', 'ready'] as const)(
+    'reopens after SIGKILL at %s and performs only the missing writes',
     async (phase) => {
       const result = await startFixtureProcess(directory, phase);
       expect(result).toEqual([null, 'SIGKILL']);
       const before = await inspect();
       expect(fields(before.raw).status).toBe(phase === 'ready' ? 'ready' : 'pending');
-      expect(before.local.identity !== null).toBe(phase !== 'reservation');
+      const beforeCommit = phase === 'reservation' || phase === 'identity-uncommitted';
+      expect(before.local.identity !== null).toBe(!beforeCommit);
       const writes: Phase[] = [];
       const ready = await resume({
         ...fixture,
@@ -330,7 +362,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       });
       close.push(ready.close);
       expect(writes).toEqual(
-        phase === 'reservation' ? ['identity', 'ready'] : phase === 'identity' ? ['ready'] : [],
+        beforeCommit ? ['identity', 'ready'] : phase === 'identity' ? ['ready'] : [],
       );
       expect(new TextDecoder().decode(ready.publication) === fields(before.raw).publication).toBe(
         true,
@@ -407,8 +439,8 @@ describe('local cryptographic initialization with SQLCipher', () => {
             if (unreadable) throw new Error('Synthetic lost connection');
             return metadata(name);
           });
-          const identity = store.getIdentityKey.bind(store);
-          vi.spyOn(store, 'getIdentityKey').mockImplementation(async (type) => {
+          const identity = store.inspectLocalIdentity.bind(store);
+          vi.spyOn(store, 'inspectLocalIdentity').mockImplementation(async (type) => {
             if (unreadable) throw new Error('Synthetic lost connection');
             return identity(type);
           });
@@ -622,7 +654,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
             async openExistingStore() {
               const opened = await fixture.openExistingStore();
               if (scenario === 'read failure')
-                vi.spyOn(opened, 'getIdentityKey').mockRejectedValueOnce(
+                vi.spyOn(opened, 'inspectLocalIdentity').mockRejectedValueOnce(
                   new Error('Synthetic read failure'),
                 );
               return opened;
@@ -794,34 +826,27 @@ describe('local cryptographic initialization with SQLCipher', () => {
     expect(after.local.registrationId).toBe(registrationId);
   }, 15000);
 
-  it('characterizes hidden pending keys after a raw writer removes the registration ID', async () => {
+  it('preserves pending keys whose registration ID is missing', async () => {
     expect(await startFixtureProcess(directory, 'reservation')).toEqual([null, 'SIGKILL']);
     const store = await fixture.openExistingStore();
-    const empty = await readLocalIdentity(store);
+    expect(await store.inspectLocalIdentity()).toEqual({ status: 'absent' });
     const reservation = await store.getMetadata(key);
     const foreign = { ...(await generateIdentityKeyPair()), registrationId: 59 };
     await store.storeIdentityKey(foreign, 'aci');
-    expect(matchesLocalIdentity(await readLocalIdentity(store), foreign)).toBe(true);
-    // This store access deliberately violates the exclusive writer contract.
     await store.deleteMetadata('registrationId:aci');
-    const hidden = await readLocalIdentity(store);
-    expect(
-      hidden.identity === empty.identity &&
-        hidden.hasIdentity === empty.hasIdentity &&
-        hidden.registrationId === empty.registrationId,
-    ).toBe(true);
-    expect(empty).toEqual({ identity: null, hasIdentity: false, registrationId: 0 });
-    expect((await store.getMetadata(key)) === reservation).toBe(true);
+    expect(await store.inspectLocalIdentity()).toEqual({ status: 'partial' });
     await store.close();
 
-    const ready = await resume();
-    close.push(ready.close);
-    const after = await readLocalIdentity(ready.storage);
-    expect(after.identity?.dhKey.publicKey !== foreign.dhKey.publicKey).toBe(true);
-    expect(after.registrationId).toBe(fields(reservation).registrationId);
-    expect(new TextDecoder().decode(ready.publication) === fields(reservation).publication).toBe(
-      true,
-    );
+    await expect(resume()).rejects.toMatchObject({ code: 'STATE' });
+    const reopened = await fixture.openExistingStore();
+    try {
+      expect((await reopened.getMetadata(key)) === reservation).toBe(true);
+      expect(await reopened.inspectLocalIdentity()).toEqual({ status: 'partial' });
+      await reopened.setLocalRegistrationId(foreign.registrationId, 'aci');
+      expect(matchesLocalIdentity(await readLocalIdentity(reopened), foreign)).toBe(true);
+    } finally {
+      await reopened.close();
+    }
   }, 15000);
 
   it('blocks replacement, reset and metadata paths and allows real sessions and prekeys', async () => {
@@ -843,6 +868,8 @@ describe('local cryptographic initialization with SQLCipher', () => {
       () => storage.completeReceiveWork('work', 1, [{ key, value: null }]),
     ])
       await expect(call()).rejects.toThrow('Local identity store access denied');
+    expect(Reflect.get(storage, 'initializeLocalIdentityIfAbsent')).toBeUndefined();
+    expect(Reflect.get(storage, 'inspectLocalIdentity')).toBeUndefined();
     expect(Reflect.get(storage, 'close')).toBeUndefined();
     expect(Reflect.get(storage, 'storage')).toBeUndefined();
     expect(await storage.listMetadataKeys?.({ prefix: key })).toEqual([]);
@@ -962,6 +989,61 @@ describe('local cryptographic initialization with SQLCipher', () => {
     });
     expect(await afterLostResponse.read()).toBe(nextOperation);
   });
+  it('does not replace the identity when two processes compete for the same empty store', async () => {
+    const empty = await fixture.openFreshStore();
+    await empty.close();
+    const candidates = [
+      { ...(await generateIdentityKeyPair()), registrationId: 41 },
+      { ...(await generateIdentityKeyPair()), registrationId: 42 },
+    ] as const;
+    const racers = candidates.map((candidate) => {
+      const child = fork(interruptionFixture, [directory, 'competing-open'], { timeout: 8000 });
+      return { candidate, child, exited: once(child, 'exit') };
+    });
+    try {
+      const signal = AbortSignal.timeout(6000);
+      const nextMessage = async ({ child }: (typeof racers)[number]) =>
+        (await once(child, 'message', { signal }))[0];
+      expect(await Promise.all(racers.map(nextMessage))).toEqual(['ready', 'ready']);
+
+      const responses = racers.map(nextMessage);
+      for (const { child, candidate } of racers) child.send(candidate);
+      const states = await Promise.all(responses);
+      expect(states.every((state) => state === 'created' || state === 'busy')).toBe(true);
+      expect(states.filter((state) => state === 'created').length).toBeLessThanOrEqual(1);
+      const winner = states.indexOf('created');
+      process.stdout.write(`Concurrent SQLCipher opens: ${states.join(', ')}\n`);
+      racers[winner]?.child.send('close');
+      expect(await Promise.all(racers.map(({ exited }) => exited))).toEqual([
+        [0, null],
+        [0, null],
+      ]);
+
+      const reopened = await fixture.openExistingStore();
+      try {
+        if (winner === -1) {
+          expect(await reopened.inspectLocalIdentity()).toEqual({ status: 'absent' });
+          expect(await reopened.initializeLocalIdentityIfAbsent(candidates[0])).toBe('created');
+        }
+        expect(
+          await reopened.initializeLocalIdentityIfAbsent(candidates[winner === 1 ? 0 : 1]),
+        ).toBe('complete');
+        const expected = candidates[winner === 1 ? 1 : 0];
+        expect(await reopened.inspectLocalIdentity()).toEqual({
+          status: 'complete',
+          identity: expected,
+        });
+      } finally {
+        await reopened.close();
+      }
+    } finally {
+      for (const { child } of racers) {
+        if (child.exitCode === null && child.signalCode === null) child.kill();
+      }
+      await Promise.allSettled(racers.map(({ exited }) => exited));
+    }
+  }, 10000);
+
   it('refuses an already owned store without closing it or releasing the legitimate owner', async () => {
     let owned!: Store;
     const ready = await create({

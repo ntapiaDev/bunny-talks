@@ -1,24 +1,24 @@
-# ADR-003 — Évaluation d'OpenE2EE 14.4.0
+# ADR-003 — Évaluation et choix expérimental d’OpenE2EE
 
-**Fondations indépendantes de J2-B acceptées après revue de `e267f449d21f6ebd951193f7533ab9e4462891a2`.** L’acceptation complète de J2-B reste en attente. OpenE2EE 14.5.0 reste temporairement la version expérimentale active et l’adoption de 15.1.0 reste suspendue. La politique de sécurité amont réserve les correctifs à la ligne la plus récente. La perte de session bloque la viabilité de la messagerie. SEC-CRYPTO-002 reste ouvert et la primitive publique reste privilégiée pour consolider l’import d’identité. Les deux rapports amont restent à transmettre par le développeur. Correctif local, fork, API privée et changement de moteur requièrent un arbitrage distinct. [Périmètre accepté et blocages](../../development/j2-crypto-foundations.md#corrections-ciblées-avant-acceptation-des-fondations) · [Politique de sécurité amont](https://github.com/open-e2ee/signal-protocol-js/blob/main/SECURITY.md)
+**Candidate expérimentale retenue pour J2-D.** À l’acceptation de J2-C, le développeur confirme OpenE2EE 15.1.0 avec le patch pnpm SQLite temporaire, l’archive indépendante du moteur, le relais sous maîtrise de Bunny Talks et la stratégie de remplacement du moteur. La hiérarchie d’archive reste candidate jusqu’aux arbitrages de J5. Les résultats Node et les conditions de retrait du patch figurent dans le plan J2. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts avant production. [Acceptation et preuves de C](../../development/j2-crypto-foundations.md#j2-c--composition-et-viabilité-expérimentale)
 
-**Contrôle J2-B du 10 décembre 2026.** L’évaluation de 15.1.0 a été autorisée, puis l’adoption suspendue après perte d’un record de session sur archivage sans remplacement, également reproduite sur 14.5.0. La version expérimentale active reste 14.5.0 dans son périmètre. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et les verrous de qualification s’appliquent. [Preuves et arbitrage moteur](../../development/j2-crypto-foundations.md#contrôle-node-de-j2-b-et-décision-de-migration) · [Modèle de confiance V1](002-shared-identity.md#décision)
+**Contrôle historique J2-B du 10 décembre 2026.** Le développeur avait suspendu l’adoption de 15.1.0 officielle après la perte d’un record de session sur archivage sans remplacement, également reproduite sur 14.5.0. La version expérimentale était alors 14.5.0. [Preuves et arbitrage moteur](../../development/j2-crypto-foundations.md#contrôle-node-de-j2-b-et-décision-de-migration) · [Modèle de confiance V1](002-shared-identity.md#décision)
 
-**Décision du 27 novembre 2026.** La revue indépendante de la révision `23afdd8e7bcde632d394fa568918b1e8599c179e` a accepté le rapport d’évaluation de 15.0.0. Bunny Talks conserve **OpenE2EE 14.5.0 comme version expérimentale active** et diffère la migration vers 15.0.0. Une reprise de la migration demandera une décision distincte. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants avant production. Le verrou iOS reste fermé. [Rapport d’évaluation](../../development/open-e2ee-15-evaluation.md).
+**Décision historique du 27 novembre 2026.** La revue indépendante de la révision `23afdd8e7bcde632d394fa568918b1e8599c179e` a accepté le rapport d’évaluation de 15.0.0. Cette décision avait maintenu 14.5.0 comme version expérimentale et différé la migration vers 15.0.0. [Rapport d’évaluation](../../development/open-e2ee-15-evaluation.md).
 
 **Actualisation du 14 novembre 2026 :** migration expérimentale Node vers OpenE2EE 14.5.0 autorisée et réalisée. Le [rapport de migration](../../development/open-e2ee-14-5-migration.md) distingue les tests adversariaux, la compatibilité SQLCipher et les limites restantes. Les constats 14.4.0 ci-dessous restent historiques. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts.
 
 **Résultats postérieurs à l’évaluation Node.** Les [diagnostics Android/Hermes 14.5.0](../../development/mobile-open-e2ee-qualification.md) et leurs [prérequis](../../development/mobile-qualification-prerequisites.md) complètent l’évaluation. [B1](../../development/android-crypto-isolation-b1.md) a ensuite établi la réouverture après arrêt forcé sur le même état synthétique Android, avec les limites de qualification du rapport.
 
-**Statut au 14 novembre 2026 : recommandation B retenue pour l'évaluation** — poursuivre provisoirement les expériences avec OpenE2EE, désormais en 14.5.0 ; aucun choix de production définitif. Le POC multi-appareils est terminé et validé au niveau expérimental sous Node ; aucune validation de production n'en découle.
+**Statut historique au 14 novembre 2026.** La recommandation B avait prolongé les essais sous 14.5.0. Le POC multi-appareils avait été validé au niveau expérimental sous Node.
 
 ## Contexte
 
 Le projet examine les capacités du SDK pour le modèle multi-appareils et la récupération.
 
-## Proposition
+## Proposition initiale
 
-Isoler OpenE2EE dans `crypto-engine` et vérifier ses API publiques, son comportement et sa compatibilité mobile avant toute décision de production.
+L’évaluation initiale visait à isoler OpenE2EE dans `crypto-engine` et à vérifier ses API publiques, son comportement et sa compatibilité mobile avant toute décision de production.
 
 ## Conditions pour la messagerie et les consommateurs concurrents
 
@@ -36,11 +36,11 @@ Libsignal offre un moteur officiel utilisé par Signal, mais les usages tiers ne
 
 ## Conséquences
 
-Les essais doivent rester réutilisables et couvrir les pannes. La cohérence d'une paire de clés ne prouve pas l'authenticité de sa provenance. Les divergences de bornes de registration ID et la compatibilité native restent à résoudre.
+Les essais doivent rester réutilisables et couvrir les pannes. La cohérence d'une paire de clés ne prouve pas l'authenticité de sa provenance. L’initialisation intégrée vérifie les bornes du registration ID. La compatibilité native de la candidate relève de J2-D.
 
 L'examen de CRYPTO-002 ne démontre pas d'import conditionnel atomique avec les API publiques `IdentityKeyStore`. La préparation d'une identité ne constitue pas un import, et le comportement des stores SQLite et clé-valeur pour l'identifiant local doit être testé séparément.
 
-## Éléments et limites de l'évaluation
+## Éléments et limites de l'évaluation initiale
 
 Les API publiques permettent l'export des deux paires d'identité et leur import avec un registration ID propre à l'appareil. Sous Node, les tests démontrent cet import, sa persistance SQLCipher et des échanges réels entre trois clients, y compris le fanout public vers deux appareils partageant l'identité. La révocation et la production gardent les limites décrites ci-dessous. Le bundle d'identité exclut les sessions, préclés et messages ; il ne restaure pas l'historique à lui seul. Les données de sessions conservées et l'archive requièrent des traitements distincts.
 
@@ -52,25 +52,25 @@ Deux anomalies ont été caractérisées dans les limites décrites ci-dessous :
 
 Avant production : résoudre SEC-CRYPTO-002/003, concevoir le coffre et l'archive, valider les parcours sur les appareils réels, examiner les licences et la chaîne de dépendances, assurer des tests et une stratégie de migration, puis obtenir une revue cryptographique indépendante du système livré.
 
-## Import concurrent : options étudiées
+## Import concurrent : options historiques étudiées
 
-Aucune solution de production n'est encore retenue pour SEC-CRYPTO-002 : le contrat public du store SDK ne permet pas de composer la vérification d'absence et `storeIdentityKey` dans une même transaction. Trois pistes restent à évaluer :
+Le contrat public du store SDK ne permettait pas de composer la vérification d’absence et `storeIdentityKey` dans une même transaction. Trois pistes avaient été étudiées avant l’adoption du patch expérimental.
 
 - **A — SQLite contrôlé par Bunny Talks.** Une création conditionnelle et l'écriture de l'identité avec son registration ID pourraient partager une transaction durable, avec contrainte d'unicité entre processus. Les stores SQLite du SDK n'exposent toutefois ni leur transaction ni leur schéma comme contrat public ; les manipuler directement serait fragile. Une implémentation de store compatible et une intégration SQLCipher Node et Expo seraient à construire et à tester. Tous les écrivains devraient l'utiliser.
 - **B — Store provisoire puis publication exclusive.** Les API SDK permettent d'ouvrir un store sous un nom distinct ; l'identité et son registration ID y bénéficient de la transaction SQLite propre au SDK. Elles ne fournissent pas de publication atomique interprocessus d'un store avec son entrée de coffre. Un registre applicatif durable avec création conditionnelle, des noms uniques et une procédure de reprise seraient nécessaires. Il faudrait traiter les fichiers SQLite et leurs journaux, la clé du coffre, les ressources orphelines et les accès simultanés. Les garanties Expo et l'empêchement des écritures hors coordination restent à démontrer.
 - **C — Adaptateur conforme aux interfaces publiques.** Un store ou adaptateur applicatif pourrait centraliser l'identité et proposer une création conditionnelle dans un backend transactionnel. Un simple verrou JavaScript ne protège ni les autres processus ni les écritures directes au store sous-jacent. La délégation des autres méthodes du SDK, les opérations composées et les exigences de conformité doivent être démontrées ; le backend clé-valeur public dispose d'un `atomicWrite` conditionnel, mais le store SDK existant ne compose pas les deux écritures d'identité et de registration ID dans cette opération publique. Le kit de conformité du SDK aide à tester un store personnalisé sans couvrir tous les comportements.
 
-Une création conditionnelle doit refuser ou traiter explicitement l'identité déjà présente et coordonner tous les écrivains ; sa résistance aux interruptions et sa compatibilité mobile exigent des tests réels. Un chiffrement de base, une transaction SQLite et une exclusion entre processus sont trois garanties distinctes. Privilégier l'étude d'une primitive publique fournie par OpenE2EE ; si elle n'est pas disponible, comparer les autres options et leurs garanties avant toute décision d'architecture, sans présumer qu'un adaptateur complet est nécessaire.
+Une création conditionnelle doit refuser ou traiter explicitement l'identité déjà présente et coordonner tous les écrivains ; sa résistance aux interruptions et sa compatibilité mobile exigent des tests réels. Un chiffrement de base, une transaction SQLite et une exclusion entre processus sont trois garanties distinctes. L’étude privilégiait une primitive publique fournie par OpenE2EE pour éviter de remplacer le store.
 
 ## Périmètre clarifié de CRYPTO-002
 
-Pour une initialisation vierge ou une récupération explicite, `importIdentity` refuse toute identité déjà détectée, écrit dans un store SQLite public puis vérifie la relecture. La connexion classique ne doit pas réimporter l'identité. Cette protection contre un remplacement accidentel n'est pas une création conditionnelle atomique : seuls les appels à cette fonction partageant la même instance sont sérialisés localement. Le contrôle des autres écrivains, la reprise après panne et l'authentification restent nécessaires avant la production. La comparaison des trois approches ci-dessus reste pertinente pour ces garanties supplémentaires.
+Historiquement, `importIdentity` sérialisait ses appels sur une même instance et relisait l’identité après écriture. Cette fonction a été retirée. La candidate actuelle utilise l’inspection physique et la création conditionnelle du patch SQLite sous garde applicative. Les garanties de production restent à qualifier. [Candidate intégrée](../../development/j2-crypto-foundations.md#j2-b3--état-de-la-candidate-intégrée)
 
 CRYPTO-002 démontre un import et une persistance après réouverture avec SQLCipher sous Node dans les conditions des tests. Il ne valide ni le modèle multi-appareils ni les parcours complets d'association et de récupération.
 
-**Initialisation locale du premier appareil.** La revue de l’étape 1 (`47a65852e1d458b4e2d64a545fd198a74069c00b`) a accepté la combinaison suivante. Bunny Talks choisit le contexte et possède l’ouverture, l’écriture et la fermeture du store SQLCipher. Sur un store neuf réservé, un CAS écrit la tentative `pending` et les octets du coffre V1 avant la transaction identité/registration ID. Une reprise authentifie le coffre et compare l’identité exacte. Sous garde exclusive et avec l’écriture jointe du SDK, les lectures d’absence autorisent l’import dans le store réservé. La reprise confirme `ready` par relecture. Le client reçoit ensuite une vue à opérations explicites qui bloque les mutations de l’identité, des deux clés de registration ID du SDK et de la tentative, y compris dans les lots de métadonnées. Ces conventions sont à revalider à chaque mise à jour du SDK.
+**Initialisation historique du premier appareil.** La revue de l’étape 1 (`47a65852e1d458b4e2d64a545fd198a74069c00b`) a accepté la combinaison suivante. Bunny Talks choisit le contexte et possède l’ouverture, l’écriture et la fermeture du store SQLCipher. Sur un store neuf réservé, un CAS écrit la tentative `pending` et les octets du coffre V1 avant la transaction identité/registration ID. Une reprise authentifie le coffre et compare l’identité exacte. Sous garde exclusive et avec l’écriture jointe du SDK, les lectures d’absence autorisent l’import dans le store réservé. La reprise confirme `ready` par relecture. Le client reçoit ensuite une vue à opérations explicites qui bloque les mutations de l’identité, des deux clés de registration ID du SDK et de la tentative, y compris dans les lots de métadonnées. Ces conventions sont à revalider à chaque mise à jour du SDK.
 
-`nodeStore` exclut les ouvertures concurrentes. Le CAS porte uniquement sur la métadonnée, et un écrivain qui possède l’instance brute conserve le pouvoir de remplacement prévu par `storeIdentityKey`. S’il supprime le registration ID seul, les lectures publiques peuvent masquer les paires existantes. Une reprise `pending` peut alors les remplacer, comme reproduit hors garde sous Node. SQLCipher protège la métadonnée dans le même fichier. Une restauration de ce fichier peut ramener l’ensemble à un état antérieur. Les ouvertures, interruptions aux frontières des appels et refus sont exercés avec la composition Node. Les preuves 3C4 sur Android Debug avec Hermes embarqué couvrent la création vierge avec coordination Expo, une reprise après réservation persistée et un refus d’ouverture `FILE`. Les pannes en cours d’écriture, l’invalidation réelle du Keystore, l’exclusion interprocessus générale et les garanties d’autorisation serveur en production restent ouvertes. [Initialisation et preuves](../../development/mobile-qualification-prerequisites.md#résultats-de-la-candidate-embarquée)
+`nodeStore` exclut les ouvertures concurrentes. Le CAS porte uniquement sur la métadonnée, et un écrivain qui possède l’instance brute conserve le pouvoir de remplacement prévu par `storeIdentityKey`. S’il supprime le registration ID seul, les lectures publiques peuvent masquer les paires existantes. L’ancienne reprise `pending` pouvait alors les remplacer, comme reproduit hors garde sous Node. SQLCipher protège la métadonnée dans le même fichier. Une restauration de ce fichier peut ramener l’ensemble à un état antérieur. Les ouvertures, interruptions aux frontières des appels et refus sont exercés avec la composition Node. Les preuves 3C4 sur Android Debug avec Hermes embarqué couvrent la création vierge avec coordination Expo, une reprise après réservation persistée et un refus d’ouverture `FILE`. Les pannes en cours d’écriture, l’invalidation réelle du Keystore, l’exclusion interprocessus générale et les garanties d’autorisation serveur en production restent ouvertes. [Initialisation et preuves](../../development/mobile-qualification-prerequisites.md#résultats-de-la-candidate-embarquée)
 
 ## SEC-CRYPTO-002 — Garantie obligatoire avant production
 
@@ -84,7 +84,7 @@ Avant utilisation en production, démontrer :
 4. Des tests de concurrence et d'intégration sur les backends réellement utilisés.
 5. Une gestion cohérente des états partiellement initialisés.
 
-Étudier en priorité l'obtention d'une primitive publique adaptée dans OpenE2EE. Si elle n'est pas disponible, conserver l'option d'un adaptateur transactionnel conforme aux interfaces publiques ; sa réalisation exige une décision d'architecture supplémentaire.
+Le patch temporaire fournit ces opérations dans le store SQLite de la candidate. Une primitive officielle pourra le remplacer après vérification des garanties et des conditions de retrait. [Critères et preuves J2-B](../../development/j2-crypto-foundations.md#critères-dacceptation-de-j2-b-et-preuves)
 
 ## CRYPTO-003 — Transfert d'identité en évaluation
 

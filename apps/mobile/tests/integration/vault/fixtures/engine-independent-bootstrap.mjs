@@ -111,6 +111,8 @@ const encoded = serializeRecoveryPayloadV1({ identity, archiveKeys: [] });
 assert(encoded.ok);
 let counter = 0;
 const descriptor = { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) };
+const { verifyArchiveWitness } = await import('./archive-witness.mjs');
+await verifyArchiveWitness(identity, vector, descriptor, recoveryKey);
 const publication = await createAccountVault(
   vector.context,
   vector.password,

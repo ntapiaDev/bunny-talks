@@ -263,6 +263,30 @@ describe('mobile architecture boundaries', () => {
       'expo',
       './src/product/App',
     ]);
+    expect(imports(path.join(qualification, 'crypto/ios-entry.tsx'), false)[0]).toBe(
+      '../../src/shared/crypto/random-provider',
+    );
+  });
+  it('keeps the SDK and native KDF out of eager session and reservation imports', () => {
+    const visited = new Set();
+    function visit(file) {
+      if (visited.has(file)) return;
+      visited.add(file);
+      imports(file, false, true, (specifier, declaration) => {
+        if (
+          ts.isCallExpression(declaration) &&
+          declaration.expression.kind === ts.SyntaxKind.ImportKeyword
+        )
+          return;
+        expect(specifier, file).not.toMatch(
+          /^(?:@open-e2ee\/|@sonnetstationsolutions\/expo-argon2|@bunny-talks\/open-e2ee-14-4)/u,
+        );
+        const target = localTarget(file, specifier);
+        if (workspaceFiles.has(target)) visit(target);
+      });
+    }
+    visit(bootstrapFacade);
+    visit(path.join(bootstrapDirectory, 'expo-local-store.ts'));
   });
   it('keeps the bootstrap workflow and raw identity validation independent of OpenE2EE', () => {
     const backup = path.join(packages, 'crypto', 'backup', 'src');

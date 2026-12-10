@@ -351,7 +351,7 @@ Responsabilité :
 - Gestion des sessions.
 - Encapsulation du SDK choisi.
 
-La racine de `crypto-engine` expose la validation des paires brutes. L’entrée `/open-e2ee` porte l’adaptation au SDK 14.5.0. Les types et formats de stockage liés au SDK restent expérimentaux. [Entrées du moteur](decisions/001-crypto-packages.md#entrées-du-moteur-acceptées-au-lot-5) · [Conditions avant la messagerie et tout nouveau consommateur Argon2id concurrent](decisions/003-open-e2ee-evaluation.md#conditions-pour-la-messagerie-et-les-consommateurs-concurrents)
+La racine de `crypto-engine` expose la validation des paires brutes. L’entrée `/open-e2ee` porte l’adaptation à la candidate expérimentale de l’[ADR-003](decisions/003-open-e2ee-evaluation.md). Les types et formats de stockage liés au SDK restent expérimentaux. [Entrées du moteur](decisions/001-crypto-packages.md#entrées-du-moteur-acceptées-au-lot-5) · [Conditions avant la messagerie et tout nouveau consommateur Argon2id concurrent](decisions/003-open-e2ee-evaluation.md#conditions-pour-la-messagerie-et-les-consommateurs-concurrents)
 
 ### `crypto/storage`
 

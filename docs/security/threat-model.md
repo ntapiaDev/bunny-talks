@@ -330,7 +330,7 @@ Protections attendues :
 - Vérification de l'identité des appareils.
 - Gestion des changements de clés et des révocations.
 
-OpenE2EE 14.5.0 est le moteur actuellement évalué pour le prototype, selon la recommandation B : poursuivre provisoirement les expériences sous conditions. Aucun choix définitif de protocole ou de moteur pour la production n'a été approuvé. Voir [ADR-003](../architecture/decisions/003-open-e2ee-evaluation.md).
+Le prototype utilise la candidate expérimentale maintenue dans l’ADR-003. Le choix de production dépend des preuves natives, de la restauration de l’archive indépendante, du relais sous maîtrise Bunny Talks et de la revue de sécurité. [ADR-003](../architecture/decisions/003-open-e2ee-evaluation.md)
 
 ### 6.3. Médias
 
