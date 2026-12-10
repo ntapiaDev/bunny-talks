@@ -16,7 +16,7 @@ export class Database implements OnModuleDestroy {
       adapter: new PrismaPg(
         {
           connectionString: url.toString(),
-          options: `-c search_path=${schema}`,
+          options: `-c search_path=${schema} -c TimeZone=UTC`,
           application_name: 'bunny-talks-http',
           max: 8,
           connectionTimeoutMillis: 2000,

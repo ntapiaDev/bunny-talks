@@ -5,8 +5,10 @@ import type { Prisma, PrismaClient } from '../../../generated/prisma/client.js';
 import { AuthenticationError } from '../../auth/authentication-error.js';
 import { readCredentialDescriptor, sameCredentialDescriptor } from '../../auth/credential-v1.js';
 import { PasswordVerifierError, verifyCredentialSecret } from '../../auth/password-verifier.js';
+import { databaseSessionTime } from '../../auth/sessions/postgres-session-lock.js';
 import { PostgresSessionRepository } from '../../auth/sessions/postgres-session-repository.js';
 import { requireSessionInTransaction } from '../../auth/sessions/session-authentication.js';
+import { deviceIsUsable, sessionIsActive } from '../../auth/sessions/session-lifecycle.js';
 import {
   parseOpaqueToken,
   parseSessionToken,
@@ -124,16 +126,13 @@ export class PostgresInitialDeviceBootstrap {
             const now = current.now;
             await this.requireVerifiedAccount(tx, accountId, now);
             const credential = await tx.passwordCredential.findUnique({ where: { accountId } });
-            const verifiedAt = this.now();
             if (
               current.deviceId !== session.deviceId ||
               current.id !== input.originSessionId ||
               !credential ||
               !sameCredentialDescriptor(readCredentialDescriptor(credential), input.descriptor) ||
               credential.verifier !== before.verifier ||
-              credential.revision !== before.revision ||
-              verifiedAt < startedAt ||
-              verifiedAt.getTime() - startedAt.getTime() >= 300000
+              credential.revision !== before.revision
             )
               throw new InitialBootstrapError('INVALID_AUTHENTICATION');
 
@@ -150,6 +149,12 @@ export class PostgresInitialDeviceBootstrap {
               installation.hash.fill(0);
             }
             const previous = await this.readReceipt(tx, operation, current.deviceId, current.id);
+            const requireFreshProof = () => {
+              const age = this.now().getTime() - startedAt.getTime();
+              if (age < 0 || age >= 300_000)
+                throw new InitialBootstrapError('INVALID_AUTHENTICATION');
+            };
+            requireFreshProof();
             if (previous.status !== 'unknown') return previous;
             if (reservation.lease) {
               const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -163,6 +168,13 @@ export class PostgresInitialDeviceBootstrap {
             if (current.device.authorizedAt !== null)
               throw new InitialBootstrapError('NOT_ELIGIBLE');
             const result = await this.vault.executeInTransaction(tx, operation);
+            const commitTime = this.clock?.() ?? (await databaseSessionTime(tx));
+            requireFreshProof();
+            if (
+              !sessionIsActive(current, commitTime) ||
+              !deviceIsUsable(current.device, commitTime)
+            )
+              throw new InitialBootstrapError('INVALID_AUTHENTICATION');
             if (result.status === 'committed') {
               if (now > current.lastSeenAt) {
                 await tx.session.update({ where: { id: current.id }, data: { lastSeenAt: now } });

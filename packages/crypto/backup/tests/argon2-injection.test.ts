@@ -15,6 +15,11 @@ const encoder = new TextEncoder();
 const context = { account: 'native-vault-diagnostic', vaultId: 'AAECAwQFBgcICQoLDA0ODw' };
 const recovery = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
 const password = 'public native vault password';
+const descriptor = JSON.stringify({
+  version: 1,
+  profile: 'argon2id-64m-t3-p4-v19',
+  salt: JSON.parse(JSON.parse(nativeVector.publication).passwordEnvelope).header.salt,
+});
 describe('explicit Argon2 injection', () => {
   it('routes creation, both rewrap paths and their internal checks through one provider', async () => {
     let calls = 0;
@@ -28,12 +33,14 @@ describe('explicit Argon2 injection', () => {
     let counter = 0;
     const random = {
       async fill(b: Uint8Array) {
+        if (counter === 32) counter += 16;
         for (let i = 0; i < b.length; i++) b[i] = counter++ % 256;
       },
     };
     const publication = await createAccountVault(
       context,
       password,
+      descriptor,
       recovery,
       encoder.encode('public native vault payload'),
       random,
@@ -85,6 +92,7 @@ describe('explicit Argon2 injection', () => {
     const publication = await createAccountVault(
       context,
       password,
+      descriptor,
       recovery,
       new Uint8Array(1),
       random,
@@ -123,6 +131,7 @@ describe('explicit Argon2 injection', () => {
       createAccountVault(
         context,
         password,
+        descriptor,
         recovery,
         new Uint8Array(1),
         {

@@ -39,6 +39,11 @@ const coordinationName = 'bunny-local-crypto-reservations.db';
 type OpenFailure = ExpoLocalStoreError['code'] | 'FOREIGN' | null;
 
 const password = 'Public synthetic first-device qualification password';
+const credentialDescriptor = JSON.stringify({
+  version: 1,
+  profile: 'argon2id-64m-t3-p4-v19',
+  salt: 'AAAAAAAAAAAAAAAAAAAAAA',
+});
 const keyOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 const processToken = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
 const encoder = new TextEncoder();
@@ -234,7 +239,7 @@ async function useComposition(
     return await initializeLocalCryptoForQualification(
       contextFor(scenario),
       mode === 'create'
-        ? { mode, password, recoveryKey }
+        ? { mode, password, recoveryKey, credentialDescriptor }
         : {
             mode: 'resume',
             access:

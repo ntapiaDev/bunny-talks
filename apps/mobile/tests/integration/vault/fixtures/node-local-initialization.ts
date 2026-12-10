@@ -10,6 +10,11 @@ export const context = {
   vaultId: 'AQEBAQEBAQEBAQEBAQEBAQ',
 };
 export const password = 'synthetic first-device password';
+export const credentialDescriptor = JSON.stringify({
+  version: 1,
+  profile: 'argon2id-64m-t3-p4-v19',
+  salt: 'AAAAAAAAAAAAAAAAAAAAAA',
+});
 
 export const random: CryptographicRandomSource = {
   async fill(bytes) {

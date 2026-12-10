@@ -684,6 +684,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
         vaultId: context.vaultId,
         publicationBytes: ready.bootstrap.publication,
         password,
+        credentialDescriptor: JSON.stringify(descriptor),
       }),
     ).rejects.toMatchObject({ code: 'ACCESS' });
     const divergentPublication = Uint8Array.from(ready.bootstrap.publication);
@@ -694,6 +695,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
         vaultId: context.vaultId,
         publicationBytes: divergentPublication,
         password,
+        credentialDescriptor: JSON.stringify(descriptor),
       }),
     ).rejects.toMatchObject({ code: 'ACCESS' });
     expect(argon2.derive).toHaveBeenCalledTimes(1);
@@ -705,6 +707,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
         vaultId: context.vaultId,
         publicationBytes: ready.bootstrap.publication,
         password: 'synthetic incompatible password',
+        credentialDescriptor: JSON.stringify(descriptor),
       }),
     ).rejects.toMatchObject({ code: 'ACCESS' });
     expect(argon2.derive).toHaveBeenCalledTimes(2);

@@ -264,6 +264,8 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
         ).rejects.toThrow('OUTCOME_UNKNOWN'),
       ]);
       expect(results[0]).toMatchObject({ status: 'committed', cas: { credentialRevision: '2' } });
+      now = grant.expiresAt.getTime();
+      expect(now).toBeLessThan(Date.parse(actor.receipt.session.expiresAt));
       expect(await service.readPasswordChange(actor.access, f.change)).toEqual(results[0]);
       expect(await sessions.readWithCredentialRevision(otherDevice.access)).toMatchObject({
         credentialRevision: '2',
@@ -330,6 +332,54 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
       await service.preparePasswordChange(actor.access, { ...f.change, currentSecret, newSecret }),
     ).toEqual({ status: 'expired' });
   });
+
+  it.each(['grant', 'session'] as const)(
+    'rolls back the vault, consumption and receipt if the %s expires during the mutation',
+    async (expiring) => {
+      const f = await derived();
+      const actor = await f.issue();
+      const sessionDeadline = Date.parse(actor.receipt.session.expiresAt);
+      if (expiring === 'session') now = sessionDeadline - 60_000;
+      const prepared = await service.preparePasswordChange(actor.access, {
+        ...f.change,
+        currentSecret,
+        newSecret,
+      });
+      if (prepared.status !== 'prepared' || !('grant' in prepared))
+        throw new Error('Expected initial grant');
+      const grantDeadline = prepared.expiresAt.getTime();
+      const deadline = expiring === 'grant' ? grantDeadline : sessionDeadline;
+      expect(deadline).toBeLessThan(expiring === 'grant' ? sessionDeadline : grantDeadline);
+      const before = await snapshot(f.account);
+      const execute = vault.executeInTransaction.bind(vault);
+      const trigger = vi
+        .spyOn(vault, 'executeInTransaction')
+        .mockImplementationOnce(async (...args) => {
+          const result = await execute(...args);
+          expect(result.status).toBe('committed');
+          now = deadline;
+          return result;
+        });
+      try {
+        await expect(
+          service.commitPasswordChange(actor.access, prepared.grant, f.change),
+        ).rejects.toThrow(expiring === 'grant' ? 'INVALID_GRANT' : 'INVALID_SESSION');
+        expect(trigger).toHaveBeenCalledOnce();
+        expect(await snapshot(f.account)).toEqual(before);
+        if (expiring === 'grant') {
+          await expect(service.readPasswordChange(actor.access, f.change)).resolves.toEqual({
+            status: 'expired',
+          });
+        } else {
+          await expect(service.readPasswordChange(actor.access, f.change)).rejects.toThrow(
+            'INVALID_SESSION',
+          );
+        }
+      } finally {
+        trigger.mockRestore();
+      }
+    },
+  );
 
   it('consumes a terminal CAS refusal with its receipt and leaves the vault unchanged', async () => {
     const f = await derived();

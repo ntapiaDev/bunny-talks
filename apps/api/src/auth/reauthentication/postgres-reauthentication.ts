@@ -22,6 +22,7 @@ import {
   verifyCredentialSecret,
 } from '../password-verifier.js';
 import { matchesHash, requireSessionInTransaction } from '../sessions/session-authentication.js';
+import { deviceIsUsable, sessionIsActive } from '../sessions/session-lifecycle.js';
 import {
   generateOpaqueToken,
   parseOpaqueToken,
@@ -317,10 +318,27 @@ export class PostgresReauthentication {
       )
         throw new ReauthenticationError('INVALID_GRANT');
       const result = await this.vault.executeInTransaction(tx, mutation);
-      await tx.reauthenticationGrant.update({
-        where: { id: row.id },
-        data: { consumedAt: actor.now, preparedVerifier: null },
-      });
+      // Check both lifetimes at the same instant under the account lock.
+      // A failure here rolls back the mutation, receipt and grant consumption.
+      const [consumed] = await tx.$queryRaw<{ consumedAt: Date }[]>`
+        WITH consumption AS (
+          SELECT COALESCE(${this.clock?.().toISOString() ?? null}::timestamptz,
+            date_trunc('milliseconds', clock_timestamp())) AS "at"
+        )
+        UPDATE "ReauthenticationGrant" g
+        SET "consumedAt" = consumption."at", "preparedVerifier" = NULL
+        FROM consumption
+        WHERE g."id" = ${row.id}::uuid AND g."consumedAt" IS NULL
+          AND g."preparedVerifier" IS NOT NULL AND g."createdAt" <= consumption."at"
+          AND g."expiresAt" > consumption."at"
+        RETURNING g."consumedAt"
+      `;
+      if (!consumed) throw new ReauthenticationError('INVALID_GRANT');
+      if (
+        !sessionIsActive(actor, consumed.consumedAt) ||
+        !deviceIsUsable(actor.device, consumed.consumedAt)
+      )
+        throw new SessionError('INVALID_SESSION');
       await this.recordActivity(tx, actor, result.status);
       return result;
     });

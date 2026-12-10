@@ -1,13 +1,12 @@
 import { randomFillSync } from 'node:crypto';
 import type * as ChachaModule from '@noble/ciphers/chacha.js';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { createAccountVaultWithCredential } from '../src/experimental.js';
+import { createAccountVault } from '../src/index.js';
 import type * as KeyEnvelopes from '../src/key-envelopes.js';
 
 const captured = vi.hoisted(() => ({
   master: undefined as Uint8Array | undefined,
   wrappingKey: undefined as Uint8Array | undefined,
-  credentialSecret: undefined as Uint8Array | undefined,
   recoveryCalled: false,
   nonzero: false,
   corrupt: '' as '' | 'tag' | 'master',
@@ -49,8 +48,7 @@ vi.mock('../src/key-envelopes.js', async (importOriginal) => {
       ...args: Parameters<typeof actual.createVerifiedPasswordKeyEnvelope>
     ) => {
       const result = await actual.createVerifiedPasswordKeyEnvelope(...args);
-      captured.credentialSecret = result.credentialSecret;
-      expect(result.credentialSecret?.some(Boolean)).toBe(true);
+      expect(result.credentialSecret).toBeUndefined();
       return result;
     },
     openRecoveryKeyEnvelope: async () => {
@@ -61,7 +59,7 @@ vi.mock('../src/key-envelopes.js', async (importOriginal) => {
 });
 
 const create = () =>
-  createAccountVaultWithCredential(
+  createAccountVault(
     { account: 'account', vaultId: 'AAAAAAAAAAAAAAAAAAAAAA' },
     'password',
     '{"version":1,"profile":"argon2id-64m-t3-p4-v19","salt":"AAAAAAAAAAAAAAAAAAAAAA"}',
@@ -82,20 +80,19 @@ const create = () =>
 beforeEach(() => {
   captured.master = undefined;
   captured.wrappingKey = undefined;
-  captured.credentialSecret = undefined;
   captured.recoveryCalled = false;
   captured.nonzero = false;
   captured.corrupt = '';
 });
 
-it('wipes the reopened master key, wrapping key and credential secret if recovery verification fails', async () => {
+it('wipes the reopened master key and wrapping key if recovery verification fails', async () => {
   await expect(create()).rejects.toMatchObject({
     code: 'CRYPTO_UNAVAILABLE',
     message: 'CRYPTO_UNAVAILABLE',
   });
   expect(captured.recoveryCalled).toBe(true);
   expect(captured.nonzero).toBe(true);
-  for (const buffer of [captured.master, captured.wrappingKey, captured.credentialSecret])
+  for (const buffer of [captured.master, captured.wrappingKey])
     expect(buffer).toEqual(new Uint8Array(32));
 });
 

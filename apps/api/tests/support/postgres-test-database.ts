@@ -13,6 +13,7 @@ export async function createTestDatabase(url: string | undefined = process.env.T
   const admin = new PrismaClient({
     adapter: new PrismaPg({
       connectionString: parsed.toString(),
+      options: '-c TimeZone=UTC',
       onConnect: verifyTestDatabase,
     }),
   });
@@ -51,7 +52,7 @@ export async function createTestDatabase(url: string | undefined = process.env.T
         adapter: new PrismaPg(
           {
             connectionString: parsed.toString(),
-            options: `-c search_path=${schema}`,
+            options: `-c search_path=${schema} -c TimeZone=UTC`,
             application_name: name,
             max: 4,
             onConnect: verifyTestDatabase,

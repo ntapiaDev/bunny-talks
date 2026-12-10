@@ -173,22 +173,23 @@ function increment(value: number): number {
   if (value >= Number.MAX_SAFE_INTEGER) return rejectVault('LIMIT_EXCEEDED');
   return value + 1;
 }
-async function create(
+/** Returns the complete candidate publication using the account credential salt. */
+export async function createAccountVault(
   context: KeyEnvelopeContext,
   password: string,
+  descriptor: string,
   recoveryKey: Uint8Array,
   plaintext: Uint8Array,
   random: CryptographicRandomSource,
-  provider: Argon2idProvider,
-  credential?: { descriptor: string },
-): Promise<{ publication: Uint8Array; credentialSecret: Uint8Array | undefined }> {
+  provider: Argon2idProvider = nobleArgon2idProvider,
+): Promise<Uint8Array> {
   let master: Uint8Array | undefined;
   let recovery: AccountVaultAccess | undefined;
   let payload: Uint8Array | undefined;
   let contentKey: Uint8Array | undefined;
-  let credentialSecret: Uint8Array | undefined;
+  let salt: Uint8Array | undefined;
   try {
-    const salt = credential && credentialSaltV1(credential.descriptor);
+    salt = credentialSaltV1(descriptor);
     const expected = snapshotKeyEnvelopeContext(context);
     encodeEnvelopePassword(password).fill(0);
     recovery = snapshotAccess({ type: 'recovery', recoveryKey });
@@ -204,9 +205,8 @@ async function create(
       metadata,
       random,
       provider,
-      salt,
+      { credentialSalt: salt },
     );
-    credentialSecret = wrapped.credentialSecret;
     const recoveryEnvelope = await createRecoveryKeyEnvelope(
       master,
       recovery.recoveryKey,
@@ -254,11 +254,11 @@ async function create(
     } finally {
       verified.fill(0);
     }
-    return { publication: output, credentialSecret };
+    return output;
   } catch (error) {
-    credentialSecret?.fill(0);
     throw new AccountVaultError(vaultFailure(error));
   } finally {
+    salt?.fill(0);
     master?.fill(0);
     releaseAccess(recovery);
     payload?.fill(0);
@@ -266,40 +266,6 @@ async function create(
   }
 }
 
-/** Returns a complete candidate publication; no persistence or account activation is performed. */
-export async function createAccountVault(
-  context: KeyEnvelopeContext,
-  password: string,
-  recoveryKey: Uint8Array,
-  plaintext: Uint8Array,
-  random: CryptographicRandomSource,
-  provider: Argon2idProvider = nobleArgon2idProvider,
-): Promise<Uint8Array> {
-  return (await create(context, password, recoveryKey, plaintext, random, provider)).publication;
-}
-
-/** Both results belong to the caller. Wipe the credential secret when finished. */
-export async function createAccountVaultWithCredential(
-  context: KeyEnvelopeContext,
-  password: string,
-  descriptor: string,
-  recoveryKey: Uint8Array,
-  plaintext: Uint8Array,
-  random: CryptographicRandomSource,
-  provider: Argon2idProvider,
-): Promise<{ publication: Uint8Array; credentialSecret: Uint8Array }> {
-  const { publication, credentialSecret } = await create(
-    context,
-    password,
-    recoveryKey,
-    plaintext,
-    random,
-    provider,
-    { descriptor },
-  );
-  if (!credentialSecret) return rejectVault('CRYPTO_UNAVAILABLE');
-  return { publication, credentialSecret };
-}
 async function open(
   input: Uint8Array,
   access: AccountVaultAccess,
@@ -441,7 +407,7 @@ async function rewrapPassword(
       { ...expected, revision },
       random,
       provider,
-      nextSalt,
+      { credentialSalt: nextSalt, includeCredential: nextSalt !== undefined },
     );
     newSecret = wrapped.credentialSecret;
     const next = sign(

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { RecoveryPayloadV1 } from '../src/experimental.js';
+import type { RecoveryPayloadV1 } from '../src/index.js';
 import {
-  createDirectVaultV1,
+  createAccountVault,
   decodeRecoveryPayloadV1,
-  openDirectVaultV1,
+  openAccountVaultWithRecoveryKey,
   serializeRecoveryPayloadV1,
-} from '../src/experimental.js';
+} from '../src/index.js';
 
 const key = (value: number) => new Uint8Array(32).fill(value);
 const example = (): RecoveryPayloadV1 => ({
@@ -210,17 +210,20 @@ describe('experimental recovery payload V1', () => {
         const wire = serialize(payload);
         const secret = key(9);
         let calls = 0;
-        const envelope = await createDirectVaultV1(
-          wire,
+        const context = { account: 'test-account', vaultId: 'AAECAwQFBgcICQoLDA0ODw' };
+        const envelope = await createAccountVault(
+          context,
+          'synthetic password',
+          '{"version":1,"profile":"argon2id-64m-t3-p4-v19","salt":"AAAAAAAAAAAAAAAAAAAAAA"}',
           secret,
-          { account: 'AAECAwQFBgcICQoLDA0ODw', generation: 1 },
+          wire,
           {
             fill: async (buffer) => {
               buffer.fill(++calls);
             },
           },
         );
-        const opened = openDirectVaultV1(envelope, secret);
+        const opened = await openAccountVaultWithRecoveryKey(envelope, secret, context);
         if (!opened.ok) throw new Error(opened.code);
         expect(decodeRecoveryPayloadV1(opened.plaintext)).toEqual({ ok: true, payload });
       } finally {

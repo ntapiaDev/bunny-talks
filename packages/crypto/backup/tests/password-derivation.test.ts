@@ -1,10 +1,7 @@
 import { argon2Sync, hkdfSync } from 'node:crypto';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { expect, it, vi } from 'vitest';
-import {
-  createAccountVaultWithCredential,
-  openAccountVaultForAuthentication,
-} from '../src/experimental.js';
+import { createAccountVault, openAccountVaultForAuthentication } from '../src/index.js';
 import {
   ARGON2ID_V1,
   encodeEnvelopePassword,
@@ -85,7 +82,7 @@ it('produces the exact V1 publication and opens the stored header even after a d
     return nobleArgon2idProvider.derive(...args);
   });
   const create = (salt: string) =>
-    createAccountVaultWithCredential(
+    createAccountVault(
       context,
       vector.password,
       JSON.stringify({ ...descriptor, salt }),
@@ -98,32 +95,12 @@ it('produces the exact V1 publication and opens the stored header even after a d
   expect(derive).toHaveBeenCalledOnce();
   const nextSalt = 'AAAAAAAAAAAAAAAAAAAAAA';
   const next = await create(nextSalt);
-  try {
-    expect(first.credentialSecret).toEqual(fromHex(vector.credentialSecret));
-    expect(next.credentialSecret).not.toEqual(first.credentialSecret);
-    const publication = new TextDecoder().decode(first.publication);
-    expect(publication).toBe(vaultVector.publication);
-    const envelope = JSON.parse(JSON.parse(publication).passwordEnvelope);
-    const aad = new TextEncoder().encode(
-      `bunny-talks/key-envelope/password/v1/aad\n${JSON.stringify(envelope.header)}`,
-    );
-    expect(() =>
-      xchacha20poly1305(
-        first.credentialSecret,
-        Buffer.from(envelope.header.nonce, 'base64url'),
-        aad,
-      ).decrypt(Buffer.from(envelope.ciphertext, 'base64url')),
-    ).toThrow('invalid tag');
-    const opened = await openAccountVaultWithPassword(first.publication, vector.password, context, {
-      derive,
-    });
-    expect(opened).toMatchObject({ ok: true, plaintext });
-    if (opened.ok) opened.plaintext.fill(0);
-    expect(salts).toEqual([descriptor.salt, nextSalt, descriptor.salt]);
-  } finally {
-    first.credentialSecret.fill(0);
-    next.credentialSecret.fill(0);
-  }
+  expect(next).not.toEqual(first);
+  expect(new TextDecoder().decode(first)).toBe(vaultVector.publication);
+  const opened = await openAccountVaultWithPassword(first, vector.password, context, { derive });
+  expect(opened).toMatchObject({ ok: true, plaintext });
+  if (opened.ok) opened.plaintext.fill(0);
+  expect(salts).toEqual([descriptor.salt, nextSalt, descriptor.salt]);
 }, 30_000);
 
 it('shares one derivation for authenticated opening and refuses a different salt before KDF', async () => {
@@ -151,6 +128,17 @@ it('shares one derivation for authenticated opening and refuses a different salt
       plaintext,
       credentialSecret: fromHex(vector.credentialSecret),
     });
+    const envelope = JSON.parse(JSON.parse(vaultVector.publication).passwordEnvelope);
+    const aad = new TextEncoder().encode(
+      `bunny-talks/key-envelope/password/v1/aad\n${JSON.stringify(envelope.header)}`,
+    );
+    expect(() =>
+      xchacha20poly1305(
+        opened.credentialSecret!,
+        Buffer.from(envelope.header.nonce, 'base64url'),
+        aad,
+      ).decrypt(Buffer.from(envelope.ciphertext, 'base64url')),
+    ).toThrow('invalid tag');
     expect(derive).toHaveBeenCalledOnce();
   } finally {
     if (opened.ok) opened.plaintext.fill(0);
@@ -159,6 +147,7 @@ it('shares one derivation for authenticated opening and refuses a different salt
 }, 30_000);
 
 it.each([
+  undefined,
   JSON.stringify({ ...descriptor, salt: descriptor.salt + '=' }),
   JSON.stringify({ ...descriptor, salt: 'AAAAAAAAAAAAAAAAAAAAAB' }),
   JSON.stringify({ ...descriptor, salt: 'AAAA' }),
@@ -171,10 +160,10 @@ it.each([
   const derive = vi.fn();
   const fill = vi.fn();
   await expect(
-    createAccountVaultWithCredential(
+    createAccountVault(
       context,
       vector.password,
-      input,
+      input as string,
       recovery,
       plaintext,
       { fill },

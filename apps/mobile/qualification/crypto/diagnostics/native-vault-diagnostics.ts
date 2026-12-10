@@ -2,11 +2,12 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import * as SecureStore from 'expo-secure-store';
 import type { Argon2idProvider } from '@bunny-talks/crypto-backup';
 import {
+  createAccountVault,
+  openAccountVaultForAuthentication,
   openAccountVaultWithPassword,
   openAccountVaultWithRecoveryKey,
   rewrapAccountVaultPassword,
 } from '@bunny-talks/crypto-backup';
-import { createAccountVaultWithCredential } from '@bunny-talks/crypto-backup/experimental';
 import vector from '../../../../../packages/crypto/backup/tests/fixtures/account-vault-v1.json';
 import nativeVector from '../../../../../packages/crypto/backup/tests/fixtures/native-vault-v1.json';
 import derivationVector from '../../../../../packages/crypto/backup/tests/fixtures/password-derivation-v1.json';
@@ -17,6 +18,11 @@ const encode = new TextEncoder();
 const decode = new TextDecoder();
 const recovery = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
 const password = derivationVector.password;
+const descriptor = JSON.stringify({
+  version: 1,
+  profile: 'argon2id-64m-t3-p4-v19',
+  salt: derivationVector.salt,
+});
 const context = { account: 'native-vault-diagnostic', vaultId: 'AAECAwQFBgcICQoLDA0ODw' };
 const storage = 'bunny.native-vault.diagnostic.v1';
 const check = (value: unknown) => {
@@ -82,7 +88,7 @@ export function createNativeVaultDiagnostics(provider: Argon2idProvider) {
   };
   const steps: [string, () => Promise<void>][] = [
     [
-      'Création native et deux branches (1 KDF)',
+      'Création native du coffre (1 KDF)',
       async () => {
         let counter = 0;
         // Deterministic entropy is exclusively for this public interoperability fixture.
@@ -93,14 +99,10 @@ export function createNativeVaultDiagnostics(provider: Argon2idProvider) {
             for (let i = 0; i < bytes.length; i++) bytes[i] = counter++ % 256;
           },
         };
-        const result = await createAccountVaultWithCredential(
+        const result = await createAccountVault(
           context,
           password,
-          JSON.stringify({
-            version: 1,
-            profile: 'argon2id-64m-t3-p4-v19',
-            salt: derivationVector.salt,
-          }),
+          descriptor,
           recovery,
           encode.encode('public native vault payload'),
           fixtureRandom,
@@ -115,17 +117,35 @@ export function createNativeVaultDiagnostics(provider: Argon2idProvider) {
             },
           },
         );
+        check(kdfs === 1);
+        check(decode.decode(result) === nativeVector.publication);
+        publication = result;
+      },
+    ],
+    [
+      'Ouverture et dérivation du credential (1 KDF)',
+      async () => {
+        const before = kdfs;
+        const result = await openAccountVaultForAuthentication(
+          publication!,
+          password,
+          descriptor,
+          context,
+          bounded,
+        );
         try {
-          check(kdfs === 1);
-          check(bytesToHex(result.credentialSecret) === derivationVector.credentialSecret);
-          check(decode.decode(result.publication) === nativeVector.publication);
-          publication = result.publication;
+          check(kdfs === before + 1);
+          check(result.ok && decode.decode(result.plaintext) === 'public native vault payload');
+          check(
+            result.credentialSecret &&
+              bytesToHex(result.credentialSecret) === derivationVector.credentialSecret,
+          );
         } finally {
-          result.credentialSecret.fill(0);
+          if (result.ok) result.plaintext.fill(0);
+          result.credentialSecret?.fill(0);
         }
       },
     ],
-    ['Ouverture mot de passe (1 KDF)', async () => opened(publication!, password)],
     ['Ouverture récupération (sans KDF)', async () => restored(publication!)],
     [
       'Réenveloppement ancien mot de passe (2 KDF)',

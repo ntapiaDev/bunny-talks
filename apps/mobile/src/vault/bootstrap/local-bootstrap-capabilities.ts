@@ -6,7 +6,7 @@ import type {
 } from './initial-device-bootstrap.ts';
 
 export type LocalBootstrapRequest =
-  | { mode: 'create'; password: string; recoveryKey: Uint8Array; credentialDescriptor?: string }
+  | { mode: 'create'; password: string; recoveryKey: Uint8Array; credentialDescriptor: string }
   | {
       mode: 'resume';
       access:
@@ -23,7 +23,7 @@ export interface LocalBootstrapAttempt extends RecoveryKeyVerificationCapability
     readonly vaultId: string;
     readonly publicationBytes: Uint8Array;
     readonly password: string;
-    readonly credentialDescriptor?: string;
+    readonly credentialDescriptor: string;
   }): Promise<ActivationPasswordVerification>;
 }
 

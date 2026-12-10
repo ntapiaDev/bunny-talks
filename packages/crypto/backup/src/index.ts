@@ -1,7 +1,5 @@
 export {
-  createPasswordKeyEnvelope,
   createRecoveryKeyEnvelope,
-  derivePasswordWrappingKey,
   deriveRecoveryWrappingKey,
   encodeEnvelopePassword,
   generateMasterKey,
@@ -30,9 +28,11 @@ export type {
 } from './account-vault-format.js';
 export {
   createAccountVault,
+  openAccountVaultForAuthentication,
   openAccountVaultWithPassword,
   openAccountVaultWithRecoveryKey,
   rewrapAccountVaultPassword,
+  rewrapAccountVaultWithCredential,
 } from './account-vault.js';
 export type { AccountVaultAccess, OpenAccountVaultResult } from './account-vault.js';
 
@@ -44,3 +44,5 @@ export {
 } from './vault-publication-transition.js';
 export { classifyVaultOperationReplay } from './vault-publication-transition.js';
 export { deriveAuthenticationSecret } from './password-derivation.js';
+export { decodeRecoveryPayloadV1, serializeRecoveryPayloadV1 } from './recovery-payload-v1.js';
+export type { RecoveryPayloadV1 } from './recovery-payload-v1.js';

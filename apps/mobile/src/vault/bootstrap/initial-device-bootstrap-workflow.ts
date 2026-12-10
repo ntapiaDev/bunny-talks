@@ -191,7 +191,10 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
   async function verifyForActivation(
     operation: ActiveOperation,
     local: LocalBootstrapAttempt,
-    input: Parameters<LocalBootstrapAttempt['verifyActivationPassword']>[0],
+    input: Omit<
+      Parameters<LocalBootstrapAttempt['verifyActivationPassword']>[0],
+      'credentialDescriptor'
+    >,
   ) {
     const proof = await local.verifyActivationPassword({
       ...input,

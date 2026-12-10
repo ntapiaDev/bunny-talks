@@ -286,8 +286,10 @@ describe('architectural dependency boundaries', () => {
       'authentication-error.ts',
       'credential-v1.ts',
       'password-verifier.ts',
+      'sessions/postgres-session-lock.ts',
       'sessions/postgres-session-repository.ts',
       'sessions/session-authentication.ts',
+      'sessions/session-lifecycle.ts',
       'sessions/session.guard.ts',
       'sessions/session-token.ts',
     ].map((file) => join(auth, file));

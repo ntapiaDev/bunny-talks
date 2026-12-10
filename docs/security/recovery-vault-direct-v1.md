@@ -1,12 +1,14 @@
 # CRYPTO-008 — Spécification candidate du coffre direct V1
 
+**Retrait en J2-B.** Le code et les exports du coffre direct ont été retirés. Cette référence conserve le format expérimental, les vecteurs et les instructions de reproduction historiques. Les assertions applicables à la cible sont couvertes par le [coffre à deux enveloppes](account-vault-v1.md). [Consolidation J2-B](../development/j2-crypto-foundations.md#reprise-ciblée-de-j2-b)
+
 **Statut : format et moteur expérimentaux pour revue ; aucun protocole complet de coffre n'est validé pour la production.** Au jalon CRYPTO-008, le format ci-dessous remplaçait pour les expériences l'enveloppe à deux clés de CRYPTO-006, conservée comme comparaison. Les limites, identifiants, contrats et octets restent candidats ; les modifier exige de régénérer les vecteurs. Les tests des primitives ne valident pas le protocole complet.
 
-**Actualisation du 13 novembre 2026 — format expérimental historique :** la recommandation de poursuivre ce format comme cible est remplacée par la décision d'une clé maître indépendante et de deux enveloppes d'accès. Le code direct V1 existe toujours pour caractérisation ; ses tests et vecteurs restent utiles, mais il ne met pas en œuvre cette nouvelle cible. Voir [l'architecture actuelle](recovery-vault-architecture.md).
+**Actualisation du 13 novembre 2026 — format expérimental historique :** la recommandation de poursuivre ce format comme cible est remplacée par la décision d'une clé maître indépendante et de deux enveloppes d'accès. Le code direct V1 était alors conservé pour caractérisation de l’ancien format. Voir [l'architecture actuelle](recovery-vault-architecture.md).
 
 Les critères expérimentaux de parsing et d'aléa sont résumés dans l'[architecture actuelle du coffre](recovery-vault-architecture.md) ; les essais Android/Hermes d'Argon2id et leurs limites figurent dans le [rapport natif](../development/native-argon2-qualification.md).
 
-**Actualisation CRYPTO-012 :** `@bunny-talks/crypto-backup/experimental` expose la création et l'ouverture expérimentales ainsi que la validation structurelle ; elles ne sont plus exportées à la racine du package. Ces API ne sont pas approuvées pour la production. Voir l’[historique des jalons](../development/milestone-history.md) pour les limites et vérifications.
+**Actualisation CRYPTO-012 :** `@bunny-talks/crypto-backup/experimental` exposait alors la création, l’ouverture et la validation structurelle expérimentales. Voir l’[historique des jalons](../development/milestone-history.md) pour les limites et vérifications.
 
 ## Frontières
 
@@ -64,7 +66,7 @@ La génération est une métadonnée authentifiée, pas une garantie de fraîche
 python3 packages/crypto/engine/tests/fixtures/verify-recovery-direct-vector.py packages/crypto/engine/tests/fixtures/recovery-direct-v1-vector.json
 ```
 
-Les tests Vitest comparent les octets du vecteur, ouvrent le ciphertext et vérifient le rejet pour une génération ou un sel modifié. Les tests de primitives CRYPTO-005/007 couvrent déjà mauvais secret, AAD, nonce, ciphertext, tag et séparation de contextes dans leurs scénarios respectifs ; ils précèdent les tests de l'API expérimentale ajoutée dans CRYPTO-012.
+Les tests Vitest du lot historique comparaient les octets du vecteur, ouvraient le ciphertext et vérifiaient le rejet pour une génération ou un sel modifié. Les tests de primitives CRYPTO-005/007 couvrent déjà mauvais secret, AAD, nonce, ciphertext, tag et séparation de contextes dans leurs scénarios respectifs ; ils précèdent les tests de l'API expérimentale ajoutée dans CRYPTO-012.
 
 Pour une validation complète, poursuivre les tests sur les API, notamment : création et ouverture, secret incorrect, contexte de compte/usage différent, modification de chaque champ d'en-tête, sel, nonce, ciphertext et tag ; champs manquants ou inconnus, doublons et échappements équivalents, UTF-8 et Base64url non canoniques, JSON non canonique, limites exactes et hors limites, versions et profils inconnus, échec CSPRNG, aucune dérivation sur entrée invalide, aucune sortie partielle et séparation des usages. Vérifier la composition complète et la sérialisation par des implémentations indépendantes dans les deux sens ; ne pas assimiler le vecteur fixe à une preuve générale d'interopérabilité.
 

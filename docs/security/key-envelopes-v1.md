@@ -8,8 +8,8 @@ La racine de `@bunny-talks/crypto-backup` expose :
 
 - `generateMasterKey(random)` et `generateRecoveryKey(random)` : 32 octets indépendants par appel au fournisseur.
 - `generateVaultId(random)` : 16 octets aléatoires encodés en Base64url canonique.
-- `derivePasswordWrappingKey(password, salt)` et `deriveRecoveryWrappingKey(recoveryKey, salt)` : clés d'enveloppement de 32 octets. Les sels doivent contenir exactement 16 octets.
-- `createPasswordKeyEnvelope(masterKey, password, metadata, random)` et `createRecoveryKeyEnvelope(masterKey, recoveryKey, metadata, random)` : octets canoniques d'une enveloppe. `metadata` contient `account`, `vaultId` et `revision`.
+- `deriveRecoveryWrappingKey(recoveryKey, salt)` dérive une clé d’enveloppement de 32 octets à partir d’un sel de 16 octets. La dérivation de la clé d’enveloppement par mot de passe est interne au coffre.
+- `createRecoveryKeyEnvelope(masterKey, recoveryKey, metadata, random)` encode l’enveloppe canonique. `metadata` contient `account`, `vaultId` et `revision`. La création de l’enveloppe mot de passe est interne à la composition du coffre.
 - `openPasswordKeyEnvelope(bytes, password, expectedContext)` et `openRecoveryKeyEnvelope(bytes, recoveryKey, expectedContext)` : résultat `{ ok: true, masterKey }` ou `{ ok: false, code }`. Le contexte attendu contient compte et coffre, fournis indépendamment du document reçu.
 - `validatePasswordKeyEnvelope(bytes)` et `validateRecoveryKeyEnvelope(bytes)` : validation structurelle seule. Le résultat figé ne prouve aucune authenticité. Les ouvertures revalident toujours leurs octets d'entrée.
 

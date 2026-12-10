@@ -191,11 +191,8 @@ describe('mobile architecture boundaries', () => {
       true,
     );
     const costlyFunctions = new Map([
-      ['createAccountVault', 6],
-      ['createAccountVaultWithCredential', 7],
-      ['createPasswordKeyEnvelope', 5],
+      ['createAccountVault', 7],
       ['deriveAuthenticationSecret', 3],
-      ['derivePasswordWrappingKey', 3],
       ['openAccountVaultForAuthentication', 5],
       ['openAccountVaultWithPassword', 4],
       ['openPasswordKeyEnvelope', 4],
@@ -208,7 +205,8 @@ describe('mobile architecture boundaries', () => {
         if (specifier === '@sonnetstationsolutions/expo-argon2') {
           expect([vaultNativeProvider, nativeAdmissionProbe], file).toContain(file);
         }
-        if (!/^@bunny-talks\/crypto-backup(?:\/experimental)?$/u.test(specifier)) return;
+        expect(specifier, file).not.toBe('@bunny-talks/crypto-backup/experimental');
+        if (specifier !== '@bunny-talks/crypto-backup') return;
         expect(ts.isImportDeclaration(declaration), file).toBe(true);
         const bindings = declaration.importClause?.namedBindings;
         expect(bindings && ts.isNamedImports(bindings), file).toBe(true);

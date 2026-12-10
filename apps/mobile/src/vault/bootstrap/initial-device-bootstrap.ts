@@ -40,7 +40,7 @@ export interface ActivationPasswordVerification {
   readonly account: string;
   readonly vaultId: string;
   readonly publicationDigest: string;
-  readonly credentialSecret?: Uint8Array;
+  readonly credentialSecret: Uint8Array;
 }
 
 /** A UI capability may return this only after an explicit user confirmation step. */

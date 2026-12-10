@@ -3,7 +3,12 @@ import process from 'node:process';
 import { generateRecoveryKey } from '@bunny-talks/crypto-backup';
 
 import { initializeLocalCrypto } from '../../../../src/vault/bootstrap/local-crypto-initialization.ts';
-import { context, nodeInitializationFixture, password } from './node-local-initialization.ts';
+import {
+  context,
+  credentialDescriptor,
+  nodeInitializationFixture,
+  password,
+} from './node-local-initialization.ts';
 
 const [root, phase] = process.argv.slice(2);
 const dependencies = nodeInitializationFixture(root);
@@ -38,7 +43,7 @@ const recoveryKey = await generateRecoveryKey(dependencies.random);
 try {
   const unexpected = await initializeLocalCrypto(
     context,
-    { mode: 'create', password, recoveryKey },
+    { mode: 'create', credentialDescriptor, password, recoveryKey },
     dependencies,
   );
   await unexpected.close();

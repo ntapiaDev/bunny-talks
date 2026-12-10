@@ -448,12 +448,6 @@ export function createInitialDeviceApplication(config: {
           throw codedError('INVALID_LOCAL_INITIALIZATION_INPUT');
         }
         const context = { account: source.account, device: source.device, vaultId: source.vaultId };
-        const access: LocalBootstrapRequest =
-          mode === 'resume-password'
-            ? { mode: 'resume', access: { type: 'password', password } }
-            : mode === 'resume-recovery'
-              ? { mode: 'resume', access: { type: 'recovery', recoveryKey: key! } }
-              : { mode: 'create', password, recoveryKey: key! };
 
         if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
         const attempt: AttemptOwner = {
@@ -497,15 +491,25 @@ export function createInitialDeviceApplication(config: {
             const initialize = await loadLocalInitializer();
             requireCurrent();
             if (observe) step = 'local-crypto';
-            const request =
-              access.mode === 'create'
-                ? await sessions.bootstrapSession.withValidatedSession(async (current) => {
+            const request: LocalBootstrapRequest =
+              mode === 'create'
+                ? await sessions.bootstrapSession.withValidatedSession(async ({ session }) => {
+                    if (session.sessionId !== sessionId)
+                      throw codedError('ORIGINAL_SESSION_REQUIRED');
                     return {
-                      ...access,
-                      credentialDescriptor: JSON.stringify(current.session.credentialDescriptor),
+                      mode: 'create',
+                      password,
+                      recoveryKey: key!,
+                      credentialDescriptor: JSON.stringify(session.credentialDescriptor),
                     };
                   })
-                : access;
+                : {
+                    mode: 'resume',
+                    access:
+                      mode === 'resume-password'
+                        ? { type: 'password', password }
+                        : { type: 'recovery', recoveryKey: key! },
+                  };
             requireCurrent();
             const opening = initialize(context, request);
             // The initializer takes its working copy synchronously before its first await.

@@ -32,6 +32,11 @@ const random = {
 };
 // These objects contain only the public deterministic fixture, never user data.
 const publication = () => JSON.parse(vector.publication);
+const descriptor = JSON.stringify({
+  version: 1,
+  profile: 'argon2id-64m-t3-p4-v19',
+  salt: JSON.parse(publication().passwordEnvelope).header.salt,
+});
 const change = (mutate: (value: ReturnType<typeof publication>) => void) => {
   const value = publication();
   mutate(value);
@@ -61,10 +66,12 @@ describe('authenticated account vault V1', () => {
     const created = await createAccountVault(
       vector.context,
       vector.password,
+      descriptor,
       recovery,
       bytes(vector.plaintext),
       {
         async fill(buffer) {
+          if (offset === 32) offset += 16;
           for (let i = 0; i < buffer.length; i++) buffer[i] = offset++;
         },
       },
@@ -346,21 +353,35 @@ describe('authenticated account vault V1', () => {
     expect(original).toEqual(snapshot);
     expect(recovery).toEqual(bytes(vector.recoveryKey));
     await expect(
-      createAccountVault(vector.context, vector.password, recovery, bytes(vector.plaintext), {
-        async fill() {
-          throw new Error('secret');
+      createAccountVault(
+        vector.context,
+        vector.password,
+        descriptor,
+        recovery,
+        bytes(vector.plaintext),
+        {
+          async fill() {
+            throw new Error('secret');
+          },
         },
-      }),
+      ),
     ).rejects.toMatchObject({ code: 'CRYPTO_UNAVAILABLE' });
     await expect(
-      createAccountVault(vector.context, vector.password, recovery, new Uint8Array(65537), random),
+      createAccountVault(
+        vector.context,
+        vector.password,
+        descriptor,
+        recovery,
+        new Uint8Array(65537),
+        random,
+      ),
     ).rejects.toMatchObject({ code: 'LIMIT_EXCEEDED' });
   });
   it('supports the maximum payload and snapshots all caller inputs before asynchronous work', async () => {
     const payload = new Uint8Array(65536).fill(42);
     const key = recovery.slice();
     const context = { ...vector.context };
-    const created = await createAccountVault(context, vector.password, key, payload, {
+    const created = await createAccountVault(context, vector.password, descriptor, key, payload, {
       async fill(buffer) {
         payload.fill(0);
         key.fill(0);

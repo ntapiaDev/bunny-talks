@@ -4,7 +4,7 @@
 
 **Actualisation du 13 novembre 2026 :** cette charge demeure un profil expérimental lié aux deux paires d'identité étudiées. La cible du coffre possède désormais une clé maître indépendante et deux enveloppes, par mot de passe et par clé de récupération ; aucun pont complet entre ce format, le SDK et l'archive n'est démontré. Voir [l'architecture cible](recovery-vault-architecture.md).
 
-Les API de ce format sont exposées uniquement par `@bunny-talks/crypto-backup/experimental`. Les contrôles de longueur, de version, d'ordre et de copie peuvent guider une conception future, mais les champs, la limite de 64 et le sens des secrets d'archive restent des hypothèses expérimentales, pas un contrat retenu.
+Le codec est exposé à la racine de `@bunny-talks/crypto-backup` et consommé par l’amorçage du coffre à deux enveloppes. Les champs, la limite de 64 et le sens des secrets d’archive restent des hypothèses expérimentales. L’amorçage exige une liste d’archives vide. [Consolidation J2-B](../development/j2-crypto-foundations.md#reprise-ciblée-de-j2-b)
 
 ## Schéma binaire candidat
 

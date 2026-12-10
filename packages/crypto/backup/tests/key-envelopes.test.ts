@@ -3,18 +3,20 @@ import { readFileSync } from 'node:fs';
 import canonicalize from 'canonicalize';
 import { describe, expect, it } from 'vitest';
 import {
-  createPasswordKeyEnvelope,
   createRecoveryKeyEnvelope,
-  derivePasswordWrappingKey,
   deriveRecoveryWrappingKey,
+  encodeEnvelopePassword,
   generateMasterKey,
   generateRecoveryKey,
   generateVaultId,
+  nobleArgon2idProvider,
   openPasswordKeyEnvelope,
   openRecoveryKeyEnvelope,
   validatePasswordKeyEnvelope,
   validateRecoveryKeyEnvelope,
 } from '../src/index.js';
+import { createVerifiedPasswordKeyEnvelope } from '../src/key-envelopes.js';
+import { derivePasswordKeys } from '../src/password-derivation.js';
 
 const random = {
   async fill(bytes: Uint8Array) {
@@ -23,6 +25,19 @@ const random = {
 };
 const metadata = { account: 'opaque:account-1', vaultId: 'AAAAAAAAAAAAAAAAAAAAAA', revision: 1 };
 const master = new Uint8Array(32).fill(7);
+const passwordEnvelope = async (password: string) =>
+  (
+    await createVerifiedPasswordKeyEnvelope(
+      master,
+      password,
+      metadata,
+      random,
+      nobleArgon2idProvider,
+      {
+        credentialSalt: new Uint8Array(16).fill(2),
+      },
+    )
+  ).envelope;
 const recovery = new Uint8Array(32).fill(9);
 const encode = (value: unknown) => new TextEncoder().encode(canonicalize(value)!);
 const parse = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes));
@@ -43,7 +58,7 @@ describe('versioned master key envelopes', () => {
   });
   it('opens both independent access paths to exactly the same master key', async () => {
     const password = '  Pässword 🐇  ';
-    const first = await createPasswordKeyEnvelope(master, password, metadata, random);
+    const first = await passwordEnvelope(password);
     const second = await createRecoveryKeyEnvelope(master, recovery, metadata, random);
     expect(validatePasswordKeyEnvelope(first).ok).toBe(true);
     expect(validateRecoveryKeyEnvelope(second).ok).toBe(true);
@@ -77,14 +92,12 @@ describe('versioned master key envelopes', () => {
     expect(recovery).toEqual(new Uint8Array(32).fill(9));
   }, 30000);
   it('does not normalize Unicode or accept unpaired surrogates', async () => {
-    const envelope = await createPasswordKeyEnvelope(master, 'é', metadata, random);
+    const envelope = await passwordEnvelope('é');
     expect(await openPasswordKeyEnvelope(envelope, 'e\u0301', metadata)).toEqual({
       ok: false,
       code: 'AUTHENTICATION_FAILED',
     });
-    await expect(
-      createPasswordKeyEnvelope(master, '\ud800', metadata, random),
-    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(passwordEnvelope('\ud800')).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   }, 30000);
   it('creates new salts and nonces and snapshots caller buffers before awaiting the source', async () => {
     const first = await createRecoveryKeyEnvelope(master, recovery, metadata, random);
@@ -265,7 +278,9 @@ it('matches native Node Argon2id and HKDF at the exact candidate production cost
       'bunny-talks/key-envelope/password/v1/wrapping-key',
       32,
     );
-    const actual = await derivePasswordWrappingKey(password, salt);
+    const encoded = encodeEnvelopePassword(password);
+    const { wrappingKey: actual } = await derivePasswordKeys(encoded, salt, nobleArgon2idProvider);
+    encoded.fill(0);
     expect(Buffer.from(actual)).toEqual(Buffer.from(expected));
     actual.fill(0);
   } finally {
@@ -274,7 +289,7 @@ it('matches native Node Argon2id and HKDF at the exact candidate production cost
 }, 30000);
 
 it('authenticates password envelope ciphertext and revision', async () => {
-  const bytes = await createPasswordKeyEnvelope(master, 'password', metadata, random);
+  const bytes = await passwordEnvelope('password');
   for (const change of [
     (value: ReturnType<typeof parse>) => {
       value.header.revision++;

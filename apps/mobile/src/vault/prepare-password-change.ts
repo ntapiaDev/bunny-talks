@@ -2,8 +2,8 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import type { SessionDto, VaultReadState } from '@bunny-talks/contracts';
 import type { Argon2idProvider, CryptographicRandomSource } from '@bunny-talks/crypto-backup';
 import { generateVaultId } from '@bunny-talks/crypto-backup';
+import { rewrapAccountVaultWithCredential } from '@bunny-talks/crypto-backup';
 import { decodeFixedBase64Url, encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
-import { rewrapAccountVaultWithCredential } from '@bunny-talks/crypto-backup/experimental';
 import type { PasswordChange } from '@bunny-talks/validation';
 import { passwordChangeSchema, vaultReadStateSchema } from '@bunny-talks/validation';
 import { acceptsNewPassword, descriptorForSalt } from '../auth/credential';
@@ -16,7 +16,7 @@ export async function prepareMobilePasswordChange(
   options: {
     approved(password: string): boolean;
     journal: {
-      read(): Promise<PasswordChange | null>;
+      read(expectedPublicationDigest?: string): Promise<PasswordChange | null>;
       retain(candidate: PasswordChange): Promise<void>;
     };
     random: CryptographicRandomSource;
@@ -41,7 +41,8 @@ export async function prepareMobilePasswordChange(
   );
   if (!bytes || encodeBase64Url(sha256(bytes)) !== vault.publicationDigest)
     throw new Error('PASSWORD_CHANGE_PUBLICATION_MISMATCH');
-  if (await options.journal.read()) throw new Error('PASSWORD_CHANGE_PENDING');
+  if (await options.journal.read(vault.publicationDigest))
+    throw new Error('PASSWORD_CHANGE_PENDING');
   const descriptor = descriptorForSalt(await generateVaultId(options.random));
   const { publication, currentSecret, newSecret } = await rewrapAccountVaultWithCredential(
     bytes,

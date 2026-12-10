@@ -18,10 +18,7 @@ import {
   openAccountVaultWithPassword,
   openAccountVaultWithRecoveryKey,
 } from '@bunny-talks/crypto-backup';
-import {
-  decodeRecoveryPayloadV1,
-  serializeRecoveryPayloadV1,
-} from '@bunny-talks/crypto-backup/experimental';
+import { decodeRecoveryPayloadV1, serializeRecoveryPayloadV1 } from '@bunny-talks/crypto-backup';
 import { matchesLocalIdentity, readLocalIdentity } from '@bunny-talks/crypto-engine/open-e2ee';
 import {
   initialBootstrapOperationMetadataKey,
@@ -38,7 +35,7 @@ import {
   readInitializationFields as fields,
 } from './fixtures/local-initialization-scenario';
 import type { nodeInitializationFixture } from './fixtures/node-local-initialization';
-import { context, password } from './fixtures/node-local-initialization';
+import { context, credentialDescriptor, password } from './fixtures/node-local-initialization';
 
 type Fixture = ReturnType<typeof nodeInitializationFixture>;
 type Store = Awaited<ReturnType<Fixture['openFreshStore']>>;
@@ -94,7 +91,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
   const create = (dependencies = fixture, secret = recoveryKey) =>
     initializeLocalCryptoForQualification(
       context,
-      { mode: 'create', password, recoveryKey: secret },
+      { mode: 'create', credentialDescriptor, password, recoveryKey: secret },
       dependencies,
     );
   const resume = (dependencies = fixture) =>
@@ -104,9 +101,9 @@ describe('local cryptographic initialization with SQLCipher', () => {
       dependencies,
     );
 
-  it('resumes the exact legacy publication and registration from SQLCipher', async () => {
+  it('resumes an existing V1 journal and its exact registration from SQLCipher', async () => {
     const identity = { ...(await generateIdentityKeyPair()), registrationId: 41 };
-    // The writer uses the former SDK decoding path and the existing V1 formats directly.
+    // Populate the durable V1 state without going through the current initializer.
     const keys = {
       dhPublicKey: base64ToBytes(identity.dhKey.publicKey),
       dhPrivateKey: base64ToBytes(identity.dhKey.privateKey),
@@ -118,6 +115,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
     const publication = await createAccountVault(
       context,
       password,
+      credentialDescriptor,
       recoveryKey,
       encoded.bytes,
       fixture.random,
@@ -300,7 +298,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
     await expect(
       initializeLocalCryptoForQualification(
         invalid,
-        { mode: 'create', password, recoveryKey },
+        { mode: 'create', credentialDescriptor, password, recoveryKey },
         dependencies,
       ),
     ).rejects.toMatchObject({ code: 'CONTEXT' });
@@ -1057,6 +1055,7 @@ describe('local cryptographic initialization with SQLCipher', () => {
       ...context,
       publicationBytes: ready.publication,
       password,
+      credentialDescriptor,
     });
     const refused = expect(proof).rejects.toMatchObject({ code: 'UNAVAILABLE' });
     try {

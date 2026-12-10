@@ -19,14 +19,16 @@ describe('backup package entry points', () => {
         'KeyEnvelopeError',
         'AccountVaultError',
         'createAccountVault',
+        'openAccountVaultForAuthentication',
+        'rewrapAccountVaultWithCredential',
+        'decodeRecoveryPayloadV1',
+        'serializeRecoveryPayloadV1',
         'openAccountVaultWithPassword',
         'openAccountVaultWithRecoveryKey',
         'rewrapAccountVaultPassword',
         'validateAccountVault',
-        'createPasswordKeyEnvelope',
         'createRecoveryKeyEnvelope',
         'deriveAuthenticationSecret',
-        'derivePasswordWrappingKey',
         'deriveRecoveryWrappingKey',
         'encodeEnvelopePassword',
         'generateMasterKey',
@@ -44,7 +46,6 @@ describe('backup package entry points', () => {
         types: './dist/base64url-encoding.d.ts',
         import: './dist/base64url-encoding.js',
       },
-      './experimental': { types: './dist/experimental.d.ts', import: './dist/experimental.js' },
     });
     expect(Object.keys(base64url).sort()).toEqual(['decodeFixedBase64Url', 'encodeBase64Url']);
   });

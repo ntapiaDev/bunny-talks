@@ -46,14 +46,16 @@ const { validateIdentityKeyPairs } = await import('@bunny-talks/crypto-engine/id
 const engine = await import('@bunny-talks/crypto-engine');
 assert.deepEqual(Object.keys(engine), ['validateIdentityKeyPairs']);
 assert.equal(engine.validateIdentityKeyPairs, validateIdentityKeyPairs);
-const { nobleArgon2idProvider, openAccountVaultWithPassword, openAccountVaultWithRecoveryKey } =
-  await import('@bunny-talks/crypto-backup');
 const {
-  createAccountVaultWithCredential,
+  createAccountVault,
   decodeRecoveryPayloadV1,
+  deriveAuthenticationSecret,
+  nobleArgon2idProvider,
   openAccountVaultForAuthentication,
+  openAccountVaultWithPassword,
+  openAccountVaultWithRecoveryKey,
   serializeRecoveryPayloadV1,
-} = await import('@bunny-talks/crypto-backup/experimental');
+} = await import('@bunny-talks/crypto-backup');
 const { createInitialDeviceBootstrapWorkflow } =
   await import('../../../../src/vault/bootstrap/initial-device-bootstrap-workflow.ts');
 const { createBootstrapCapabilityAuthority } =
@@ -109,7 +111,7 @@ const encoded = serializeRecoveryPayloadV1({ identity, archiveKeys: [] });
 assert(encoded.ok);
 let counter = 0;
 const descriptor = { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) };
-const prepared = await createAccountVaultWithCredential(
+const publication = await createAccountVault(
   vector.context,
   vector.password,
   JSON.stringify(descriptor),
@@ -121,7 +123,11 @@ const prepared = await createAccountVaultWithCredential(
     },
   },
 );
-const { publication, credentialSecret } = prepared;
+const credentialSecret = await deriveAuthenticationSecret(
+  vector.password,
+  JSON.stringify(descriptor),
+  nobleArgon2idProvider,
+);
 const expectedSecret = Buffer.from(
   credentialSecret.buffer,
   credentialSecret.byteOffset,

@@ -368,62 +368,111 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     expect(await snapshot(f.account)).toEqual(before);
   });
 
-  it.each(['revision', 'verifier', 'session', 'device', 'email', 'stale-password-check'] as const)(
-    'revalidates %s changed during the real KDF outside a transaction',
-    async (kind) => {
+  it.each([
+    'revision',
+    'verifier',
+    'session',
+    'device',
+    'email',
+    'installation-proof',
+    'reset',
+    'stale-password-check',
+  ] as const)('revalidates %s changed during the real KDF outside a transaction', async (kind) => {
+    const f = await fixture();
+    const entered = gate();
+    const release = gate();
+    const original = passwords.verifyCredentialSecret;
+    const mock = vi
+      .spyOn(passwords, 'verifyCredentialSecret')
+      .mockImplementationOnce(async (p, v) => {
+        const valid = await original(p, v);
+        entered.resolve();
+        await release.promise;
+        return valid;
+      });
+    const attempt = f.activate();
+    const outcome = expect(attempt).rejects.toThrow();
+    try {
+      await entered.promise;
+      // A separate connection acquires the same account lock while the KDF is suspended.
+      const replacement =
+        kind === 'verifier'
+          ? await passwords.createCredentialVerifier(fixtureCredential(password))
+          : verifier;
+      await db.createClient().$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${f.account} FOR UPDATE`;
+        if (kind === 'revision')
+          await tx.passwordCredential.update({
+            where: { accountId: f.account },
+            data: { revision: 2 },
+          });
+        if (kind === 'verifier')
+          await tx.passwordCredential.update({
+            where: { accountId: f.account },
+            data: { verifier: replacement },
+          });
+        if (kind === 'session')
+          await tx.session.update({
+            where: { id: f.session.session.id },
+            data: { revokedAt: clock() },
+          });
+        if (kind === 'device')
+          await tx.device.update({
+            where: { id: f.session.session.deviceId },
+            data: { revokedAt: clock() },
+          });
+        if (kind === 'email') await tx.emailIdentity.delete({ where: { accountId: f.account } });
+        if (kind === 'installation-proof')
+          await tx.device.update({
+            where: { id: f.session.session.deviceId },
+            data: { installationHash: randomBytes(32) },
+          });
+        if (kind === 'reset')
+          await tx.account.update({
+            where: { id: f.account },
+            data: { authenticationEpoch: { increment: 1 } },
+          });
+      });
+      if (kind === 'stale-password-check') now += 300000;
+      const before = await snapshot(f.account);
+      release.resolve();
+      await outcome;
+      expect(await snapshot(f.account)).toEqual(before);
+    } finally {
+      release.resolve();
+      mock.mockRestore();
+    }
+  });
+
+  it.each(['password proof', 'session'] as const)(
+    'rolls back the publication and receipt if the %s expires before activation',
+    async (expiring) => {
       const f = await fixture();
-      const entered = gate();
-      const release = gate();
-      const original = passwords.verifyCredentialSecret;
-      const mock = vi
-        .spyOn(passwords, 'verifyCredentialSecret')
-        .mockImplementationOnce(async (p, v) => {
-          const valid = await original(p, v);
-          entered.resolve();
-          await release.promise;
-          return valid;
+      const { expiresAt } = await client.session.findUniqueOrThrow({
+        where: { id: f.session.session.id },
+        select: { expiresAt: true },
+      });
+      const sessionDeadline = expiresAt.getTime();
+      if (expiring === 'session') now = sessionDeadline - 60_000;
+      const proofDeadline = now + 300_000;
+      const deadline = expiring === 'session' ? sessionDeadline : proofDeadline;
+      expect(deadline).toBeLessThan(expiring === 'session' ? proofDeadline : sessionDeadline);
+      const before = await snapshot(f.account);
+      const execute = vault.executeInTransaction.bind(vault);
+      const trigger = vi
+        .spyOn(vault, 'executeInTransaction')
+        .mockImplementationOnce(async (...args) => {
+          const result = await execute(...args);
+          expect(result.status).toBe('committed');
+          now = deadline;
+          return result;
         });
-      const attempt = f.activate();
-      const outcome = expect(attempt).rejects.toThrow();
       try {
-        await entered.promise;
-        // A separate connection acquires the same account lock while the KDF is suspended.
-        const replacement =
-          kind === 'verifier'
-            ? await passwords.createCredentialVerifier(fixtureCredential(password))
-            : verifier;
-        await db.createClient().$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id" = ${f.account} FOR UPDATE`;
-          if (kind === 'revision')
-            await tx.passwordCredential.update({
-              where: { accountId: f.account },
-              data: { revision: 2 },
-            });
-          if (kind === 'verifier')
-            await tx.passwordCredential.update({
-              where: { accountId: f.account },
-              data: { verifier: replacement },
-            });
-          if (kind === 'session')
-            await tx.session.update({
-              where: { id: f.session.session.id },
-              data: { revokedAt: clock() },
-            });
-          if (kind === 'device')
-            await tx.device.update({
-              where: { id: f.session.session.deviceId },
-              data: { revokedAt: clock() },
-            });
-          if (kind === 'email') await tx.emailIdentity.delete({ where: { accountId: f.account } });
-        });
-        if (kind === 'stale-password-check') now += 300000;
-        const before = await snapshot(f.account);
-        release.resolve();
-        await outcome;
+        await expect(f.activate()).rejects.toThrow('INVALID_AUTHENTICATION');
+        expect(trigger).toHaveBeenCalledOnce();
         expect(await snapshot(f.account)).toEqual(before);
       } finally {
-        release.resolve();
-        mock.mockRestore();
+        trigger.mockRestore();
       }
     },
   );

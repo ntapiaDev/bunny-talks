@@ -137,22 +137,6 @@ export const generateRecoveryKey = (random: CryptographicRandomSource): Promise<
 export async function generateVaultId(random: CryptographicRandomSource): Promise<string> {
   return encode(await fillRandomBytes(16, random));
 }
-/** Returned key is sensitive and belongs to the caller. No input buffer is mutated. */
-export async function derivePasswordWrappingKey(
-  password: string,
-  salt: Uint8Array,
-  provider: Argon2idProvider = nobleArgon2idProvider,
-): Promise<Uint8Array> {
-  const bytes = encodeEnvelopePassword(password);
-  let snapshot: Uint8Array | undefined;
-  try {
-    snapshot = copy(salt, 16);
-    return (await derivePasswordKeys(bytes, snapshot, provider)).wrappingKey;
-  } finally {
-    bytes.fill(0);
-    snapshot?.fill(0);
-  }
-}
 export function deriveRecoveryWrappingKey(recoveryKey: Uint8Array, salt: Uint8Array): Uint8Array {
   const key = copy(recoveryKey, 32);
   let snapshot: Uint8Array | undefined;
@@ -177,7 +161,7 @@ async function create(
   metadata: KeyEnvelopeMetadata,
   random: CryptographicRandomSource,
   provider: Argon2idProvider = nobleArgon2idProvider,
-  verification?: { credentialSalt: Uint8Array | undefined },
+  verification?: { credentialSalt?: Uint8Array | undefined; includeCredential?: boolean },
 ): Promise<{ envelope: Uint8Array; credentialSecret: Uint8Array | undefined }> {
   const master = copy(masterKey, 32);
   let secretBytes: Uint8Array | undefined;
@@ -211,7 +195,7 @@ async function create(
         secretBytes,
         salt,
         provider,
-        verification?.credentialSalt !== undefined,
+        verification?.includeCredential,
       ));
     } else {
       key = deriveRecoveryWrappingKey(secretBytes, salt);
@@ -247,16 +231,6 @@ async function create(
     key?.fill(0);
   }
 }
-export async function createPasswordKeyEnvelope(
-  masterKey: Uint8Array,
-  password: string,
-  metadata: KeyEnvelopeMetadata,
-  random: CryptographicRandomSource,
-  provider: Argon2idProvider = nobleArgon2idProvider,
-): Promise<Uint8Array> {
-  return (await create('password', masterKey, password, metadata, random, provider)).envelope;
-}
-
 /** Reopens the serialized envelope immediately using the same operation's wrapping key. */
 export function createVerifiedPasswordKeyEnvelope(
   masterKey: Uint8Array,
@@ -264,9 +238,9 @@ export function createVerifiedPasswordKeyEnvelope(
   metadata: KeyEnvelopeMetadata,
   random: CryptographicRandomSource,
   provider: Argon2idProvider,
-  credentialSalt?: Uint8Array,
+  verification: { credentialSalt?: Uint8Array | undefined; includeCredential?: boolean },
 ) {
-  return create('password', masterKey, password, metadata, random, provider, { credentialSalt });
+  return create('password', masterKey, password, metadata, random, provider, verification);
 }
 
 export async function createRecoveryKeyEnvelope(

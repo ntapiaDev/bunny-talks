@@ -14,17 +14,14 @@ import type {
 } from '@bunny-talks/crypto-backup';
 import {
   createAccountVault,
+  decodeRecoveryPayloadV1,
   encodeEnvelopePassword,
+  openAccountVaultForAuthentication,
   openAccountVaultWithPassword,
   openAccountVaultWithRecoveryKey,
+  serializeRecoveryPayloadV1,
 } from '@bunny-talks/crypto-backup';
 import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
-import {
-  createAccountVaultWithCredential,
-  decodeRecoveryPayloadV1,
-  openAccountVaultForAuthentication,
-  serializeRecoveryPayloadV1,
-} from '@bunny-talks/crypto-backup/experimental';
 import type { SqliteIdentityStore } from '@bunny-talks/crypto-engine/open-e2ee';
 import {
   decodeExportedIdentityKeyPairs,
@@ -216,13 +213,18 @@ export function createPasswordChangeJournal(
       throw new LocalCryptoInitializationError('CONTEXT');
     return { version: 1, device: actor.deviceId, sessionId: actor.sessionId, change };
   }
+  function requireSource(attempt: Attempt, expectedDigest: string) {
+    if (digestPublication(encoder.encode(attempt.publication)) !== expectedDigest)
+      throw new LocalCryptoInitializationError('STATE');
+  }
   return {
     async retain(candidate: PasswordChange) {
       const saved = record(candidate);
       if (saved.change.request.expected.credentialRevision !== actor.credentialRevision)
         throw new LocalCryptoInitializationError('CONTEXT');
       const next = JSON.stringify(saved);
-      await withExistingBootstrapStore(context, dependencies, async (store) => {
+      await withExistingBootstrapStore(context, dependencies, async (store, attempt) => {
+        requireSource(attempt, saved.change.expectedPublicationDigest);
         const { acquired, observed } = await compareAndReadMetadata(
           store,
           passwordChangeMetadataKey,
@@ -235,8 +237,10 @@ export function createPasswordChangeJournal(
           );
       });
     },
-    read() {
-      return withExistingBootstrapStore(context, dependencies, async (store) => {
+    read(expectedPublicationDigest?: string) {
+      return withExistingBootstrapStore(context, dependencies, async (store, attempt) => {
+        if (expectedPublicationDigest !== undefined)
+          requireSource(attempt, expectedPublicationDigest);
         const raw = await store.getMetadata(passwordChangeMetadataKey);
         if (raw === null) return null;
         if (raw.length > Math.ceil((maxPublicationBytes * 4) / 3) + 4096)
@@ -395,28 +399,15 @@ async function prepareAttempt(
     const payload = serializeRecoveryPayloadV1({ identity: keys, archiveKeys: [] });
     if (!payload.ok) throw new LocalCryptoInitializationError('STATE');
     try {
-      const target = request.credentialDescriptor
-        ? await createAccountVaultWithCredential(
-            context,
-            request.password,
-            request.credentialDescriptor,
-            request.recoveryKey,
-            payload.bytes,
-            random,
-            argon2,
-          )
-        : undefined;
-      target?.credentialSecret.fill(0);
-      const bytes =
-        target?.publication ??
-        (await createAccountVault(
-          context,
-          request.password,
-          request.recoveryKey,
-          payload.bytes,
-          random,
-          argon2,
-        ));
+      const bytes = await createAccountVault(
+        context,
+        request.password,
+        request.credentialDescriptor,
+        request.recoveryKey,
+        payload.bytes,
+        random,
+        argon2,
+      );
       const attempt: Attempt = {
         version: 1,
         ...context,
@@ -558,7 +549,8 @@ async function openLocalCrypto(
   if (input.mode === 'create') {
     try {
       encodeEnvelopePassword(input.password).fill(0);
-      if (input.recoveryKey.length !== 32) throw new Error();
+      if (input.recoveryKey.length !== 32 || typeof input.credentialDescriptor !== 'string')
+        throw new Error();
     } catch {
       throw new LocalCryptoInitializationError('ACCESS');
     }
@@ -569,9 +561,7 @@ async function openLocalCrypto(
           mode: 'create',
           password: input.password,
           recoveryKey: Uint8Array.from(input.recoveryKey),
-          ...(input.credentialDescriptor
-            ? { credentialDescriptor: input.credentialDescriptor }
-            : {}),
+          credentialDescriptor: input.credentialDescriptor,
         }
       : {
           mode: 'resume',
@@ -689,7 +679,7 @@ async function openLocalCrypto(
         readonly vaultId: string;
         readonly publicationBytes: Uint8Array;
         readonly password: string;
-        readonly credentialDescriptor?: string;
+        readonly credentialDescriptor: string;
       }) {
         return lifetime.run(async () => {
           requirePublication(input);
@@ -699,32 +689,31 @@ async function openLocalCrypto(
           } catch {
             throw new LocalCryptoInitializationError('ACCESS');
           }
-          let credentialSecret: Uint8Array | undefined;
-          if (input.credentialDescriptor) {
-            const opened = await openAccountVaultForAuthentication(
-              verificationPublication,
-              password,
-              input.credentialDescriptor,
-              context,
-              dependencies.argon2,
-            );
-            credentialSecret = opened.credentialSecret;
-            try {
-              if (!opened.ok || !credentialSecret)
-                throw new LocalCryptoInitializationError('ACCESS');
-              const recovered = decodeInitialVaultIdentity(opened, localRegistrationId);
-              await requireMatchingIdentity(recovered);
-            } catch (error) {
-              credentialSecret?.fill(0);
-              throw error;
+          const opened = await openAccountVaultForAuthentication(
+            verificationPublication,
+            password,
+            input.credentialDescriptor,
+            context,
+            dependencies.argon2,
+          );
+          const credentialSecret = opened.credentialSecret;
+          try {
+            if (!opened.ok || !credentialSecret) {
+              if (opened.ok) opened.plaintext.fill(0);
+              throw new LocalCryptoInitializationError('ACCESS');
             }
-          } else await verifyOpenedIdentity({ type: 'password', password });
+            const recovered = decodeInitialVaultIdentity(opened, localRegistrationId);
+            await requireMatchingIdentity(recovered);
+          } catch (error) {
+            credentialSecret?.fill(0);
+            throw error;
+          }
           return {
             method: 'account-vault-v1-password-open' as const,
             account: context.account,
             vaultId: context.vaultId,
             publicationDigest,
-            ...(credentialSecret ? { credentialSecret } : {}),
+            credentialSecret,
           };
         });
       },

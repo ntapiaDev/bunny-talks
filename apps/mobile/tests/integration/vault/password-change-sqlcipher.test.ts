@@ -1,8 +1,9 @@
 import { Buffer } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { SessionDto, VaultReadState } from '@bunny-talks/contracts';
 import {
+  createAccountVault,
   deriveAuthenticationSecret,
   openAccountVaultWithPassword,
   openAccountVaultWithRecoveryKey,
@@ -63,11 +64,12 @@ async function exercisePasswordChange(
   const newPassword = 'Synthetic replacement 42 🔐';
   const input = { operationId: randomUUID(), currentPassword: password, newPassword };
   const journal = createPasswordChangeJournal(context, session, fixture);
+  const derive = vi.fn(fixture.argon2.derive);
   const options = {
     journal,
     approved: (value: string) => value === newPassword,
     random: fixture.random,
-    argon2: fixture.argon2,
+    argon2: { derive },
   };
   await expect(
     prepareMobilePasswordChange(
@@ -77,6 +79,40 @@ async function exercisePasswordChange(
       options,
     ),
   ).rejects.toThrow('PASSWORD_CHANGE_NOT_ELIGIBLE');
+  // A separate publication for the same context and password can authenticate
+  // on its own. It still cannot replace the publication witnessed by this device.
+  const substitute = await createAccountVault(
+    context,
+    password,
+    JSON.stringify(descriptor),
+    recoveryKey,
+    originalRecovery.plaintext,
+    fixture.random,
+    fixture.argon2,
+  );
+  const examined = await openAccountVaultWithRecoveryKey(substitute, recoveryKey, context);
+  try {
+    expect(examined).toMatchObject({ ok: true, plaintext: originalRecovery.plaintext });
+    expect(digest(substitute)).not.toBe(state.publicationDigest);
+    const original = JSON.parse(new TextDecoder().decode(publication));
+    const other = JSON.parse(new TextDecoder().decode(substitute));
+    expect(JSON.parse(other.content).nonce).not.toBe(JSON.parse(original.content).nonce);
+    await expect(
+      prepareMobilePasswordChange(
+        {
+          ...state,
+          publicationBase64Url: Buffer.from(substitute).toString('base64url'),
+          publicationDigest: digest(substitute),
+        },
+        session,
+        input,
+        options,
+      ),
+    ).rejects.toMatchObject({ code: 'STATE' });
+  } finally {
+    if (examined.ok) examined.plaintext.fill(0);
+  }
+  expect(derive).not.toHaveBeenCalled();
   expect(await journal.read()).toBeNull();
   const changed = await prepareMobilePasswordChange(state, session, input, options);
   const { currentSecret, newSecret, ...candidate } = changed;

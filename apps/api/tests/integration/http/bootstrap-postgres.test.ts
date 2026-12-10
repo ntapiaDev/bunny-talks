@@ -151,9 +151,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     const account = await registeredLoginAccount(client, true);
     const session = await login(account);
     const body = await clientBootstrapInput(
-      account.accountId,
-      account.password,
-      account.descriptor,
+      account,
       account.installation,
       session.session.sessionId,
       size,
@@ -191,6 +189,41 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
       }),
     };
   }
+  it('uses UTC on independent application pool connections and qualification clients', async () => {
+    const owner = app.get(Database).client;
+    const readTimestamps = () =>
+      owner.$queryRaw<
+        {
+          pid: number;
+          timezone: string;
+          winter: Date;
+          summer: Date;
+          bound: Date;
+        }[]
+      >`
+        SELECT pg_backend_pid() AS pid, current_setting('TimeZone') AS timezone,
+          TIMESTAMPTZ '2026-01-15 12:00:00+01' AS winter,
+          TIMESTAMPTZ '2026-07-15 12:00:00+02' AS summer,
+          ${new Date('2026-07-15T10:00:00Z')}::timestamptz AS bound
+        FROM pg_sleep(0.05)
+      `;
+    const applicationConnections = await Promise.all([readTimestamps(), readTimestamps()]);
+    expect(new Set(applicationConnections.flat().map(({ pid }) => pid)).size).toBe(2);
+    for (const [row] of applicationConnections) {
+      expect(row).toMatchObject({
+        timezone: 'UTC',
+        winter: new Date('2026-01-15T11:00:00Z'),
+        summer: new Date('2026-07-15T10:00:00Z'),
+        bound: new Date('2026-07-15T10:00:00Z'),
+      });
+    }
+    for (const connection of [db.admin, client]) {
+      await expect(
+        connection.$queryRaw`SELECT current_setting('TimeZone') AS timezone`,
+      ).resolves.toEqual([{ timezone: 'UTC' }]);
+    }
+  });
+
   it('publishes, authorizes only the original device, preserves sessions and replays exact receipts', async () => {
     const f = await fixture();
     const before = await snapshot(f.account.accountId);
@@ -240,14 +273,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     expect(credentials.status).toBe(201);
     const original = sessionIssueReceiptSchema.parse(await credentials.json());
     const sessionId = original.session.sessionId;
-    const body = await clientBootstrapInput(
-      account.accountId,
-      account.password,
-      account.descriptor,
-      input.installation,
-      sessionId,
-      32,
-    );
+    const body = await clientBootstrapInput(account, input.installation, sessionId, 32);
     secrets.push(
       input.installation,
       input.candidates.access,
@@ -466,13 +492,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
   it('serializes two valid initial candidates on separate live instances and authorizes one device', async () => {
     const f = await fixture();
     const second = await application();
-    const next = await clientBootstrapInput(
-      f.account.accountId,
-      f.account.password,
-      f.account.descriptor,
-      f.installation,
-      f.session.sessionId,
-    );
+    const next = await clientBootstrapInput(f.account, f.installation, f.session.sessionId);
     const ready = gate();
     const release = gate();
     let verified = 0;

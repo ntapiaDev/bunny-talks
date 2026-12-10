@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { randomBytes, randomFillSync, randomUUID } from 'node:crypto';
 import type { InitialVaultPublication } from '@bunny-talks/contracts';
-import { createAccountVaultWithCredential } from '@bunny-talks/crypto-backup/experimental';
+import { createAccountVault } from '@bunny-talks/crypto-backup';
 import type { CredentialDescriptor } from '@bunny-talks/validation';
 import { readBootstrapConfig } from '../../../../src/vault/bootstrap/bootstrap-config.js';
 import { publicationDigest } from '../../../../src/vault/publication-digest.js';
@@ -17,17 +17,21 @@ export const bootstrapTestConfig = () => readBootstrapConfig(bootstrapEnvironmen
 
 /** Real client V1 encryption; native Argon2id uses the exact public client profile. */
 export async function clientBootstrapInput(
-  account: string,
-  password: string,
-  descriptor: CredentialDescriptor,
+  owner: {
+    accountId: string;
+    password: string;
+    descriptor: CredentialDescriptor;
+    credentialSecret: string;
+  },
   installation: string,
   originSessionId: string,
   size = 32,
 ) {
+  const { accountId: account, password, descriptor, credentialSecret } = owner;
   const vaultId = randomBytes(16).toString('base64url');
   const recovery = randomBytes(32);
   try {
-    const { publication, credentialSecret } = await createAccountVaultWithCredential(
+    const publication = await createAccountVault(
       { account, vaultId },
       password,
       JSON.stringify(descriptor),
@@ -49,22 +53,14 @@ export async function clientBootstrapInput(
       expectedStorageRevision: null,
       publicationBase64Url: Buffer.from(publication).toString('base64url'),
     };
-    try {
-      return {
-        descriptor,
-        installation,
-        originSessionId,
-        request,
-        credentialSecret: Buffer.from(
-          credentialSecret.buffer,
-          credentialSecret.byteOffset,
-          32,
-        ).toString('base64url'),
-        candidateDigest: publicationDigest(publication),
-      };
-    } finally {
-      credentialSecret.fill(0);
-    }
+    return {
+      descriptor,
+      installation,
+      originSessionId,
+      request,
+      credentialSecret,
+      candidateDigest: publicationDigest(publication),
+    };
   } finally {
     recovery.fill(0);
   }
