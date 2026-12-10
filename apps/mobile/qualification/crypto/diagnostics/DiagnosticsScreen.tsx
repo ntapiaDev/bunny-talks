@@ -13,7 +13,7 @@ type SharedProps = {
 };
 type DiagnosticsScreenProps = SharedProps & {
   runApiDiagnostic: (report: Report) => Promise<void>;
-  runDiagnostics: (report: Report) => Promise<void>;
+  runDiagnostics: (report: Report, mode?: 'migration') => Promise<void>;
   observeNativeAdmission: (report: Report) => Promise<void>;
   runVaultDiagnostics: (report: Report) => Promise<void>;
 };
@@ -44,7 +44,13 @@ export function DiagnosticsScreen(
     props.onActivityChange?.(true);
     setEntries([]);
     try {
-      await action((entry) => setEntries((current) => [...current, entry]));
+      await action(({ error, ...entry }) => {
+        if (error !== undefined) console.log(error);
+        setEntries((current) => [...current, entry]);
+      });
+    } catch (error) {
+      console.error(error);
+      setEntries((current) => [...current, { label: 'Diagnostic interrompu', status: 'fail' }]);
     } finally {
       runningRef.current = false;
       setRunning(false);
@@ -152,6 +158,11 @@ export function DiagnosticsScreen(
           onPress={() => void runExclusive(runApiDiagnostic)}
         />
         <Button title="Exécuter le diagnostic" disabled={running} onPress={() => void run()} />
+        <Button
+          title="Comparer le témoin historique avant échange"
+          disabled={running}
+          onPress={() => void runExclusive((report) => runDiagnostics(report, 'migration'))}
+        />
         <Button
           title="Contrôles rapides du coffre"
           disabled={running}

@@ -14,6 +14,7 @@ on:
         options:
           - standard
           - crypto-synthetic
+          - initialization
 
 permissions:
   contents: read
@@ -24,27 +25,19 @@ concurrency:
 
 jobs:
   runtime:
-    if: github.repository == 'ntapiaDev/bunny-talks' && github.run_attempt == '1'
+    if: github.repository == 'ntapiaDev/bunny-talks' && github.run_attempt == '1' && github.event_name == 'workflow_dispatch'
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: ${{ inputs.profile == 'initialization' && 35 || inputs.profile == 'crypto-synthetic' && 25 || 50 }}
     defaults:
       run:
         shell: bash
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      EXPO_NO_DOTENV: '1'
-      EXPO_NO_GIT_STATUS: '1'
-      EXPO_OFFLINE: '1'
-      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+      RUNTIME_PROFILE: ${{ inputs.profile }}
     steps:
       - name: Gate the reviewed revision
-        id: approval
-        env:
-          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
-        run: |
-          umask 077
-          mkdir "$RUNNER_TEMP/bunny-ios-c1-proof" "$RUNNER_TEMP/bunny-ios-c1"
-          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
+        run: test "$REVIEWED_SHA" = "$GITHUB_SHA"
 
       - name: Check out the reviewed revision
         id: checkout
@@ -62,107 +55,53 @@ jobs:
           architecture: arm64
           package-manager-cache: false
 
-      - name: Prepare the simulator, then build and observe the selected Release
-        id: campaign
-        if: ${{ !cancelled() && steps.approval.outcome == 'success' && steps.checkout.outcome == 'success' && steps.checkout.outputs.commit == github.sha && steps.node.outcome == 'success' }}
-        env:
-          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
-          CHECKED_OUT_SHA: ${{ steps.checkout.outputs.commit }}
-          RUNTIME_PROFILE: ${{ inputs.profile }}
-        run: |
-          umask 077
-          touch "$RUNNER_TEMP/bunny-ios-c1-proof/attempted"
-          exec python3 -IB apps/mobile/scripts/ios/run-ios-standard-runtime.py \
-            "$RUNNER_TEMP/bunny-ios-c1" "$RUNNER_TEMP/bunny-ios-c1-proof/report.json" \
-            --profile "${RUNTIME_PROFILE:-standard}"
+      - name: Select Ruby arm64
+        id: ruby
+        uses: ruby/setup-ruby@7f797815d8adceb1c412e7abefdd1ab4abc47a5f # v1.335.0
+        with:
+          ruby-version: '4.0.5'
+          bundler-cache: false
 
-      - name: Preserve a sanitized report when the worker never starts
-        if: always()
+      - name: Provision CocoaPods for the selected Ruby
+        id: cocoapods
+        run: gem install cocoapods --version '1.17.0' --no-document
+
+      - name: Build and observe the selected Release
+        id: campaign
+        if: steps.checkout.outputs.commit == github.sha
         env:
-          APPROVAL: ${{ steps.approval.outcome }}
-          CHECKOUT: ${{ steps.checkout.outcome }}
-          CHECKOUT_MATCH: ${{ steps.checkout.outputs.commit == github.sha }}
+          CHECKED_OUT_SHA: ${{ steps.checkout.outputs.commit }}
+        run: exec python3 -IB apps/mobile/scripts/ios/run-ios-standard-runtime.py
+
+      - name: Finalize the qualification report
+        if: ${{ always() && steps.checkout.outcome == 'success' && steps.checkout.outputs.commit == github.sha }}
+        env:
           NODE: ${{ steps.node.outcome }}
+          RUBY_SETUP: ${{ steps.ruby.outcome }}
+          COCOAPODS_SETUP: ${{ steps.cocoapods.outcome }}
           CAMPAIGN: ${{ steps.campaign.outcome }}
           JOB_STATUS: ${{ job.status }}
-          RUNTIME_PROFILE: ${{ inputs.profile }}
-        run: |
-          umask 077
-          proof="$RUNNER_TEMP/bunny-ios-c1-proof"
-          mkdir -p "$proof"
-          python3 -I - "$proof/report.json" <<'PY'
-          import json
-          import os
-          import re
-          import sys
-          from pathlib import Path
-
-          stages = "revision toolchain simulatorAvailability simulatorPreparation dependencies project build staticInspection installation installedExecutable launch reactNativeRendering processStability stop cleanup httpsRuntime runtimeMinimumIOS physicalDevice"
-          crypto = os.environ.get("RUNTIME_PROFILE") == "crypto-synthetic"
-          if crypto:
-              stages = stages.replace("launch reactNativeRendering processStability",
-                                      "vault reopen hibp hibpWire contextXCTest nativeAdmission activeAbandon "
-                                      "activeContext nativeReadmission nativeUncertain workspaceFreeReturn realReleaseFailure")
-          result = {name: {"verdict": "NOT_RUN"} for name in stages.split()}
-          revision = os.environ.get("GITHUB_SHA", "")
-          run_id = os.environ.get("GITHUB_RUN_ID", "")
-          report = {
-              "schemaVersion": 1,
-              "scope": "ios-crypto-synthetic-functional-j1e" if crypto else "ios-standard-runtime-c1",
-              "revision": revision if re.fullmatch("[a-f0-9]{40}", revision) else None,
-              "run": int(run_id) if re.fullmatch("[0-9]{1,20}", run_id) else None,
-              "complete": False,
-              "stages": result,
-              "evidence": {},
-          }
-          report_path = Path(sys.argv[1])
-          missing = not report_path.is_file() or report_path.stat().st_size == 0
-          if not missing:
-              report = json.loads(report_path.read_text())
-          campaign = os.environ.get("CAMPAIGN")
-          job = os.environ.get("JOB_STATUS")
-          failure = next((code for step, code in (
-              ("APPROVAL", "approval-check-failed"),
-              ("CHECKOUT", "checkout-failed"),
-              ("NODE", "node-setup-failed"),
-          ) if os.environ.get(step) == "failure"), None)
-          if not failure and os.environ.get("CHECKOUT") == "success" and os.environ.get("CHECKOUT_MATCH") != "true":
-              failure = "checkout-sha-mismatch"
-          if not failure and (campaign == "failure" or job == "failure"):
-              failure = "campaign-failed"
-          attempted = (report_path.parent / "attempted").is_file()
-          if not failure and missing and campaign == "success":
-              failure = "campaign-report-missing"
-          orchestration = {"verdict": "PASS" if campaign == "success" else "NOT_RUN"}
-          if job == "cancelled" or campaign == "cancelled":
-              orchestration = {"verdict": "INCONCLUSIVE", "code": "job-cancelled"}
-          if failure:
-              orchestration = {"verdict": "FAIL", "code": failure}
-          if missing:
-              report["verdict"] = "INCONCLUSIVE" if attempted else "NOT_RUN"
-          report["orchestration"] = orchestration
-          report_path.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n")
-          if failure == "checkout-sha-mismatch" or (missing and campaign == "success"):
-              raise SystemExit(1)
-          PY
+        run: exec python3 -IB apps/mobile/scripts/ios/run-ios-standard-runtime.py --finalize
 
       - name: Upload sanitized runtime evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.profile == 'crypto-synthetic' && 'ios-crypto-synthetic-functional-j1e' || 'ios-standard-runtime-c1' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ inputs.profile == 'initialization' && 'ios-initialization-j2' || inputs.profile == 'crypto-synthetic' && 'ios-crypto-synthetic-j2' || 'ios-standard-runtime-c1' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/bunny-ios-c1-proof/report.json
           if-no-files-found: error
           retention-days: 7
 
       - name: Upload runtime qualification diagnostics
-        if: ${{ !cancelled() && steps.campaign.outcome == 'failure' }}
+        if: ${{ always() && (steps.campaign.outcome == 'failure' || steps.campaign.outcome == 'cancelled' || steps.campaign.conclusion == 'skipped') }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.profile == 'crypto-synthetic' && 'ios-crypto-synthetic-diagnostics' || 'ios-standard-runtime-diagnostics' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ inputs.profile == 'initialization' && 'ios-initialization-diagnostics' || inputs.profile == 'crypto-synthetic' && 'ios-crypto-synthetic-diagnostics' || 'ios-standard-runtime-diagnostics' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/bunny-ios-c1-proof/diagnostics.txt
+            ${{ runner.temp }}/bunny-ios-c1-proof/phase-diagnostics.txt
             ${{ runner.temp }}/bunny-ios-c1-proof/release.json
+            ${{ runner.temp }}/bunny-ios-c1-proof/bundle.map
           if-no-files-found: ignore
           retention-days: 1

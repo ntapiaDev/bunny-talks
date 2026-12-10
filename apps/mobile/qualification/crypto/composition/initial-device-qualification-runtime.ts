@@ -7,7 +7,17 @@ type ConfirmationResult = Awaited<
 type ConfirmationPresenter = (input: ConfirmationRequest) => Promise<ConfirmationResult>;
 const httpsAction = 'HTTPS diagnostic';
 
-/** Runtime state owned by the Android qualification host, shared across screen mounts. */
+export function recoveryConfirmation(input: ConfirmationRequest): ConfirmationResult {
+  if (input.signal.aborted) return null;
+  return {
+    kind: 'user-confirmed-independent-recovery-backup',
+    account: input.account,
+    vaultId: input.vaultId,
+    publicationDigest: input.publicationDigest,
+  };
+}
+
+/** Runtime state owned by the qualification host, shared across screen mounts. */
 export function createInitialDeviceQualificationRuntime(close: () => Promise<void>) {
   let action: string | undefined;
   let abandoning = false;

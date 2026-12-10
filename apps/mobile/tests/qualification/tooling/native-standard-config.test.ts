@@ -10,6 +10,7 @@ import manifest from '../../../package.json';
 const mobile = resolve(import.meta.dirname, '../../..');
 const resolveExpo = createRequire(import.meta.url).resolve;
 const profileEnvironment = {
+  BUNNY_IOS_INITIALIZATION: undefined,
   BUNNY_CRYPTO_QUALIFICATION: undefined,
   BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION: undefined,
   BUNNY_CRYPTO_HISTORICAL_ENTRY: undefined,
@@ -85,6 +86,21 @@ it('resolves the initialization identity independently of standard and B1', () =
   });
   expect(config.android.package).toBe('fr.bunnytalks.mobile.cryptoinitialization');
   expect(config.ios.bundleIdentifier).toBe('fr.bunnytalks.mobile');
+});
+
+it('resolves a dedicated iOS Initialization origin', () => {
+  const config = readExpoOutput('expo/bin/cli', ['config', '--type', 'introspect'], {
+    BUNNY_IOS_INITIALIZATION: '1',
+    BUNNY_CRYPTO_QUALIFICATION: 'initialization',
+    EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'initialization',
+  });
+  const plist = config._internal.modResults.ios.infoPlist;
+  expect(config.ios.bundleIdentifier).toBe('fr.bunnytalks.mobile.cryptoinitialization');
+  expect(plist.BunnyApplicationHttpsOrigin).toBe('https://localhost:30443');
+  expect(plist.NSAppTransportSecurity).toEqual({ NSAllowsArbitraryLoads: false });
+  vi.stubEnv('BUNNY_IOS_INITIALIZATION', '1');
+  vi.stubEnv('BUNNY_CRYPTO_QUALIFICATION', 'synthetic');
+  expect(() => getAppConfig()).toThrow('Invalid iOS Initialization profile');
 });
 
 it('guards the Android crypto entry by qualification profile and application identity', () => {

@@ -41,6 +41,37 @@ beforeAll(() => {
   mkdirSync(tools, { recursive: true });
   mkdirSync(home);
   mkdirSync(join(fixture, 'bin'));
+  mkdirSync(join(repo, 'scripts'));
+  writeFileSync(
+    join(repo, 'scripts/dev-workspace.mjs'),
+    `
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+export async function openDevelopmentWorkspace(root) {
+  let state = 0;
+  return {
+    async prepare(target) {
+      if (target !== 'metro') throw new Error('Expected the mobile workspace plan');
+      if (process.env.TEST_PREPARE_FAIL) throw new Error('Simulated stale workspace');
+      writeFileSync(root + '/packages/example/dist.js', 'prepared output');
+      state = 1;
+    },
+    verify() {
+      if (state !== 1 && state !== 3) throw new Error('Unexpected verification order');
+      state++;
+    },
+    async run(name, [file, ...args], env) {
+      if (state !== 2) throw new Error('Copy started without verifying outputs');
+      execFileSync(file, args, { env, stdio: 'inherit' });
+      state = 3;
+    },
+    async close() {
+      if (state === 3) throw new Error('Copy completed without verifying outputs');
+    },
+  };
+}
+`,
+  );
   writeFileSync(
     join(fixture, 'bin/mv'),
     `#!/usr/bin/env bash
@@ -326,6 +357,7 @@ describe('Android private staging', () => {
     const path = autonomous.stdout.trim();
     expect(dirname(path)).toBe(stages);
     expect(statSync(path).mode & 0o777).toBe(0o700);
+    expect(readFileSync(join(path, 'packages/example/dist.js'), 'utf8')).toBe('prepared output');
     for (const excluded of ['ios', 'android', '.env.local']) {
       expect(existsSync(join(path, 'apps/mobile', excluded))).toBe(false);
     }
@@ -347,6 +379,7 @@ describe('Android private staging', () => {
     expect(stage([], { TEST_FREE_KIB: '1' }).stderr).toContain(
       'Insufficient or unverified free disk space',
     );
+    expect(stage([], { TEST_PREPARE_FAIL: '1' }).stderr).toContain('Simulated stale workspace');
     expect(stage([join(unrelatedStage, 'stage')]).stderr).toContain('Invalid Android staging path');
     expect(readdirSync(stages)).toEqual(before);
     expect(readFileSync(join(unrelatedStage, 'sentinel'), 'utf8')).toBe('keep');
@@ -385,36 +418,40 @@ describe('Android profile packaging', () => {
     },
   );
 
-  it.each(['standard', 'standard-release', 'synthetic', 'initialization', 'initialization-https'])(
-    'publishes the inspected APK and matching report for %s',
-    (profile) => {
-      const defaultCa = join(home, '.config/bunny-talks/qualification/tls');
-      mkdirSync(defaultCa, { recursive: true, mode: 0o700 });
-      writeFileSync(join(defaultCa, 'ca.pem'), cert.replaceAll('\n', '\r\n'), { mode: 0o600 });
-      const result = build([profile]);
-      expect(result.status, result.stderr || result.stdout).toBe(0);
-      expect(statSync(apk(profile)).mode & 0o777).toBe(0o600);
-      expect(statSync(join(apk(profile), '..')).mode & 0o777).toBe(0o700);
-      expect(result.stdout).toContain('SHA-256 APK:');
-      expect(result.stdout).toContain(apk(profile));
-      const report = readReport(profile);
-      const candidate = join(apk(profile), '..', report.apk);
-      expect(statSync(candidate).ino).toBe(statSync(apk(profile)).ino);
-      expect(statSync(apk(profile) + '.json').mode & 0o777).toBe(0o600);
-      expect(report).toMatchObject({
-        version: 1,
-        profile,
-        sha256: createHash('sha256').update(readFileSync(candidate)).digest('hex'),
-        signerSha256: 'a'.repeat(64),
-      });
-      if (profile === 'initialization-https') expect(report.caSha256).toMatch(/^[a-f0-9]{64}$/u);
-      else expect(report.caSha256).toBeNull();
-      if (['standard-release', 'initialization-https'].includes(profile))
-        expect(report.hermesSha256).toMatch(/^[a-f0-9]{64}$/u);
-      else expect(report.hermesSha256).toBeNull();
-      expectOnlyOwnedStageCleaned();
-    },
-  );
+  it.each([
+    'standard',
+    'standard-release',
+    'synthetic',
+    'synthetic-release',
+    'initialization',
+    'initialization-https',
+  ])('publishes the inspected APK and matching report for %s', (profile) => {
+    const defaultCa = join(home, '.config/bunny-talks/qualification/tls');
+    mkdirSync(defaultCa, { recursive: true, mode: 0o700 });
+    writeFileSync(join(defaultCa, 'ca.pem'), cert.replaceAll('\n', '\r\n'), { mode: 0o600 });
+    const result = build([profile]);
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    expect(statSync(apk(profile)).mode & 0o777).toBe(0o600);
+    expect(statSync(join(apk(profile), '..')).mode & 0o777).toBe(0o700);
+    expect(result.stdout).toContain('SHA-256 APK:');
+    expect(result.stdout).toContain(apk(profile));
+    const report = readReport(profile);
+    const candidate = join(apk(profile), '..', report.apk);
+    expect(statSync(candidate).ino).toBe(statSync(apk(profile)).ino);
+    expect(statSync(apk(profile) + '.json').mode & 0o777).toBe(0o600);
+    expect(report).toMatchObject({
+      version: 1,
+      profile,
+      sha256: createHash('sha256').update(readFileSync(candidate)).digest('hex'),
+      signerSha256: 'a'.repeat(64),
+    });
+    if (profile === 'initialization-https') expect(report.caSha256).toMatch(/^[a-f0-9]{64}$/u);
+    else expect(report.caSha256).toBeNull();
+    if (['standard-release', 'synthetic-release', 'initialization-https'].includes(profile))
+      expect(report.hermesSha256).toMatch(/^[a-f0-9]{64}$/u);
+    else expect(report.hermesSha256).toBeNull();
+    expectOnlyOwnedStageCleaned();
+  });
 
   it('streams Expo and Gradle output while each command is still running', async () => {
     const marker = join(home, 'live-output');

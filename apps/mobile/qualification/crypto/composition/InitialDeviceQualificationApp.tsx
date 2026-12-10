@@ -8,7 +8,6 @@ import type {
   InitialDeviceProgressObserver,
   LocalBootstrapDiscovery,
 } from '../../../src/vault/bootstrap/initial-device-application';
-import type { RecoveryBackupConfirmation } from '../../../src/vault/bootstrap/initial-device-bootstrap';
 import type { DiagnosticEntry } from '../diagnostics/diagnostic-entry';
 import {
   codeOf,
@@ -16,6 +15,7 @@ import {
   storeCloseFailure,
 } from './initial-device-qualification-diagnostics';
 import { initialDeviceQualificationHost } from './initial-device-qualification-host';
+import { recoveryConfirmation } from './initial-device-qualification-runtime';
 import {
   initialDeviceQualificationReducer,
   initialDeviceQualificationState,
@@ -106,30 +106,20 @@ export default function InitialDeviceQualificationApp(props: {
   }, []);
 
   useEffect(() => {
-    const release = host.registerConfirmationPresenter(
-      ({ signal, account: accountId, vaultId: id, publicationDigest }) => {
-        if (signal.aborted) return Promise.resolve(null);
-        return new Promise((resolve) => {
-          const settle = (confirmed: boolean) => {
-            signal.removeEventListener('abort', cancel);
-            resolve(
-              confirmed
-                ? ({
-                    kind: 'user-confirmed-independent-recovery-backup',
-                    account: accountId,
-                    vaultId: id,
-                    publicationDigest,
-                  } satisfies RecoveryBackupConfirmation)
-                : null,
-            );
-          };
-          const cancel = () => finishConfirmation(false);
-          activeConfirmation.current = settle;
-          signal.addEventListener('abort', cancel, { once: true });
-          setConfirming(true);
-        });
-      },
-    );
+    const release = host.registerConfirmationPresenter((input) => {
+      const { signal } = input;
+      if (signal.aborted) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        const settle = (confirmed: boolean) => {
+          signal.removeEventListener('abort', cancel);
+          resolve(confirmed ? recoveryConfirmation(input) : null);
+        };
+        const cancel = () => finishConfirmation(false);
+        activeConfirmation.current = settle;
+        signal.addEventListener('abort', cancel, { once: true });
+        setConfirming(true);
+      });
+    });
     return () => {
       finishConfirmation(false);
       release();

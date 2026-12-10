@@ -3,4 +3,7 @@ export type DiagnosticEntry = {
   status: 'pass' | 'fail' | 'info';
   durationMs?: number;
   kdfCount?: number;
+  readyToStop?: true;
+  error?: unknown;
+  storeOpenings?: { fresh: number; existing: number };
 };

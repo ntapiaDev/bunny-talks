@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import type { Phase } from '../../../qualification/https/ios-standard-https-lab-plan';
 import {
@@ -6,6 +7,10 @@ import {
   phases,
   session,
 } from '../../../qualification/https/ios-standard-https-lab-plan';
+import {
+  passwordRangeInput,
+  passwordRangeProbes,
+} from '../../../qualification/https/password-range';
 import { describeNativeResult } from '../../../qualification/https/standard-json-diagnostics';
 import {
   androidPlan,
@@ -20,6 +25,14 @@ import {
   verifyAndroidRetry,
   verifyStandardJson,
 } from '../../../qualification/https/verify-standard-json';
+
+it('matches the independent receiver prefixes for each synthetic iOS input', () => {
+  for (const [name, prefix] of passwordRangeProbes) {
+    const input = passwordRangeInput(name);
+    expect(input).not.toContain('Bunny fixture');
+    expect(createHash('sha1').update(input).digest('hex').slice(0, 5).toUpperCase()).toBe(prefix);
+  }
+});
 
 it('requires the D5 outcome at idle expiry and all 21 cases for completion', () => {
   const snapshot: Parameters<typeof verifyAndroidRetry>[1] = {

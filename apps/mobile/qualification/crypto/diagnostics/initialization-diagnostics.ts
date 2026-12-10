@@ -56,7 +56,7 @@ function assert(condition: unknown): asserts condition {
 function contextFor(scenario: string) {
   return {
     account: '00000000-0000-4000-8000-000000000031',
-    device: `qualification-3b-v2-${scenario}`,
+    device: `qualification-j2-${scenario}`,
     vaultId: 'AQEBAQEBAQEBAQEBAQEBAQ',
   };
 }
@@ -67,7 +67,7 @@ function freshRecoveryFixture() {
 }
 
 const digest = (bytes: Uint8Array) => bytesToHex(sha256(bytes));
-const publicIdentityDigest = async (store: Pick<ExpoSignalProtocolStore, 'getIdentityKey'>) => {
+const identityDigest = async (store: Pick<ExpoSignalProtocolStore, 'getIdentityKey'>) => {
   const identity = await store.getIdentityKey('aci');
   return identity === null
     ? null
@@ -95,6 +95,7 @@ function metrics(report: Report) {
   let longestDelay = 0;
   let kdf = 0;
   let provisionStarted = 0;
+  const storeOpenings = { fresh: 0, existing: 0 };
   const timer = setInterval(() => {
     const time = performance.now();
     longestDelay = Math.max(longestDelay, time - previousTick - 40);
@@ -103,6 +104,7 @@ function metrics(report: Report) {
   let stopped = false;
   return {
     operations,
+    storeOpenings,
     count(operation: Operation, event: Event) {
       operations[operation][event]++;
       if (operation === 'key') {
@@ -134,7 +136,12 @@ function metrics(report: Report) {
           status: 'info',
         });
       }
-      report({ label: `Argon2id : ${kdf} dérivation(s)`, status: 'info' });
+      report({
+        label: `Argon2id : ${kdf} dérivation(s)`,
+        status: 'info',
+        kdfCount: kdf,
+        storeOpenings: { ...storeOpenings },
+      });
       report({
         label: 'Retard maximal du minuteur JS',
         status: 'info',
@@ -174,17 +181,21 @@ function monitor(
     }
     return written;
   };
-  const write = store.storeIdentityKey.bind(store);
-  store.storeIdentityKey = async (...args) => {
+  const initialize = store.initializeLocalIdentityIfAbsent.bind(store);
+  store.initializeLocalIdentityIfAbsent = async (...args) => {
     measure.count('identity', 'attempt');
+    let result: Awaited<ReturnType<typeof initialize>>;
     try {
-      await write(...args);
+      result = await initialize(...args);
     } catch (error) {
       measure.count('identity', 'uncertain');
       throw error;
     }
-    measure.count('identity', 'completed');
-    await checkpoint?.('identity');
+    if (result === 'created') {
+      measure.count('identity', 'completed');
+      await checkpoint?.('identity');
+    }
+    return result;
   };
   return store;
 }
@@ -197,6 +208,7 @@ function dependencies(
 ) {
   async function open(context: ReturnType<typeof contextFor>, fresh: boolean) {
     const started = performance.now();
+    measure.storeOpenings[fresh ? 'fresh' : 'existing']++;
     try {
       let store: ExpoSignalProtocolStore;
       try {
@@ -256,7 +268,7 @@ async function useComposition(
 
 async function proveProtectedStore(ready: Ready) {
   const storage = ready.storage;
-  const original = await publicIdentityDigest(storage);
+  const original = await identityDigest(storage);
   const key = 'qualification:ordinary';
   await storage.setMetadata(key, 'original');
   const workId = 'qualification-work';
@@ -293,7 +305,7 @@ async function proveProtectedStore(ready: Ready) {
   }
   assert(await storage.completeReceiveWork(workId, 1, [{ key, value: 'completed' }]));
   assert((await storage.getMetadata(key)) === 'completed');
-  assert((await publicIdentityDigest(storage)) === original);
+  assert((await identityDigest(storage)) === original);
 }
 
 async function expectRefusal(action: () => Promise<unknown>) {
@@ -399,7 +411,7 @@ async function nominal(report: Report, measure: Metrics) {
     await proveProtectedStore(ready);
     await proveExchange(ready);
     publication = digest(ready.publication);
-    identity = await publicIdentityDigest(ready.storage);
+    identity = await identityDigest(ready.storage);
   } finally {
     await Promise.all(winners.map((winner) => winner.close()));
   }
@@ -411,7 +423,7 @@ async function nominal(report: Report, measure: Metrics) {
     const restored = await useComposition('nominal', mode, report, measure);
     try {
       assert(digest(restored.publication) === publication);
-      assert((await publicIdentityDigest(restored.storage)) === identity);
+      assert((await identityDigest(restored.storage)) === identity);
       assert(await restored.storage.hasSession({ userId: 'synthetic-peer', deviceId: 1 }));
       assert(measure.derivations() - before === expectedKdf);
     } finally {
@@ -464,9 +476,22 @@ async function nativeCoordination(report: Report, measure: Metrics) {
   }
 }
 
-const witnessSlot = (boundary: Boundary) => `bunny.crypto-initialization.${boundary}.witness`;
+const witnessSlot = (boundary: Boundary) => `bunny.j2.initialization.${boundary}.witness`;
+
+function assertWrites(measure: Metrics, expected: Record<Operation, number>) {
+  for (const operation of Object.keys(expected) as Operation[]) {
+    const count = measure.operations[operation];
+    assert(
+      count.attempt === expected[operation] &&
+        count.completed === expected[operation] &&
+        count.uncertain === 0,
+    );
+  }
+}
 
 async function prepareStop(boundary: Boundary, report: Report, measure: Metrics) {
+  const slot = witnessSlot(boundary);
+  assert((await SecureStore.getItemAsync(slot, keyOptions)) === null);
   const ready = await useComposition(
     `stop-${boundary}`,
     'create',
@@ -478,23 +503,32 @@ async function prepareStop(boundary: Boundary, report: Report, measure: Metrics)
       assert(raw);
       const attempt = JSON.parse(raw) as { publication: string; status: string };
       assert(attempt.status === (boundary === 'ready' ? 'ready' : 'pending'));
-      const identity = await publicIdentityDigest(store);
+      const state = await store.inspectLocalIdentity('aci');
+      assert(state.status === (boundary === 'reservation' ? 'absent' : 'complete'));
+      const identity = await identityDigest(store);
       assert((identity === null) === (boundary === 'reservation'));
-      await SecureStore.setItemAsync(
-        witnessSlot(boundary),
-        JSON.stringify({
-          process: processToken,
-          publication: digest(encoder.encode(attempt.publication)),
-          identity,
-        }),
-        keyOptions,
-      );
+      assertWrites(measure, {
+        reservation: 1,
+        allocation: 1,
+        key: 1,
+        identity: boundary === 'reservation' ? 0 : 1,
+        ready: boundary === 'ready' ? 1 : 0,
+      });
+      assert(measure.storeOpenings.fresh === 1 && measure.storeOpenings.existing === 0);
+      const witness = JSON.stringify({
+        process: processToken,
+        publication: digest(encoder.encode(attempt.publication)),
+        identity,
+      });
+      await SecureStore.setItemAsync(slot, witness, keyOptions);
+      assert((await SecureStore.getItemAsync(slot, keyOptions)) === witness);
       measure.stop();
       report({
         label: `Frontière ${boundary} persistée. Arrêter uniquement ce paquet.`,
         status: 'info',
+        readyToStop: true,
       });
-      // Invocation intentionally parked until Android stops this process.
+      // The qualifying driver stops this process while the store is still open.
       await new Promise<never>(() => undefined);
     },
   );
@@ -520,23 +554,16 @@ async function resumeStop(boundary: Boundary, report: Report, measure: Metrics) 
   const restored = await useComposition(`stop-${boundary}`, 'password', report, measure);
   try {
     assert(digest(restored.publication) === witness.publication);
-    const identity = await publicIdentityDigest(restored.storage);
+    const identity = await identityDigest(restored.storage);
     assert(identity !== null && (witness.identity === null || identity === witness.identity));
-    const expected: Record<Operation, number> = {
+    assertWrites(measure, {
       reservation: 0,
       allocation: 0,
       key: 0,
       identity: boundary === 'reservation' ? 1 : 0,
       ready: boundary === 'ready' ? 0 : 1,
-    };
-    for (const operation of Object.keys(expected) as Operation[]) {
-      const count = measure.operations[operation];
-      assert(
-        count.attempt === expected[operation] &&
-          count.completed === expected[operation] &&
-          count.uncertain === 0,
-      );
-    }
+    });
+    assert(measure.storeOpenings.fresh === 0 && measure.storeOpenings.existing === 1);
     assert(measure.derivations() === 1);
   } finally {
     await restored.close();
@@ -571,7 +598,7 @@ async function refuseCorruption(scenario: Corruption, report: Report, measure: M
   const paths = localExpoStorePaths(contextFor(scenario));
   const root = new Directory(`file://${String(defaultDatabaseDirectory)}`);
   const file = new File(root, paths.name);
-  // All mutations below are explicit fixtures in the initialization-only Android package.
+  // Only the isolated qualification context for this scenario is modified.
   if (scenario === 'missing-file') {
     await file.move(new File(root, `${paths.name}.fixture-held`));
     assert(!new File(root, paths.name).info().exists);
@@ -631,8 +658,8 @@ function action(label: string, run: (report: Report, measure: Metrics) => Promis
       try {
         await run(report, measure);
         report({ label, status: 'pass' });
-      } catch {
-        report({ label, status: 'fail' });
+      } catch (error) {
+        report({ label, status: 'fail', error });
       } finally {
         measure.stop();
       }
@@ -640,24 +667,40 @@ function action(label: string, run: (report: Report, measure: Metrics) => Promis
   };
 }
 
-export const initializationActions = [
-  { label: 'Sonder l’admission Argon2id native', run: observeNativeAdmission },
-  action('Création concurrente, reprise et échange', nominal),
-  action('Transfert de garde et contention SQLite native', nativeCoordination),
-  ...(['reservation', 'identity', 'ready'] as const).flatMap((boundary) => [
-    action(`Préparer un arrêt après ${boundary}`, (report, measure) =>
+export const initializationScenarios = {
+  nominal: action('Création concurrente, reprise et échange', nominal),
+  contention: action('Transfert de garde et contention SQLite native', nativeCoordination),
+  missingKey: action('Refuser une clé absente', (report, measure) =>
+    refuseCorruption('missing-key', report, measure),
+  ),
+  wrongKey: action('Observer un refus avec une clé erronée', (report, measure) =>
+    refuseCorruption('wrong-key', report, measure),
+  ),
+};
+
+export function initializationInterruption(boundary: Boundary) {
+  return {
+    prepare: action(`Préparer un arrêt après ${boundary}`, (report, measure) =>
       prepareStop(boundary, report, measure),
     ),
-    action(`Reprendre après ${boundary}`, (report, measure) =>
+    resume: action(`Reprendre après ${boundary}`, (report, measure) =>
       resumeStop(boundary, report, measure),
     ),
-  ]),
+  };
+}
+
+export const initializationActions = [
+  { label: 'Sonder l’admission Argon2id native', run: observeNativeAdmission },
+  initializationScenarios.nominal,
+  initializationScenarios.contention,
+  ...(['reservation', 'identity', 'ready'] as const).flatMap((boundary) => {
+    const { prepare, resume } = initializationInterruption(boundary);
+    return [prepare, resume];
+  }),
   action('Refuser un fichier absent', (report, measure) =>
     refuseCorruption('missing-file', report, measure),
   ),
-  action('Refuser une clé absente', (report, measure) =>
-    refuseCorruption('missing-key', report, measure),
-  ),
+  initializationScenarios.missingKey,
   action('Refuser un fichier vide', (report, measure) =>
     refuseCorruption('empty', report, measure),
   ),
@@ -667,7 +710,5 @@ export const initializationActions = [
   action('Observer le refus d’une corruption SQLite alignée', (report, measure) =>
     refuseCorruption('aligned-corruption', report, measure),
   ),
-  action('Observer un refus avec une clé erronée', (report, measure) =>
-    refuseCorruption('wrong-key', report, measure),
-  ),
+  initializationScenarios.wrongKey,
 ];

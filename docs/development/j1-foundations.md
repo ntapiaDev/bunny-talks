@@ -361,6 +361,8 @@ Le superviseur s’est arrêté entre la première demande e-mail et la finalisa
 
 #### Acceptation Android et préparation finale iOS
 
+Les critères iOS de cette section décrivent la préparation F.4.3. La règle de reprise HIBP applicable à la requalification iOS est celle décidée en J2-D.3.1. [Critères en vigueur](native-https-foundation.md#requalification-hibp-ciblée)
+
 Le développeur accepte définitivement F.4.2 et les preuves Android acquises sur `4c03452bb20defee908cd069fb97eb15e376a1e8`. L’empreinte de l’APK a été revérifiée. La comparaison indépendante entre `42be0c3` et `4c03452` relève quatre fichiers documentaires modifiés. Le `PASS` PostgreSQL `48411661554` reste applicable, puisque les présents compléments sont limités au banc mobile et à la documentation. Les deux workflows Linux restent désactivés pour la clôture de J1. Le verdict GitHub Quality reste `FAIL`. [Bilan Android](#j1-f43--qualification-android-et-préparation-ios) · [Préflight Apple](native-https-foundation.md#préparer-et-déclencher-une-campagne-apple-approuvée)
 
 L’APK Android qualifié fixe l’origine HIBP au fournisseur. Les captures existantes et la fixture de transport métier ne permettent pas de lire les en-têtes HIBP chiffrés ni de provoquer les coupures au récepteur sous cette identité. Les observations réseau HIBP Android restent `NOT_RUN`. Leur qualification demande une observation côté fournisseur ou une candidate Android autorisée avec une destination de qualification confinée au profil et une CA valide. La conservation de la candidate de changement de mot de passe reste démontrée sous Node/SQLCipher. Sa qualification native est reportée à J4 et le parcours reste fermé.

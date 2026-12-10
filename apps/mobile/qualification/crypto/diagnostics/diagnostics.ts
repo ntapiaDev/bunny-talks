@@ -11,8 +11,9 @@ import { expoStore } from '@open-e2ee/signal-protocol-sdk/local/store/expo';
 import { ExpoSecureStoreSignalProtocolSecretVault } from '@open-e2ee/signal-protocol-sdk/local/vault/expo-secure-store';
 import { asBase64 } from '@open-e2ee/signal-protocol-sdk/types/utils';
 import { CryptoDigestAlgorithm, digestStringAsync, getRandomValues } from 'expo-crypto';
+import { Directory, File } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
-import { openDatabaseAsync } from 'expo-sqlite';
+import { defaultDatabaseDirectory, openDatabaseAsync } from 'expo-sqlite';
 import {
   prepareImportedIdentity,
   validateExportedIdentity,
@@ -22,6 +23,7 @@ import { assertFreshDiagnosticStores } from './initial-state';
 import { checkWitness } from './witness';
 
 type Client = Awaited<ReturnType<typeof createSignalProtocolClient>>;
+type Mode = 'auto' | 'fresh' | 'reopen' | 'migration';
 type Device = {
   name: string;
   userId: string;
@@ -30,7 +32,6 @@ type Device = {
   store: ExpoSignalProtocolStore;
 };
 
-const witnessKey = 'bunny.diagnostic.witness.v1';
 let processToken: string | undefined;
 
 async function publicWitness(devices: Device[]): Promise<string> {
@@ -114,7 +115,14 @@ async function bundle(device: Device): Promise<PreKeyBundle> {
 }
 
 // Diagnostics use isolated persistent test databases, never account data.
-export async function runDiagnostics(report: (entry: DiagnosticEntry) => void): Promise<void> {
+export async function runDiagnostics(
+  report: (entry: DiagnosticEntry) => void,
+  mode: Mode = 'auto',
+): Promise<void> {
+  const historical = mode === 'auto' || mode === 'migration';
+  const prefix = historical ? 'bunny-diagnostic' : 'bunny-j2-exchange';
+  const names = [`${prefix}-a1.db`, `${prefix}-a2.db`, `${prefix}-b.db`] as const;
+  const witnessKey = historical ? 'bunny.diagnostic.witness.v1' : 'bunny.j2.exchange.witness.v1';
   const openStores = new Set<ExpoSignalProtocolStore>();
   const clients = new Set<Client>();
   let stage = 'Runtime Hermes';
@@ -141,6 +149,12 @@ export async function runDiagnostics(report: (entry: DiagnosticEntry) => void): 
     });
     clients.add(client);
     return client;
+  };
+  const proveDirectDelivery = async (sender: Client, recipients: readonly Client[]) => {
+    for (const recipient of recipients) {
+      const ciphertext = await sender.encryptMessage(recipient.address(), 'fanout');
+      requireCondition((await recipient.decryptMessage(sender.address(), ciphertext)) === 'fanout');
+    }
   };
   const closeAll = async () => {
     let failed = false;
@@ -209,14 +223,31 @@ export async function runDiagnostics(report: (entry: DiagnosticEntry) => void): 
     stage = 'Témoin SecureStore';
     const saved = await SecureStore.getItemAsync(witnessKey);
     const witness = saved;
+    requireCondition(mode === 'auto' || (mode === 'fresh' ? witness === null : witness !== null));
 
     stage = 'Ouverture SQLCipher et identité';
     const opening = performance.now();
-    let a1 = await open('bunny-diagnostic-a1.db', 'alice', 1, 101);
-    let a2 = await open('bunny-diagnostic-a2.db', 'alice', 2, 102);
-    let b = await open('bunny-diagnostic-b.db', 'bob', 1, 103);
+    if (witness !== null) {
+      const directory = new Directory(`file://${String(defaultDatabaseDirectory)}`);
+      const vault = new ExpoSecureStoreSignalProtocolSecretVault();
+      for (const name of names) {
+        const file = new File(directory, name).info();
+        requireCondition(file.exists && file.size && file.size > 0);
+        const key = await vault.getSecret(`signal_protocol_sqlite_key.${name}`);
+        try {
+          requireCondition(key?.byteLength === 32);
+        } finally {
+          key?.fill(0);
+        }
+      }
+    }
+    let a1 = await open(names[0], 'alice', 1, 101);
+    let a2 = await open(names[1], 'alice', 2, 102);
+    let b = await open(names[2], 'bob', 1, 103);
     const existing = await Promise.all([a1, a2, b].map((d) => d.store.getIdentityKey('aci')));
-    if (existing.every((identity) => identity === null)) {
+    const identitiesAbsent = existing.every((identity) => identity === null);
+    requireCondition(mode !== 'fresh' || identitiesAbsent);
+    if (identitiesAbsent) {
       requireCondition(witness === null);
       // Do not overwrite a store left partially initialized by an interrupted run.
       await assertFreshDiagnosticStores(a1.store, a2.store, b.store);
@@ -260,16 +291,19 @@ export async function runDiagnostics(report: (entry: DiagnosticEntry) => void): 
       requireCondition(await device.store.getEcSignedPreKey(undefined, 'aci'));
       requireCondition(await device.store.getKyberPreKey('aci'));
     }
-    requireCondition(
-      (await a2.store.initializeLocalIdentityIfAbsent(
-        prepareImportedIdentity(alice1Identity, a2.registrationId),
-      )) === 'complete',
-    );
+    if (witness === null) {
+      requireCondition(
+        (await a2.store.initializeLocalIdentityIfAbsent(
+          prepareImportedIdentity(alice1Identity, a2.registrationId),
+        )) === 'complete',
+      );
+    }
     complete(stage, opening);
 
     stage = 'Vérification du témoin';
     if (witness !== null) {
       const result = checkWitness(witness, await publicWitness([a1, a2, b]), processToken);
+      requireCondition((mode !== 'reopen' && mode !== 'migration') || result === 'new-process');
       report({
         label:
           result === 'same-process'
@@ -283,11 +317,61 @@ export async function runDiagnostics(report: (entry: DiagnosticEntry) => void): 
         status: 'info',
       });
     }
+    if (mode === 'migration') {
+      stage = 'Libération des ressources';
+      await closeAll();
+      complete(stage);
+      return;
+    }
 
     stage = 'Session et échanges locaux';
     let alice = await start(a1);
     let alice2 = await start(a2);
     let bob = await start(b);
+    if (mode === 'reopen') {
+      stage = 'Remise directe aux deux appareils après nouveau processus';
+      await proveDirectDelivery(bob, [alice, alice2]);
+      complete(stage);
+
+      stage = 'Archivage SQLite et déchiffrement tardif après réouverture';
+      const peer = alice.address();
+      const delayed = await alice.encryptMessage(bob.address(), 'message différé');
+      const current = (await b.store.getSessionRecord(peer))?.currentSession;
+      requireCondition(current);
+      await bob.archiveSession(peer);
+      await closeAll();
+      b = await open(b.name, b.userId, b.deviceId, b.registrationId);
+      const archived = await b.store.getSessionRecord(peer);
+      requireCondition(
+        archived?.currentSession === null && archived.archivedSessions[current.baseKey],
+      );
+      bob = await start(b);
+      requireCondition((await bob.decryptMessage(peer, delayed)) === 'message différé');
+      complete(stage);
+      stage = 'Libération des ressources';
+      await closeAll();
+      complete(stage);
+      return;
+    }
+    stage = 'Refus de substitution d’un appareil du compte';
+    const substitutedBundle = { ...(await bundle(b)), deviceId: a2.deviceId };
+    const ownDevice = alice2.address();
+    const priorSession = await a1.store.getSessionRecord(ownDevice);
+    const priorIdentity = await a1.store.getContactIdentity(ownDevice);
+    try {
+      await alice.establishSession(ownDevice, substitutedBundle);
+      throw new Error('Unexpected successful substitution');
+    } catch (error) {
+      requireCondition(error instanceof Error && error.name === 'UntrustedIdentityError');
+    }
+    requireCondition(
+      JSON.stringify(await a1.store.getSessionRecord(ownDevice)) === JSON.stringify(priorSession) &&
+        JSON.stringify(await a1.store.getContactIdentity(ownDevice)) ===
+          JSON.stringify(priorIdentity),
+    );
+    complete(stage);
+
+    stage = 'Session et échanges locaux';
     if (!(await alice.hasSession(bob.address()))) {
       requireCondition(witness === null);
       const begin = performance.now();
@@ -323,10 +407,7 @@ export async function runDiagnostics(report: (entry: DiagnosticEntry) => void): 
         await alice2.encryptMessage(bob.address(), 'initialisation a2'),
       )) === 'initialisation a2',
     );
-    const toA1 = await bob.encryptMessage(alice.address(), 'fanout');
-    const toA2 = await bob.encryptMessage(alice2.address(), 'fanout');
-    requireCondition((await alice.decryptMessage(bob.address(), toA1)) === 'fanout');
-    requireCondition((await alice2.decryptMessage(bob.address(), toA2)) === 'fanout');
+    await proveDirectDelivery(bob, [alice, alice2]);
     complete(stage);
 
     stage = 'Fermeture et refus des clés invalides';
@@ -376,7 +457,7 @@ export async function runDiagnostics(report: (entry: DiagnosticEntry) => void): 
 
     stage = 'Refus d’une base de test non chiffrée';
     // This dedicated fixture contains no account data and is never reset or deleted.
-    const plaintextName = 'bunny-diagnostic-plaintext-fixture-v1.db';
+    const plaintextName = `${prefix}-plaintext-fixture-v1.db`;
     const plaintext = await openDatabaseAsync(plaintextName, { useNewConnection: true });
     try {
       const pages = await plaintext.getFirstAsync<{ page_count: number }>('PRAGMA page_count');
@@ -490,8 +571,8 @@ export async function runDiagnostics(report: (entry: DiagnosticEntry) => void): 
         JSON.stringify({ process: processToken, state }),
     );
     complete(stage);
-  } catch {
-    report({ label: stage, status: 'fail' });
+  } catch (error) {
+    report({ label: stage, status: 'fail', error });
   } finally {
     try {
       await closeAll();

@@ -148,7 +148,8 @@ try {
     @{ WslDistribution = 'Fixture Distribution'; WslRepository = '/home/fixture repo'; Avd = 'FixtureAvd' } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $localRoot 'settings.json') -Encoding UTF8
     $env:PATH = "$localBin;$env:PATH"
-    Assert-True ((Get-Command bunny-android -CommandType ExternalScript).Source -eq $localEntry) 'The command on PATH is not isolated.'
+    $resolved = Get-Command bunny-android -CommandType ExternalScript | Select-Object -First 1
+    Assert-True ($resolved.Source -eq $localEntry) 'The command on PATH is not isolated.'
     Invoke-Case named-help @('help') -ByName -OutputContains 'bunny-android status' -Forbidden 'devices|-l'
     Invoke-Case saved-target @('status', '-Profile', 'standard') -ByName -Installed $apkBytes -Required '|sha256sum|' -OutputContains @('MatchesBuild', 'True', $digest)
     Invoke-Case override-origin @('status', '-BuildInfo', $report, '-WslDistribution', 'Fixture Override', '-WslRepository', '/other repo') -ByName -Installed $apkBytes -Required '|sha256sum|'
@@ -170,6 +171,7 @@ try {
     Invoke-Case light-run (@('run') + $target) -Installed $apkBytes -Required '|sha256sum|' -Forbidden '|pull|'
     Invoke-Case restart (@('run', '-Restart') + $target) -Installed $apkBytes -Running -Required '|am|force-stop|'
     Invoke-Case uncertain-stop (@('run', '-Restart') + $target) -Installed $apkBytes -Running -Scenario stop-uncertain -ErrorContains 'did not stop' -Forbidden '|am|start'
+    Invoke-Case ambiguous-pid (@('run', '-Restart') + $target) -Installed $apkBytes -Running -Scenario pid-error-after-stop -ErrorContains 'Application PID is unknown' -Forbidden '|am|start'
     Invoke-Case memory (@('sample') + $target) -Installed $apkBytes -Running -Required '|meminfo|150' -Forbidden '|reset'
     Invoke-Case graphics (@('sample', '-Kind', 'Frames') + $target) -Installed $apkBytes -Running -Required '|gfxinfo|' -Forbidden '|reset'
     Invoke-Case switched-pid (@('sample') + $target) -Installed $apkBytes -Running -Scenario pid-change -ErrorContains 'PID changed'
@@ -191,7 +193,8 @@ try {
     Invoke-Case inventory-package-diverges (@('status') + $target) -Installed $differentBytes -OutputContains @('MatchesBuild', 'False', $differentDigest, $digest) -Required '|sha256sum|' -Forbidden '|pull|'
     Invoke-Case strict-status-diverges (@('status') + $target + $checks) -Installed $differentBytes -ErrorContains 'APK SHA-256 mismatch' -Required '|pull|'
     Invoke-Case without-replace (@('install') + $target) -Installed $apkBytes -ErrorContains 'use -Replace' -Forbidden '|install|'
-    Invoke-Case replace (@('install', '-Replace', '-PreviousSha256', $digest) + $target) -Installed $apkBytes -Required '|install|--streaming|-r|--pkg|'
+    Invoke-Case qualification-replace-without-reference (@('install', '-Replace') + $target + $checks) -Installed $apkBytes -ErrorContains 'requires -PreviousSha256' -Forbidden '|install|'
+    Invoke-Case replace (@('install', '-Replace', '-PreviousSha256', $digest) + $target + $checks) -Installed $apkBytes -Required '|install|--streaming|-r|--pkg|'
     Invoke-Case install-exit (@('install') + $target) -Scenario install-fails -ErrorContains 'did not report success' -Forbidden '|pull|' -ExpectedInstalled $apkBytes
     Invoke-Case pulled-mismatch (@('install') + $target) -Scenario pulled-mismatch -ErrorContains 'APK SHA-256 mismatch' -Required '|pull|'
     Invoke-Case absent-apk (@('run') + $target) -ErrorContains 'Single installed APK unavailable' -Forbidden '|am|start'

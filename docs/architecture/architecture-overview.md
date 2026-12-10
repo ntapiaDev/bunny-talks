@@ -26,7 +26,7 @@ L'architecture retenue est un **monolithe modulaire organisé en monorepo**, ave
 | `apps/api`    | HTTP et persistance métier                                          | NestJS, Prisma, PostgreSQL | Sessions, inscription, connexion et amorçage initial sous les conditions de la section 5.1 |
 | `apps/mobile` | Racine produit minimale et entrées de qualification Expo distinctes | React Native, Expo         | Diagnostics HTTPS et E2EE expérimentaux                                                    |
 
-Les preuves Android 3C3 et 3C4 concernent leurs candidates Initialization HTTPS Android Debug avec Hermes sur émulateur. Les campagnes iOS de transport et de runtime standard couvrent leurs propres bancs. Le parcours métier iOS reste verrouillé. La qualification de production et celle sur appareils physiques restent ouvertes. [Périmètres natifs](../development/mobile-qualification-prerequisites.md) · [Preuves HTTPS](../development/native-https-foundation.md)
+Les preuves Android 3C3 et 3C4 concernent leurs candidates Initialization HTTPS Android Debug avec Hermes sur émulateur. Les campagnes iOS de transport et de runtime standard couvrent leurs propres bancs. J2-D.3.2 qualifie l’amorçage du premier appareil sur sa Release Initialization de simulateur avec des données synthétiques. La qualification de production et celle sur appareils physiques restent ouvertes. [Périmètre du verrou iOS](../development/technical-watchpoints.md#pv-02--verrou-métier-ios) · [Périmètres natifs](../development/mobile-qualification-prerequisites.md) · [Preuves HTTPS](../development/native-https-foundation.md)
 
 Le lancement public vise Android et iOS simultanément. Le client Web destiné aux utilisateurs est différé après la V1. Les besoins d'Android et d'iOS priment dans la conception, qui préserve l'indépendance du client mobile vis-à-vis du futur client Web. L’administration Web et les outils de modération mobiles font partie du périmètre fonctionnel de lancement. [Priorité mobile](../product/design-system.md#5-mobile-first-et-plateformes) · [Périmètre de lancement](../product/project-overview.md#171-première-version-publique)
 
@@ -521,6 +521,8 @@ La cible J1 conserve un monolithe NestJS et PostgreSQL dans une infrastructure c
 
 La CI générale GitHub Actions réutilisera les validations existantes. Grafana est retenu pour la supervision, avec Grafana OSS, Loki, Prometheus et Alloy à qualifier. Les logs JSON, métriques et interfaces standards restent indépendants de la logique métier. La disponibilité du collecteur n’est pas une précondition du service. Les sauvegardes serveur automatisées, chiffrées et indépendantes du serveur principal sont éprouvées en restauration isolée. Elles complètent le plan d’exploitation et ont un cycle distinct de l’archive utilisateur E2EE.
 
+Bunny Talks possède sa chaîne de compilation et de qualification. GitHub Actions et Codemagic restent interchangeables pour le runtime iOS commun, avec des adaptateurs limités aux responsabilités propres aux fournisseurs. Codemagic est le fournisseur privilégié envisagé pour Apple après qualification réelle, notamment grâce à son quota personnel gratuit actuel. GitHub Actions reste une alternative de secours. La chaîne doit rester exploitable si les offres commerciales changent. Une preuve fonctionnelle transférable évite une double compilation systématique. Les conditions de transfert, la portée des mesures de performance, l’identité binaire et la disponibilité des machines sont précisées dans la procédure Apple. [Procédure et équivalence iOS](../development/native-https-foundation.md#exécuter-le-même-runtime-sur-codemagic)
+
 Le choix d’hébergement, du mandataire et du dimensionnement dépend des mesures et du contexte de déploiement. L’état actuel est celui des profils locaux et des workflows iOS de qualification. [Frontières, sauvegardes, observabilité et CI](../development/j1-foundations.md#3-infrastructure-exploitation-et-preuves-continues)
 
 ## 15. Décisions ouvertes
@@ -552,3 +554,15 @@ Ces décisions doivent être documentées au moment de leur validation.
 8. Code de laboratoire réutilisable en production.
 9. Tests conservés et automatisés.
 10. Évolution progressive sans complexité prématurée.
+11. Confier aux bibliothèques, API natives et outils éprouvés leurs responsabilités documentées. Bunny Talks garde les règles métier, les invariants de sécurité et de durabilité et les limites de ressources. Chaque contrôle, état ou abstraction ajouté répond à un besoin concret et proportionné. Rechercher des garanties équivalentes entre plateformes en respectant les mécanismes propres à chacune.
+
+### Critères de conception et de revue
+
+1. Quel risque concret ou besoin réel justifie ce mécanisme ?
+2. Une dépendance existante assure-t-elle déjà cette responsabilité ?
+3. La garantie supplémentaire est-elle démontrable et proportionnée ?
+4. Existe-t-il une solution plus simple et maintenable ?
+5. Quelles régressions la modification peut-elle introduire dans les composants voisins ?
+6. Les anciens chemins et diagnostics devenus inutiles sont-ils effectivement retirés ?
+
+Observer le comportement réel avant d’intervenir et corriger la cause établie. Prévenir les régressions par des responsabilités claires, des invariants simples et des tests ciblés. Évaluer la sécurité par la portée des garanties et de leurs preuves. Un changement de garantie ou l’acceptation d’un risque résiduel requiert un arbitrage explicite, y compris lors d’une simplification.

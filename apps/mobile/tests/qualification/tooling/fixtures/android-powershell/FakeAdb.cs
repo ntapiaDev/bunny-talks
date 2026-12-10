@@ -135,6 +135,11 @@ internal static class FakeAdb
         }
         if (command == "shell pidof " + Package)
         {
+            if (Is("pid-error-after-stop") && Exists("stopped"))
+            {
+                Console.Error.WriteLine("simulated ADB transport error");
+                return 1;
+            }
             if (!Exists("running") || Exists("stopped")) return 1;
             return Reply(Exists("new-pid") || (Is("pid-change") && Exists("sampled")) ? "278" : "150");
         }

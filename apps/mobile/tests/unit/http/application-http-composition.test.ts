@@ -41,3 +41,38 @@ it('routes Android application requests through ApplicationHttps', async () => {
     50,
   );
 });
+
+it('requires the exact native admission on the iOS Initialization profile', async () => {
+  platform.OS = 'ios';
+  requireNativeModule.mockClear();
+  vi.stubEnv('EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION', 'initialization');
+  try {
+    expect(() => createMobileApplicationHttpClient(config)).toThrow('HTTP configuration');
+    expect(requireNativeModule).not.toHaveBeenCalled();
+    const settings = { ...config, origin: 'https://localhost:30443' };
+    const initializationOrigin = vi.fn<() => string | null>(() => null);
+    const execute = vi.fn(async () => ({
+      ok: true,
+      status: 204,
+      contentType: null,
+      bytes: new ArrayBuffer(0),
+    }));
+    requireNativeModule.mockReturnValue({
+      initializationOrigin,
+      reserve: () => 'fixture-id',
+      execute,
+      cancel: vi.fn(),
+    });
+    expect(() => createMobileApplicationHttpClient(settings)).toThrow('HTTP configuration');
+    expect(execute).not.toHaveBeenCalled();
+    initializationOrigin.mockReturnValue(settings.origin);
+    await createMobileApplicationHttpClient(settings).request({
+      method: 'GET',
+      path: '/v1/session',
+      expectedStatuses: [204],
+    });
+    expect(execute).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

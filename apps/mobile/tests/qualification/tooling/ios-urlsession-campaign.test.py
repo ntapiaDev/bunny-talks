@@ -223,7 +223,7 @@ class CampaignTests(unittest.TestCase):
             campaign.staged.mkdir()
             campaign.app = scratch / 'Candidate.app'
             campaign.hashes = {'executableSha256': 'fixture'}
-            runner = campaign.runner = Mock(device_set=scratch, device='simulator')
+            runner = campaign.runner = Mock(device_set=scratch, device='simulator', work_deadline=None)
             runner.sim.return_value.output = str(scratch / 'simulator' / 'Candidate.app')
             runner.app_hashes.return_value = campaign.hashes
             runner.launch_pid.return_value = 42

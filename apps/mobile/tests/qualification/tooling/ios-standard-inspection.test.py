@@ -40,6 +40,8 @@ def release_fixture(root):
     (mobile / "ios/Podfile.lock").write_text(
         "  - ApplicationHttps\n  - ExpoSQLite\n  - ExpoSecureStore\n  - hermes-engine\n"
     )
+    (mobile / "ios/Pods").mkdir()
+    (mobile / "ios/Pods/Manifest.lock").write_bytes((mobile / "ios/Podfile.lock").read_bytes())
     settings = root / "pods.json"
     settings.write_text(json.dumps([
         {"target": "ApplicationHttps", "buildSettings": {"CONFIGURATION": "Release"}},
@@ -61,6 +63,22 @@ def apple_command(*args):
 
 
 class StandardInspectionTest(unittest.TestCase):
+    def test_initialization_requires_its_fixed_origin(self):
+        inspection.check_initialization_origin({"BunnyApplicationHttpsOrigin": "https://localhost:30443"})
+        with self.assertRaisesRegex(inspection.CheckFailed, "initialization-origin-mismatch"):
+            inspection.check_initialization_origin({})
+
+    def test_pod_resolution_requires_the_installed_manifest_to_match(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, _, mobile, _, _ = release_fixture(Path(directory))
+            ios = mobile / "ios"
+            lock, fingerprint = inspection.pod_resolution(ios)
+            self.assertEqual(lock, (ios / "Podfile.lock").read_text())
+            self.assertEqual(fingerprint, inspection.digest(ios / "Podfile.lock"))
+            (ios / "Pods/Manifest.lock").write_text("different resolution")
+            with self.assertRaisesRegex(inspection.CheckFailed, "pod-resolution-mismatch"):
+                inspection.pod_resolution(ios)
+
     def test_command_preserves_apple_stderr_outside_the_inspection_json(self):
         apple = "import sys; print('native inspection failure', file=sys.stderr); sys.exit(9)"
         driver = (
@@ -103,10 +121,14 @@ class StandardInspectionTest(unittest.TestCase):
             self.assertEqual(result["transport"], "urlsession")
             executable = app / "BunnyTalks"
             original = executable.read_bytes()
-            executable.write_bytes(original + b"\0" + b"\0".join(inspection.CRYPTO_NATIVE_MARKERS))
+            diagnostic_fields = b"\0qualificationReason\0qualificationStatus\0qualificationBytes"
+            crypto_markers = b"\0" + b"\0".join(inspection.CRYPTO_NATIVE_MARKERS)
             with patch.object(inspection, "command", side_effect=fake_command):
-                with self.assertRaisesRegex(inspection.CheckFailed, "crypto-native-markers"):
-                    inspection.inspect_release(derived, source_map, settings, mobile=mobile)
+                for markers, reason in ((diagnostic_fields, "qualification-marker"),
+                                        (crypto_markers, "crypto-native-markers")):
+                    executable.write_bytes(original + markers)
+                    with self.assertRaisesRegex(inspection.CheckFailed, reason):
+                        inspection.inspect_release(derived, source_map, settings, mobile=mobile)
 
             bundle_id = inspection._runtime.CRYPTO_BUNDLE_ID
             info = app / "Info.plist"
@@ -114,7 +136,8 @@ class StandardInspectionTest(unittest.TestCase):
             plist["CFBundleIdentifier"] = bundle_id
             info.write_bytes(plistlib.dumps(plist))
             bundle = app / "main.jsbundle"
-            bundle.write_bytes(bundle.read_bytes() + inspection._runtime.CRYPTO_MARKER.strip().encode())
+            bundle.write_bytes(bundle.read_bytes() + inspection._runtime.CRYPTO_MARKER.strip().encode()
+                               + b"passwordRangeWitness")
             source_map.write_text(json.dumps({"sources": [
                 f"apps/mobile/qualification/{name}" for name in sorted(inspection.CRYPTO_SOURCES)
             ]}))
@@ -123,12 +146,26 @@ class StandardInspectionTest(unittest.TestCase):
                 inspection.check_pod_settings(rows, crypto=True)
             rows[0]["buildSettings"]["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "BUNNY_IOS_PASSWORD_RANGE_FIXTURE"
             settings.write_text(json.dumps(rows))
+            executable.write_bytes(original + crypto_markers + diagnostic_fields)
             with patch.object(inspection, "command", side_effect=fake_command), \
                  patch.object(inspection, "inspect_argon2", return_value={"machoUuid": "fixture"}):
                 result = inspection.inspect_release(derived, source_map, settings, mobile=mobile,
                                                     bundle_id=bundle_id, crypto=True)
                 self.assertEqual(result["verdict"], "PASS")
                 self.assertEqual(result["argon2"], {"machoUuid": "fixture"})
+                for path, marker, reason in (
+                    (executable, b"/v1/https-qualification/standard-json/", "qualification-marker"),
+                    (bundle, b"Bunny fixture J1!", "qualification-marker"),
+                    (bundle, b"qualificationReason", "qualification-marker"),
+                    (bundle, b"BunnyHttpsStandardJson", "https-laboratory-marker"),
+                ):
+                    with self.subTest(artifact=path.name, marker=marker):
+                        accepted = path.read_bytes()
+                        path.write_bytes(accepted + marker)
+                        with self.assertRaisesRegex(inspection.CheckFailed, reason):
+                            inspection.inspect_release(derived, source_map, settings, mobile=mobile,
+                                                       bundle_id=bundle_id, crypto=True)
+                        path.write_bytes(accepted)
                 companion = app / "PlugIns" / "BunnyArgon2Contexts.xctest"
                 companion.mkdir(parents=True)
                 with self.assertRaisesRegex(inspection.CheckFailed, "xctest-resource-in-main-app"):
@@ -164,6 +201,8 @@ class StandardInspectionTest(unittest.TestCase):
                 "SwiftDriver ApplicationHttps normal arm64 swift (in target 'ApplicationHttps' from project 'Pods')\n"
                 "    builtin-SwiftDriver -- " + shlex.join(swift) + "\n"
             )
+            bundle = app / "main.jsbundle"
+            bundle.write_bytes(bundle.read_bytes() + b"BunnyHttpsStandardJson")
             campaign = lab.Campaign(root / "report.json", {"HOME": str(root), "GH_TOKEN": "fixture-token"})
             campaign.mobile, campaign.staged = mobile, root
             campaign.output, campaign.settings, campaign.app = root, settings, app
@@ -184,6 +223,13 @@ class StandardInspectionTest(unittest.TestCase):
                 self.assertEqual(result["verdict"], "PASS")
                 self.assertEqual(result["executableSha256"], campaign.hashes["executableSha256"])
                 self.assertEqual(result["hermesBundleSha256"], campaign.hashes["hermesBundleSha256"])
+
+                executable = app / "BunnyTalks"
+                accepted = executable.read_bytes()
+                executable.write_bytes(accepted + b"\0qualificationStatus")
+                with self.assertRaisesRegex(lab.inspection.CheckFailed, "qualification-marker"):
+                    campaign.provenance()
+                executable.write_bytes(accepted)
 
                 https["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = lab.MACRO
                 settings.write_text(json.dumps(rows))

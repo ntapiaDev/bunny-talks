@@ -5,7 +5,7 @@ umask 077
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
 script_dir="$repo_root/apps/mobile/qualification/android"
 usage() {
-  echo 'Usage: pnpm android:build {standard|standard-release|synthetic|initialization|initialization-https [--argon2-contexts] [--ca /absolute/public-ca.pem]}' >&2
+  echo 'Usage: pnpm android:build {standard|standard-release|synthetic|synthetic-release|initialization|initialization-https [--argon2-contexts] [--ca /absolute/public-ca.pem]}' >&2
   exit 2
 }
 

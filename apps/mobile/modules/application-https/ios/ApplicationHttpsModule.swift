@@ -11,6 +11,8 @@ public final class ApplicationHttpsModule: Module {
     Name("ApplicationHttps")
     OnDestroy { transport.close() }
 
+    Function("initializationOrigin") { UrlSessionHttpsTransport.initializationOrigin }
+
     #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
     Function("qualificationProfile") { "standard-json-known-length-urlsession" }
     #endif

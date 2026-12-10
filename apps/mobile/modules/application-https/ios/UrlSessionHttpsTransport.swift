@@ -2,6 +2,19 @@ import ExpoModulesCore
 import Foundation
 
 final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+  private static let initializationBundle = "fr.bunnytalks.mobile.cryptoinitialization"
+
+  static var initializationOrigin: String? {
+    #if targetEnvironment(simulator) && !DEBUG && !BUNNY_HTTPS_URLSESSION_QUALIFICATION
+    let origin = "https://localhost:30443"
+    guard Bundle.main.bundleIdentifier == initializationBundle,
+          Bundle.main.object(forInfoDictionaryKey: "BunnyApplicationHttpsOrigin") as? String == origin
+    else { return nil }
+    return origin
+    #else
+    return nil
+    #endif
+  }
   private final class Slot {
     let deadline: DispatchTime
     let timer: DispatchSourceTimer
@@ -14,9 +27,12 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     var limit = 0
     var bytes = Data()
     var failure: String?
-    var framedRange = false
     var repeatedRange = false
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
+    #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
+    var fixture = false
+    var fixtureUrlError: Int?
+    #endif
+    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
     var qualificationReason: String?
     var qualificationStatus: Int?
     var qualificationBytes: Int?
@@ -39,6 +55,9 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
 
   #if !BUNNY_HTTPS_URLSESSION_QUALIFICATION
   private let approvedOrigin: URLComponents? = {
+    if Bundle.main.bundleIdentifier == UrlSessionHttpsTransport.initializationBundle {
+      return UrlSessionHttpsTransport.initializationOrigin.flatMap { URLComponents(string: $0) }
+    }
     guard let value = Bundle.main.object(forInfoDictionaryKey: "BunnyApplicationHttpsOrigin") as? String,
           let origin = URLComponents(string: value), origin.scheme == "https",
           let host = origin.host, !host.isEmpty, origin.percentEncodedHost?.contains("%") == false,
@@ -114,6 +133,9 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
         return
       }
       slot.promise = promise
+      #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
+      slot.fixture = fixture
+      #endif
       guard !slot.expired else {
         finish(id: id, slot: slot, result: failure("timeout", reason: "deadline"))
         return
@@ -209,6 +231,18 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     result["qualificationStatus"] = slot?.qualificationStatus
     result["qualificationBytes"] = slot?.qualificationBytes
     return result
+    #elseif BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
+    var result: [String: Any] = ["ok": false, "kind": kind]
+    if let slot, slot.fixture {
+      result["passwordRangeWitness"] = [
+        "reason": reason,
+        "status": slot.qualificationStatus as Any? ?? NSNull(),
+        "bytes": slot.qualificationBytes as Any? ?? NSNull(),
+        "headersAccepted": slot.response != nil,
+        "urlError": slot.fixtureUrlError as Any? ?? NSNull()
+      ] as [String: Any]
+    }
+    return result
     #else
     return ["ok": false, "kind": kind]
     #endif
@@ -218,7 +252,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     guard let slot = active[id], slot.failure == nil else { return }
     slot.timer.cancel()
     slot.failure = kind
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
+    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
     slot.qualificationReason = kind == "timeout" ? "deadline" : reason
     #endif
     slot.bytes = Data()
@@ -235,7 +269,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     active.removeValue(forKey: id)
     slot.timer.cancel()
     if let task = slot.task { requests.removeValue(forKey: task.taskIdentifier) }
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
+    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
     let reason = slot.qualificationReason ?? "network"
     #else
     let reason = "network"
@@ -303,13 +337,13 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
       completionHandler(.cancel)
       return
     }
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
+    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
     slot.qualificationStatus = (response as? HTTPURLResponse)?.statusCode
     slot.qualificationBytes = 0
     #endif
     func reject(_ kind: String, reason: String) {
       slot.failure = kind
-      #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
+      #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
       slot.qualificationReason = reason
       #endif
       slot.bytes = Data()
@@ -321,27 +355,20 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
           response.mimeType?.lowercased() != "multipart/x-mixed-replace"
     else { reject("response", reason: "headers"); return }
     guard !(300...399).contains(response.statusCode) else { reject("redirect", reason: "redirect"); return }
+    guard !slot.passwordRange || response.statusCode == 200
+    else { reject("response", reason: "headers"); return }
     guard response.value(forHTTPHeaderField: "Content-Encoding") == nil
     else { reject("response", reason: "coding"); return }
 
     let transfer = response.value(forHTTPHeaderField: "Transfer-Encoding")
     let declaredLength = response.value(forHTTPHeaderField: "Content-Length")
-    if slot.passwordRange {
-      guard response.statusCode == 200,
-            transfer == nil || (transfer?.lowercased() == "chunked" && declaredLength == nil)
-      else { reject("response", reason: "framing"); return }
-      if declaredLength == nil {
-        slot.framedRange = transfer != nil
-        slot.response = response
-        completionHandler(.allow)
-        return
-      }
-    }
-    guard transfer == nil else { reject("response", reason: "framing"); return }
+    // URLSession interprets the framing of HIBP responses without a declared length.
+    guard transfer == nil || (slot.passwordRange && declaredLength == nil)
+    else { reject("response", reason: "framing"); return }
     if response.statusCode == 204 {
       guard declaredLength == nil else { reject("response", reason: "framing"); return }
       slot.length = 0
-    } else {
+    } else if declaredLength != nil || !slot.passwordRange {
       guard let value = declaredLength, !value.isEmpty, value.utf8.allSatisfy({ (48...57).contains($0) }),
             let length = Int(value)
       else { reject("response", reason: "framing"); return }
@@ -355,16 +382,12 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
   func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
     guard let id = requests[task.taskIdentifier], let slot = active[id], slot.passwordRange else { return }
     slot.repeatedRange = metrics.transactionMetrics.count > 1
-    if let protocolName = metrics.transactionMetrics.last?.networkProtocolName,
-       protocolName == "h2" || protocolName == "h3" {
-      slot.framedRange = true
-    }
   }
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
     guard let id = requests[dataTask.taskIdentifier], let slot = active[id], slot.failure == nil
     else { return }
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
+    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
     // The extra value means that the native delegate received more than the body limit.
     slot.qualificationBytes = slot.bytes.count + min(data.count, slot.limit + 1 - slot.bytes.count)
     #endif
@@ -381,6 +404,9 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     guard let id = requests[task.taskIdentifier], let slot = active[id] else { return }
+    #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
+    if slot.fixture { slot.fixtureUrlError = (error as? URLError)?.code.rawValue }
+    #endif
     let result: [String: Any]
     if slot.failure != nil || slot.expired {
       result = failure("network", reason: "network", slot: slot)
@@ -397,16 +423,17 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
           .clientCertificateRejected, .clientCertificateRequired]
         result = failure("network", reason: code.map { tlsCodes.contains($0) } == true ? "tls" : "network", slot: slot)
         #else
-        result = failure("network", reason: "network")
+        result = failure("network", reason: "network", slot: slot)
         #endif
       }
     } else if let response = slot.response, !slot.repeatedRange,
-              slot.length == slot.bytes.count || (slot.passwordRange && slot.length == nil && slot.framedRange) {
+              slot.length == slot.bytes.count || (slot.passwordRange && slot.length == nil) {
       result = ["ok": true, "status": response.statusCode,
                 "contentType": response.value(forHTTPHeaderField: "Content-Type") as Any? ?? NSNull(),
                 "bytes": slot.bytes]
     } else {
-      result = failure("response", reason: slot.response == nil ? "headers" : "framing", slot: slot)
+      let reason = slot.response == nil ? "headers" : slot.repeatedRange ? "transactions" : "framing"
+      result = failure("response", reason: reason, slot: slot)
     }
     finish(id: id, slot: slot, result: result)
   }

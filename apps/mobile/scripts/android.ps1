@@ -51,7 +51,7 @@ the script is outside WSL. Use -AdbPath to override Windows SDK discovery.
 Use -Qualification -Api N -ExpectedSha256 HASH to compare with an independent
 reference and verify the installed APK by extraction. The profile supplies the ABI.
 Install always checks the source bytes and extracts the installed APK.
--PreviousSha256 optionally checks the APK currently present before -Replace.
+-PreviousSha256 checks the APK currently present and is required with -Qualification -Replace.
 Metro must already be running. Use Launcher for the native launch path.
 '@
 }
@@ -345,6 +345,7 @@ function Assert-InstalledApk {
 function Read-Pid {
     param($Target, [string] $Package)
     $result = Invoke-Target $Target @('shell', 'pidof', $Package)
+    if ($result.HasErrorOutput) { throw 'Application PID is unknown because ADB reported an error.' }
     if ($result.Code -eq 1 -and $result.Lines.Count -eq 0) { return $null }
     $pidText = Read-One $result 'Application PID'
     if ($pidText -cnotmatch '^[1-9][0-9]{0,9}\z') { throw 'Application PID is invalid or ambiguous.' }
@@ -557,6 +558,9 @@ try {
     if ($ExpectedSha256 -and !$Qualification) { throw 'Use -Qualification with -ExpectedSha256.' }
     if ($PreviousSha256 -and ($Command -ne 'install' -or !$Replace)) {
         throw '-PreviousSha256 requires install -Replace.'
+    }
+    if ($Qualification -and $Replace -and !$PreviousSha256) {
+        throw 'A qualification replacement requires -PreviousSha256.'
     }
     if (($Replace -and $Command -ne 'install') -or ($Ports -and $Command -ne 'status') -or
         ($Command -ne 'run' -and ($Restart -or $Mode -ne 'Launcher')) -or

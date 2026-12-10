@@ -16,8 +16,16 @@ export function createMobileApplicationHttpClient(config: {
   timeoutMs: number;
   maxResponseBytes: number;
 }) {
-  // iOS remains gated until the standard Release transport is qualified.
-  if (Platform.OS !== 'android') throw new ApplicationHttpError('configuration');
+  if (Platform.OS !== 'android') {
+    if (
+      Platform.OS !== 'ios' ||
+      process.env.EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION !== 'initialization' ||
+      config.origin !== 'https://localhost:30443' ||
+      loadNative().initializationOrigin?.() !== config.origin
+    ) {
+      throw new ApplicationHttpError('configuration');
+    }
+  }
 
   return createApplicationHttpClient({
     ...config,

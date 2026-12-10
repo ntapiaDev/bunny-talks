@@ -37,9 +37,21 @@ describe('initialization host profile gating', () => {
     expect(host.application).toBeDefined();
   });
 
+  it('uses the fixed iOS origin independently of the Android build setting', async () => {
+    const { host, createApplication } = await loadHost(
+      'ios',
+      'initialization',
+      'https://10.0.2.2:30443',
+    );
+    expect(createApplication).toHaveBeenCalledWith(
+      expect.objectContaining({ origin: 'https://localhost:30443' }),
+    );
+    expect(host.application).toBeDefined();
+  });
+
   it.each([
     ['android', 'synthetic', 'https://10.0.2.2:30443'],
-    ['ios', 'initialization', 'https://10.0.2.2:30443'],
+    ['ios', 'synthetic', 'https://10.0.2.2:30443'],
     ['android', 'initialization', 'https://10.0.2.2:30444'],
   ])('keeps the host unavailable for %s, %s, %s', async (platform, profile, origin) => {
     const { host, createApplication } = await loadHost(platform, profile, origin);

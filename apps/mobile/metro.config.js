@@ -17,7 +17,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     return context.resolveRequest(context, './composition/InitializationApp', platform);
   }
   if (
-    platform === 'android' &&
+    (platform === 'android' || platform === 'ios') &&
     process.env.BUNNY_CRYPTO_QUALIFICATION === 'initialization' &&
     moduleName.startsWith('.') &&
     moduleName.endsWith('.js')

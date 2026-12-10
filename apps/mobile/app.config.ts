@@ -13,6 +13,13 @@ export default function getAppConfig(): ExpoConfig {
   }
 
   const publicProfile = process.env.EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION;
+  const iosInitialization = process.env.BUNNY_IOS_INITIALIZATION;
+  if (
+    iosInitialization !== undefined &&
+    (iosInitialization !== '1' || profile !== 'initialization')
+  ) {
+    throw new Error('Invalid iOS Initialization profile');
+  }
   if (profile === undefined && publicProfile === undefined) return standard;
   if (
     (profile !== 'synthetic' && profile !== 'initialization') ||
@@ -25,6 +32,16 @@ export default function getAppConfig(): ExpoConfig {
     return {
       ...standard,
       android: { ...standard.android, package: 'fr.bunnytalks.mobile.cryptoinitialization' },
+      ...(iosInitialization === '1' && {
+        ios: {
+          ...standard.ios,
+          bundleIdentifier: 'fr.bunnytalks.mobile.cryptoinitialization',
+          infoPlist: {
+            ...standard.ios?.infoPlist,
+            BunnyApplicationHttpsOrigin: 'https://localhost:30443',
+          },
+        },
+      }),
     };
   }
   return {

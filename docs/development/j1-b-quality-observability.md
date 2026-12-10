@@ -22,6 +22,8 @@ Coût hors allocation selon GitHub au 5 décembre. Linux standard x64 à 0,006 U
 
 La stratégie transitoire utilise `feature/crypto` pour J1 et J2 et conserve `main` comme référence stable. L’intégration des fondations dans `main` sera examinée après qualification. Des branches fonctionnelles courtes sont prévues ensuite. Le développeur conserve la gestion Git et la configuration GitHub. Le premier ensemble J1-A/B a fourni la preuve hébergée avant J1-C. [Preuves hébergées](#preuves-hébergées-sur-7991741)
 
+Les procédures Apple communes et les conditions de réutilisation des preuves sont maintenues dans le guide de qualification iOS. Quality et PostgreSQL integration restent suspendus selon le pilotage. Leur fréquence et leur coût seront réévalués en J2 bis. [Procédures Apple](native-https-foundation.md#exécuter-le-même-runtime-sur-codemagic) · [Pilotage](current-milestone.md) · [J2 bis](../product/roadmap.md#j2-bis--consolidation-technique-simplification-sécurité-résiduelle-et-optimisation-de-loutillage)
+
 ## Diagnostic de l’API
 
 Le point d’entrée active une sortie JSON Node de `TRACE` à `FATAL` via `API_LOG_LEVEL`. Par défaut, `INFO` journalise les événements d’exploitation et les fins de requêtes hors liveness. `DEBUG` inclut les sondes simples et `TRACE` inclut le début des requêtes. Les événements structurés utilisent une famille d’URL prédéfinie, un UUID du serveur, un état, le statut HTTP et une durée entière. L’UUID peut servir à rechercher une requête dans Loki. Le nombre de séries HTTP est borné par six familles, quatre résultats et dix seuils finis de latence.

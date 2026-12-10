@@ -1,7 +1,9 @@
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { argon2id } from '@sonnetstationsolutions/expo-argon2';
-import { ARGON2ID_V1 } from '@bunny-talks/crypto-backup';
+import { ARGON2ID_V1, encodeEnvelopePassword, KeyEnvelopeError } from '@bunny-talks/crypto-backup';
+import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
 import vector from '../../../../../packages/crypto/backup/tests/fixtures/password-derivation-v1.json';
+import { deriveMobileCredential } from '../../../src/auth/expo-credential';
 import { createVaultNativeProvider } from '../../../src/shared/crypto/vault-native-provider';
 import type { DiagnosticEntry } from './diagnostic-entry';
 
@@ -19,6 +21,37 @@ function publicParameters() {
 
 const errorCode = (error: unknown) =>
   error instanceof Error && 'code' in error ? error.code : undefined;
+
+export async function observeCredential(report: (entry: DiagnosticEntry) => void) {
+  const descriptor = { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: vector.salt } as const;
+  const label = 'Credential V1 : vecteur indépendant et bornes Unicode';
+  const started = performance.now();
+  const atLimit = '🐇'.repeat(256);
+  const bytes = encodeEnvelopePassword(atLimit);
+  try {
+    if (bytes.length !== 1024 || bytes[0] !== 0xf0 || bytes[1023] !== 0x87) {
+      throw new Error('Unexpected UTF-8 bytes at the password limit');
+    }
+    for (const [invalid, code] of [
+      [atLimit + 'x', 'LIMIT_EXCEEDED'],
+      ['Bunny\ud800', 'INVALID_INPUT'],
+    ] as const) {
+      try {
+        await deriveMobileCredential(invalid, descriptor);
+        throw new Error('Invalid credential input accepted');
+      } catch (error) {
+        if (!(error instanceof KeyEnvelopeError) || error.code !== code) throw error;
+      }
+    }
+    const secret = await deriveMobileCredential(vector.password, descriptor);
+    if (secret !== encodeBase64Url(hexToBytes(vector.credentialSecret))) {
+      throw new Error('Credential V1 vector mismatch');
+    }
+    report({ label, status: 'pass', durationMs: Math.round(performance.now() - started) });
+  } finally {
+    bytes.fill(0);
+  }
+}
 
 async function observePublicDerivation() {
   const params = publicParameters();
@@ -89,6 +122,26 @@ export async function observeNativeLifecycle(
   } finally {
     signal.removeEventListener('abort', abandon);
   }
+}
+
+export async function observeAbandonment(report: (entry: DiagnosticEntry) => void) {
+  const controller = new AbortController();
+  const observation = { contender: 'failed' };
+  const pending = observeNativeLifecycle(report, controller.signal, (outcome) => {
+    if (outcome.discarded && outcome.conforming) observation.contender = outcome.contender;
+  });
+  controller.abort();
+  await pending;
+  const label = 'Abandon, refus concurrent et réadmission Argon2id';
+  if (observation.contender === 'conforming') {
+    report({ label: label + ' : chevauchement non observé', status: 'info' });
+    return 'INCONCLUSIVE';
+  }
+  if (observation.contender !== 'busy' || (await observePublicDerivation()) !== 'conforme') {
+    throw new Error('Native abandonment or readmission not established');
+  }
+  report({ label, status: 'pass' });
+  return 'PASS';
 }
 
 /** Uses public fixtures to observe native admission independently of the retained JS guard. */

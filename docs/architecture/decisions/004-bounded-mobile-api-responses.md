@@ -28,9 +28,19 @@ Express peut fournir ces réponses par ses mécanismes usuels. Le dernier interm
 
 ### Reprises transparentes des GET autorisés
 
+Tout GET confié à URLSession doit être conçu pour supporter les réémissions transparentes du moteur. Il doit rester sûr et idempotent au sens HTTP, sans consommation irréversible de droits ni mutation métier sensible implicite. L’activation des reprises reste décidée par opération, selon sa sémantique et les preuves du profil natif. Le nombre d’émissions URLSession est une observation de qualification.
+
 La politique évaluée sur la candidate URLSession couvre les GET explicitement autorisés, dont `GET /v1/session`. Un profil natif qualifié peut reprendre après une erreur réseau ou de cadrage tant qu’aucune réponse exploitable n’a été livrée. La reprise reste dans l’opération initiale, pour la même origine, le même chemin et le même Bearer, avec l’échéance initiale et le même signal d’annulation. Chaque réponse invalide doit rester refusée. Toute issue terminale, expiration ou annulation met fin à l’opération. Le client applicatif conserve `retry: 'never'` et les reprises différées ainsi que les tâches d’entretien restent exclues.
 
 Le nombre de réceptions GET sert au diagnostic et aux mesures de performance. Android peut conserver l’émission unique. L’expiration absolue et la révocation restent applicables. La mise à jour éventuelle de `lastSeenAt` est admise dans cette fenêtre. Toute extension à d’autres opérations demande une décision sur leur sémantique. Les POST sensibles et DELETE conservent leurs obligations existantes. L’application métier de cette politique reste soumise aux qualifications et à une décision humaine. [Conditions par opération](../../development/mobile-application-http.md) · [Quatrième run et critères de preuve](../../development/native-https-foundation.md#qualification-et-preuves-acceptées)
+
+L’arbitrage J2-D.3.1 autorise aussi les reprises transparentes pour la seule lecture HIBP, qui utilise sa propre origine et des en-têtes sans authentification. Les conditions de cette lecture relèvent du [contrat HIBP](../../security/authentication-j1.md#5-hibp-côté-client-officiel). Les protections de POST et DELETE, les reçus durables, l’idempotence et la récupération après issue incertaine relèvent du [contrat HTTP mobile](../../development/mobile-application-http.md#reprise-métier-après-résultat-incertain).
+
+### Enseignements sur les piles HTTP natives
+
+Les en-têtes exposés par une API native peuvent différer de leur représentation sur le réseau. Un succès terminal natif peut correspondre à un corps plus court que celui prévu par l’émetteur. Le profil métier exige une longueur déclarée exacte pour les réponses avec corps, la concordance des octets, le refus des cadrages non autorisés et la validation métier. L’arbitrage de complétude HIBP s’applique au seul GET HIBP iOS. [Observations HIBP](../../development/j2-crypto-foundations.md#dixième-passage-codemagic-et-arbitrage-hibp-final)
+
+Les GET doivent supporter les réémissions transparentes possibles dans les limites de leur contrat. Une réponse perdue laisse l’issue de la mutation indéterminée jusqu’à vérification selon son contrat de reprise. [Traitement des issues incertaines](../../development/mobile-application-http.md#reprise-métier-après-résultat-incertain)
 
 ### Compatibilité avec la messagerie
 
@@ -40,7 +50,7 @@ Les futurs parcours couvrent les Lettres asynchrones avec historique durable, le
 
 > **Note historique non normative.** La mention de 24 heures reflète le contexte produit à la rédaction de l’ADR. Les échéances applicables figurent dans le [cahier des charges, § 7.4](../../product/project-overview.md#74-petits-mots).
 
-Le domaine de messagerie reste indépendant de HTTPS, du client natif et de WebSocket. L’infrastructure pourra choisir un transport adapté à chaque opération et appliquer une politique commune de sécurité et d’autorisation. Les futurs besoins concrets guideront la définition des interfaces.
+Le domaine de messagerie reste indépendant de HTTPS, du client natif et de WebSocket. L’infrastructure pourra choisir un transport adapté à chaque opération et appliquer une politique commune de sécurité et d’autorisation. Les besoins établis des transferts volumineux, pièces jointes, synchronisations et échanges temps réel guideront les garanties et interfaces propres à chaque opération.
 
 ## Alternatives
 

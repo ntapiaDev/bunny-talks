@@ -6,10 +6,15 @@ import { Button, Platform } from 'react-native';
 import NativeSafeAreaView from 'react-native/src/private/specs_DEPRECATED/components/RCTSafeAreaViewNativeComponent';
 import { createVaultNativeProvider } from '../../../src/shared/crypto/vault-native-provider';
 import { createNativeHttpsTransport } from '../../../src/shared/http/native-https-transport';
+import type { DiagnosticEntry } from '../diagnostics/diagnostic-entry';
 import { DiagnosticsScreen } from '../diagnostics/DiagnosticsScreen';
 import { initializationActions } from '../diagnostics/initialization-diagnostics';
 import { createInitializationHttpsDiagnostic } from '../diagnostics/initialization-https-diagnostics';
-import { observeNativeLifecycle } from '../diagnostics/native-argon2-diagnostics';
+import {
+  observeAbandonment,
+  observeCredential,
+  observeNativeLifecycle,
+} from '../diagnostics/native-argon2-diagnostics';
 import { createNativeVaultDiagnostics } from '../diagnostics/native-vault-diagnostics';
 import { initialDeviceQualificationHost } from './initial-device-qualification-host';
 import InitialDeviceQualificationApp from './InitialDeviceQualificationApp';
@@ -26,6 +31,23 @@ const runInitializationHttpsDiagnostic = createInitializationHttpsDiagnostic({
 });
 const readHostActivity = () => initialDeviceQualificationHost.operationInProgress;
 const createNativeDiagnostic = () => createNativeVaultDiagnostics(createVaultNativeProvider());
+const runExchange =
+  (mode: 'fresh' | 'reopen') => async (report: (entry: DiagnosticEntry) => void) => {
+    const { runDiagnostics } = await import('../diagnostics/diagnostics');
+    await runDiagnostics(report, mode);
+  };
+const actions = [
+  ...initializationActions,
+  { label: 'Vérifier le credential V1', run: observeCredential },
+  {
+    label: 'Vérifier l’abandon et la réadmission Argon2id',
+    async run(report) {
+      await observeAbandonment(report);
+    },
+  },
+  { label: 'Créer les échanges J2', run: runExchange('fresh') },
+  { label: 'Reprendre les échanges J2 à froid', run: runExchange('reopen') },
+] satisfies typeof initializationActions;
 
 export default function InitializationApp() {
   const [showBootstrap, setShowBootstrap] = useState(true);
@@ -59,7 +81,7 @@ export default function InitializationApp() {
         />
       ) : (
         <DiagnosticsScreen
-          initializationActions={initializationActions}
+          initializationActions={actions}
           createNativeVaultDiagnostics={createNativeDiagnostic}
           observeNativeLifecycle={observeNativeLifecycle}
           reloadNativeLifecycle={reloadAppAsync}

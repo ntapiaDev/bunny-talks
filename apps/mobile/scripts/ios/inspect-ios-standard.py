@@ -1,6 +1,7 @@
 """Check the generated project and summarize scoped Release evidence."""
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import plistlib
@@ -29,8 +30,16 @@ CRYPTO_QUALIFICATION_MARKERS = (
     b"@open-e2ee/signal-protocol-sdk", b"account-vault-v1.json",
     b"key-envelope-recovery.json", b"native-vault-v1.json", _runtime.CRYPTO_MARKER.strip().encode(),
 )
-CRYPTO_SOURCES = {_runtime.CRYPTO_ENTRY.removeprefix("qualification/"), "https/password-range.ts"}
-CRYPTO_NATIVE_MARKERS = (b"executeFixturePasswordRange", b"qualificationStoreAccessGroup")
+CRYPTO_SOURCES = {
+    _runtime.CRYPTO_ENTRY.removeprefix("qualification/"),
+    "https/password-range.ts",
+    "crypto/diagnostics/diagnostics.ts",
+    "crypto/diagnostics/initial-state.ts",
+    "crypto/diagnostics/initialization-diagnostics.ts",
+    "crypto/diagnostics/native-argon2-diagnostics.ts",
+    "crypto/diagnostics/witness.ts",
+}
+CRYPTO_NATIVE_MARKERS = (b"executeFixturePasswordRange", b"qualificationStoreAccessGroup", b"passwordRangeWitness")
 CERTIFICATE_PAYLOAD = re.compile(
     rb"-----BEGIN (?:(?:(?:TRUSTED|X509) )?CERTIFICATE|(?:[A-Z0-9]+ )*PRIVATE KEY)-----"
     rb"(?:\r?\n|(?:\\r)?\\n)[A-Za-z0-9+/]{32}"
@@ -57,6 +66,11 @@ def read_plist(path):
 
 def check_ats(plist):
     check(plist.get("NSAppTransportSecurity") == {"NSAllowsArbitraryLoads": False}, "ats")
+
+
+def check_initialization_origin(plist):
+    check(plist.get("BunnyApplicationHttpsOrigin") == "https://localhost:30443",
+          "initialization-origin-mismatch")
 
 
 def check_resource(path, *, allow_qualification_markers=False):
@@ -113,7 +127,10 @@ def check_generated(ios, *, bundle_id=BUNDLE_ID, resources=True):
     project = (ios / f"{TARGET}.xcodeproj/project.pbxproj").read_text()
     identifiers = re.findall(r'^\s*PRODUCT_BUNDLE_IDENTIFIER = "?([\w.]+)"?;', project, re.M)
     check(set(identifiers) == {bundle_id}, "project-identity")
-    check_ats(read_plist(ios / TARGET / "Info.plist"))
+    plist = read_plist(ios / TARGET / "Info.plist")
+    check_ats(plist)
+    if bundle_id == _runtime.INITIALIZATION_BUNDLE_ID:
+        check_initialization_origin(plist)
     if resources:
         check_resources(ios)
 
@@ -150,8 +167,17 @@ def check_pod_settings(settings, *, crypto=False):
     check({"-DSQLITE_HAS_CODEC=1", "-DSQLCIPHER_CRYPTO_CC"} <= set(sqlite_flags), "sqlcipher-flags")
 
 
-def check_bundle_sources(path, *, laboratory_sources=None):
+def check_bundle_sources(path, *, laboratory_sources=None, initialization=False):
     sources = [name.replace("\\", "/") for name in json.loads(path.read_bytes())["sources"]]
+    if initialization:
+        required = (_runtime.INITIALIZATION_ENTRY, "qualification/crypto/ios-initialization.ts",
+                    "src/product/App.tsx", "src/vault/bootstrap/initial-device-application.ts")
+        check(all(any(name.endswith("/" + suffix) or name == suffix for name in sources)
+                  for suffix in required), "initialization-js-entry")
+        check(not any("/qualification/https/" in "/" + name or name.endswith((
+            "/InitialDeviceQualificationApp.tsx", "/InitializationApp.tsx", "/ios-entry.tsx",
+        )) for name in sources), "unrelated-qualification-js-entry")
+        return
     if laboratory_sources is not None:
         fixture_sources = {
             name.rsplit("/qualification/", 1)[1]
@@ -175,7 +201,7 @@ def check_bundle_sources(path, *, laboratory_sources=None):
 def command(*args):
     try:
         # The parent pilot captures stderr separately from the inspection JSON.
-        result = _runtime.run_command(args, cwd=Path.cwd(), timeout=120, capture=True, stderr=None)
+        result = _runtime.run_command(args, cwd=Path.cwd(), timeout=120, capture=True, stderr=None, merge_output=args[0] == "codesign")
     except (OSError, subprocess.SubprocessError, _runtime.StageError):
         traceback.print_exc()
         raise EvidenceUnavailable("inspection-command-unavailable") from None
@@ -189,9 +215,14 @@ def digest(path):
     return _runtime.digest(Path(path))
 
 
+def pod_resolution(ios):
+    lock = (ios / "Podfile.lock").read_bytes()
+    check(lock and lock == (ios / "Pods/Manifest.lock").read_bytes(), "pod-resolution-mismatch")
+    return lock.decode("utf-8"), hashlib.sha256(lock).hexdigest()
+
+
 def inspect_argon2(app, mobile, lock, raw_map, symbols, tool):
     ios = mobile / "ios"
-    check((ios / "Pods/Manifest.lock").read_bytes() == (ios / "Podfile.lock").read_bytes(), "argon2-pod-lock")
     checksums = lock.split("\nSPEC CHECKSUMS:\n", 1)[-1].split("\n\n", 1)[0]
     pods = {}
     for name in ("ExpoArgon2", "Argon2Swift"):
@@ -230,7 +261,8 @@ def inspect_release(
         check(bundle_id == _runtime.CRYPTO_BUNDLE_ID and laboratory_sources is None, "crypto-inspection-profile")
         laboratory_sources = CRYPTO_SOURCES
     check_pod_settings(json.loads(pod_settings.read_bytes()), crypto=crypto)
-    check_bundle_sources(source_map, laboratory_sources=laboratory_sources)
+    initialization = bundle_id == _runtime.INITIALIZATION_BUNDLE_ID
+    check_bundle_sources(source_map, laboratory_sources=laboratory_sources, initialization=initialization)
     apps = list((derived / "Build/Products/Release-iphonesimulator").glob("*.app"))
     if not apps:
         raise EvidenceUnavailable("release-application-unavailable")
@@ -241,6 +273,8 @@ def inspect_release(
           "release-identity")
     check(plist.get("MinimumOSVersion") in ("16.4", "16.4.0"), "release-plist-minimum")
     check_ats(plist)
+    if initialization:
+        check_initialization_origin(plist)
     check_resources(app)
 
     executable = plist["CFBundleExecutable"]
@@ -254,8 +288,7 @@ def inspect_release(
     with bundle.open("rb") as handle:
         check(handle.read(8) == bytes.fromhex("c61fbc03c103191f"), "hermes-bytecode")
 
-    podfile_lock = mobile / "ios/Podfile.lock"
-    pods = podfile_lock.read_text()
+    pods, podfile_lock_hash = pod_resolution(mobile / "ios")
     for name in ("ApplicationHttps", "ExpoSQLite", "ExpoSecureStore", "hermes-engine"):
         check(re.search(rf"^  - {name}(?:\s|:)", pods, re.M), "native-dependencies")
     dependencies = tool("xcrun", "otool", "-L", str(binary))
@@ -296,7 +329,9 @@ def inspect_release(
     diagnostic_fields = rb"qualificationReason|qualificationStatus|qualificationBytes"
     instrumented_profile = rb"https-qualification/standard-json|BunnyHttpsStandardJson"
     binary_bytes = binary.read_bytes()
-    check(not re.search(diagnostic_fields + b"|" + instrumented_profile, binary_bytes), "qualification-marker")
+    # The synthetic HIBP delegate shares the native diagnostic fields.
+    check(not re.search(instrumented_profile, binary_bytes)
+          and (crypto or not re.search(diagnostic_fields, binary_bytes)), "qualification-marker")
     check(all((marker in binary_bytes) == crypto for marker in CRYPTO_NATIVE_MARKERS),
           "crypto-native-markers")
     js_forbidden = (
@@ -306,14 +341,17 @@ def inspect_release(
     )
     bundle_bytes = bundle.read_bytes()
     check(not re.search(js_forbidden, bundle_bytes), "qualification-marker")
-    if laboratory_sources is None:
+    check((b"passwordRangeWitness" in bundle_bytes) == crypto, "crypto-native-markers")
+    check((_runtime.INITIALIZATION_MARKER.strip().encode() in bundle_bytes) == initialization,
+          "initialization-js-marker")
+    if laboratory_sources is None and not initialization:
         check(not any(marker in bundle_bytes for marker in CRYPTO_QUALIFICATION_MARKERS),
               "crypto-qualification-marker")
     result = {
         "verdict": "PASS", "bundleId": bundle_id, "displayName": "Bunny Talks",
         "configuration": "Release", "platform": "IOSSIMULATOR", "architecture": "arm64",
         "minimumOS": "16.4", "executableSha256": digest(binary),
-        "hermesBundleSha256": digest(bundle), "podfileLockSha256": digest(podfile_lock),
+        "hermesBundleSha256": digest(bundle), "podfileLockSha256": podfile_lock_hash,
         "linkMapSha256": digest(maps[0]),
         "ats": "default",
         "transport": "urlsession",
@@ -324,6 +362,23 @@ def inspect_release(
     if crypto:
         check(_runtime.CRYPTO_MARKER.strip().encode() in bundle_bytes, "crypto-witness-missing")
         check(not re.search(instrumented_profile, bundle_bytes), "https-laboratory-marker")
+    if initialization:
+        tool("codesign", "--verify", "--strict", str(app))
+        signing = tool("codesign", "-dv", str(app))
+        check(re.search(r"(?m)^Signature=adhoc$", signing), "initialization-signature")
+        raw = tool("xcrun", "otool-classic", "-X", "-s", "__TEXT", "__entitlements", str(binary))
+        # otool-classic prints an address followed by little-endian words, then any tail bytes.
+        section = b"".join(bytes.fromhex(word)[::-1] for line in raw.splitlines() for word in line.split()[1:])
+        groups = plistlib.loads(section.rstrip(b"\0"))
+        identity = groups.get("application-identifier")
+        pattern = rf"(?:[A-Z0-9]{{10}}\.)?{re.escape(bundle_id)}"
+        check(isinstance(identity, str) and re.fullmatch(pattern, identity),
+              "initialization-keychain-identity")
+        check(groups.get("keychain-access-groups", [identity]) == [identity],
+              "initialization-keychain-groups")
+        result["infoPlistSha256"] = digest(app / "Info.plist")
+        result["keychainEntitlements"] = {"simulatedXml": identity, "simulatedDer": "NOT_RUN"}
+    if crypto or initialization:
         result["argon2"] = inspect_argon2(app, mobile, pods, raw_map, symbols, tool)
     return result
 
@@ -331,18 +386,21 @@ def inspect_release(
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="mode", required=True)
-    commands.add_parser("generated").add_argument("--crypto-synthetic", action="store_true")
+    generated = commands.add_parser("generated")
     commands.add_parser("urlsession-sources")
     pods = commands.add_parser("pods")
-    pods.add_argument("--crypto-synthetic", action="store_true")
     pods.add_argument("pod_settings", type=Path)
     release = commands.add_parser("release")
-    release.add_argument("--crypto-synthetic", action="store_true")
+    for parser_for_profile in (generated, pods, release):
+        profile = parser_for_profile.add_mutually_exclusive_group()
+        profile.add_argument("--crypto-synthetic", action="store_true")
+        profile.add_argument("--initialization", action="store_true")
     for name in ("derived", "source_map", "pod_settings"):
         release.add_argument(name, type=Path)
     args = parser.parse_args()
     crypto = getattr(args, "crypto_synthetic", False)
-    bundle_id = _runtime.CRYPTO_BUNDLE_ID if crypto else BUNDLE_ID
+    bundle_id = (_runtime.INITIALIZATION_BUNDLE_ID if getattr(args, "initialization", False) else
+                 _runtime.CRYPTO_BUNDLE_ID if crypto else BUNDLE_ID)
     status = 0
     try:
         if args.mode == "generated":
@@ -353,7 +411,8 @@ def main():
             result = {"verdict": "PASS", "scope": "https-standard-sources", "httpsRuntime": "NOT_RUN"}
         elif args.mode == "pods":
             check_pod_settings(json.loads(args.pod_settings.read_bytes()), crypto=crypto)
-            result = {"verdict": "PASS", "scope": "release-pod-settings"}
+            _, lock_hash = pod_resolution(MOBILE / "ios")
+            result = {"verdict": "PASS", "scope": "release-pod-settings", "podfileLockSha256": lock_hash}
         else:
             result = inspect_release(args.derived, args.source_map, args.pod_settings,
                                      bundle_id=bundle_id, crypto=crypto)

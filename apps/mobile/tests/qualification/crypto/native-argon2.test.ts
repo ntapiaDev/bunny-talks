@@ -3,6 +3,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { ARGON2ID_V1 } from '@bunny-talks/crypto-backup';
 import vector from '../../../../../packages/crypto/backup/tests/fixtures/password-derivation-v1.json';
 import {
+  observeAbandonment,
+  observeCredential,
   observeNativeAdmission,
   observeNativeLifecycle,
 } from '../../../qualification/crypto/diagnostics/native-argon2-diagnostics';
@@ -16,6 +18,20 @@ const nativeError = (code: string) => Object.assign(new Error('Native failure'),
 
 beforeEach(() => {
   native.mockReset().mockRejectedValueOnce(nativeError('ERR_ARGON2_INVALID_PARAMS'));
+});
+
+it('derives the actual mobile credential once and refuses invalid Unicode before native admission', async () => {
+  native.mockReset().mockResolvedValueOnce(root());
+  const report = vi.fn();
+
+  await observeCredential(report);
+
+  expect(native).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenCalledExactlyOnceWith({
+    label: expect.stringContaining('Credential V1'),
+    status: 'pass',
+    durationMs: expect.any(Number),
+  });
 });
 
 it.each(['application', 'diagnostic'] as const)(
@@ -142,3 +158,25 @@ it('reports uncertainty from the native boundary without retrying', async () => 
     status: 'info',
   });
 });
+
+it.each([
+  ['busy', 'PASS', 3],
+  ['conforming', 'INCONCLUSIVE', 2],
+] as const)(
+  'reports the abandonment verdict for a %s contender',
+  async (contender, verdict, calls) => {
+    native.mockReset().mockResolvedValueOnce(root());
+    if (contender === 'busy') native.mockRejectedValueOnce(nativeError('ERR_ARGON2_BUSY'));
+    else native.mockResolvedValueOnce(root());
+    native.mockResolvedValueOnce(root());
+    const report = vi.fn();
+
+    await expect(observeAbandonment(report)).resolves.toBe(verdict);
+
+    expect(native).toHaveBeenCalledTimes(calls);
+    expect(report).toHaveBeenLastCalledWith({
+      label: expect.stringContaining('réadmission Argon2id'),
+      status: verdict === 'PASS' ? 'pass' : 'info',
+    });
+  },
+);

@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import type { Server } from 'node:http';
+import type { NestInterceptor } from '@nestjs/common';
 import type { NestApplicationOptions } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -12,6 +13,7 @@ import { databaseFailure, diagnostics } from './shared/observability/diagnostics
 export async function createHttpApplication(
   config: HttpConfig,
   httpsOptions?: NonNullable<NestApplicationOptions['httpsOptions']>,
+  interceptor?: NestInterceptor,
 ): Promise<NestExpressApplication<Server>> {
   const app = await NestFactory.create<NestExpressApplication<Server>>(AppModule.register(config), {
     logger: false,
@@ -21,6 +23,7 @@ export async function createHttpApplication(
   });
   try {
     configureHttpTransport(app, config.provenance);
+    if (interceptor) app.useGlobalInterceptors(interceptor);
     await app.init();
     // Startup checks connectivity; liveness deliberately makes no database query.
     try {

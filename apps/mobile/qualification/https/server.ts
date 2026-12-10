@@ -163,6 +163,7 @@ export async function startFixture(
     requestComplete?: boolean;
     processed?: boolean;
     passwordRangeRequest?: boolean;
+    passwordRangeBytesOffered?: number;
     headersSent: boolean;
     responseStatus?: number;
     responseStarted: boolean;
@@ -287,26 +288,44 @@ export async function startFixture(
       event.passwordRangeRequest =
         req.method === 'GET' &&
         req.headers.host === 'localhost:' + ports[destination as keyof typeof ports] &&
-        req.headersDistinct['add-padding']?.length === 1 &&
         req.headers['add-padding'] === 'true' &&
         req.headers['user-agent'] === 'PasswordRange' &&
         req.headers['accept-language'] === '*' &&
         req.headers['cache-control'] === 'no-store' &&
         req.headers['accept-encoding'] === 'identity' &&
-        Object.keys(req.headers).every((name) => passwordRangeHeaders.has(name)) &&
+        (req.headers.accept === undefined || req.headers.accept === '*/*') &&
+        Object.entries(req.headersDistinct).every(
+          ([name, values]) => passwordRangeHeaders.has(name) && values?.length === 1,
+        ) &&
         (req.headers['content-length'] ?? '0') === '0';
       req.resume();
       res.setHeader('Content-Type', 'text/plain');
+      const bodySize = range[0].startsWith('oversize')
+        ? passwordRangeLimit + 1
+        : passwordRangeLimit;
       switch (range[0]) {
         case 'exact':
-          res.setHeader('Set-Cookie', 'fixture=only; Secure; HttpOnly; Path=/');
-          res.setHeader('Content-Length', passwordRangeLimit);
-          res.end(Buffer.alloc(passwordRangeLimit, 65));
-          break;
+        case 'oversize-length':
         case 'oversize':
-          res.setHeader('Transfer-Encoding', 'chunked');
-          res.end(Buffer.alloc(passwordRangeLimit + 1, 65));
+        case 'exact-chunked':
+        case 'oversize-streamed': {
+          event.passwordRangeBytesOffered = bodySize;
+          if (range[0] === 'exact' || range[0] === 'oversize-length') {
+            if (range[0] === 'exact')
+              res.setHeader('Set-Cookie', 'fixture=only; Secure; HttpOnly; Path=/');
+            else res.setHeader('Connection', 'close');
+            res.setHeader('Content-Length', bodySize);
+          } else res.setHeader('Transfer-Encoding', 'chunked');
+          if (range[0] !== 'exact-chunked' && range[0] !== 'oversize-streamed') {
+            res.end(Buffer.alloc(bodySize, 65));
+            break;
+          }
+          const block = Buffer.alloc(passwordRangeLimit / 8, 65);
+          for (let offset = 0; offset < passwordRangeLimit; offset += block.length)
+            res.write(block);
+          res.end(range[0] === 'oversize-streamed' ? 'A' : undefined);
           break;
+        }
         case 'redirect':
           res.writeHead(307, { Location: 'https://localhost:' + ports.B + req.url }).end();
           break;
@@ -320,8 +339,10 @@ export async function startFixture(
           res.destroy();
           break;
         default: {
-          res.setHeader('Content-Length', 1000);
+          if (range[0] === 'cut-chunked') res.setHeader('Transfer-Encoding', 'chunked');
+          else res.setHeader('Content-Length', 1000);
           res.flushHeaders();
+          event.passwordRangeBytesOffered = 1;
           res.write('A', (error) => {
             if (!error) {
               event.responseStarted = true;
@@ -334,7 +355,7 @@ export async function startFixture(
               event.fixtureCutAtMs = Date.now();
               res.destroy();
             },
-            range[0] === 'cut-after-headers' ? 100 : 6000,
+            range[0] === 'cut-after-headers' || range[0] === 'cut-chunked' ? 100 : 6000,
           );
           res.once('close', () => clearTimeout(watchdog));
           break;
@@ -749,9 +770,10 @@ export async function startFixture(
   const control = createHttpServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
     if (req.method === 'GET' && req.url === '/events') res.end(JSON.stringify(events));
-    else if (req.method === 'GET' && req.url === '/runtime')
+    else if (req.method === 'GET' && req.url === '/runtime') {
+      if (passwordRange) res.setHeader('X-Bunny-Fixture-Pid', String(process.pid));
       res.end(JSON.stringify({ overflow, events, connections }));
-    else res.writeHead(404).end('{}');
+    } else res.writeHead(404).end('{}');
   });
   const listeners = { ...servers, control };
   let closing: Promise<void> | undefined;

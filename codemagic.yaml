@@ -1,0 +1,67 @@
+workflows:
+  ios-standard:
+    name: iOS standard
+    instance_type: mac_mini_m2
+    max_build_duration: 50
+    inputs:
+      reviewed_sha: &approval
+        description: Full SHA explicitly approved for the Apple run
+        type: string
+    environment:
+      <<: &apple-tools
+        xcode: '26.6'
+        node: '24.22.3'
+        ruby: '4.0.5'
+        cocoapods: '1.17.0'
+      vars:
+        REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+        RUNTIME_PROFILE: standard
+    scripts: &qualification
+      - name: Build and observe the selected Release
+        script: |
+          #!/usr/bin/env bash
+          set -eu
+          test "$REVIEWED_SHA" = "$CM_COMMIT"
+          exec python3 -IB apps/mobile/scripts/ios/run-ios-standard-runtime.py
+    artifacts: &proof
+      - $CM_BUILD_OUTPUT_DIR/bunny-ios-c1-proof/report.json
+      - $CM_BUILD_OUTPUT_DIR/bunny-ios-c1-proof/diagnostics.txt
+      - $CM_BUILD_OUTPUT_DIR/bunny-ios-c1-proof/phase-diagnostics.txt
+      - $CM_BUILD_OUTPUT_DIR/bunny-ios-c1-proof/release.json
+      - $CM_BUILD_OUTPUT_DIR/bunny-ios-c1-proof/bundle.map
+
+  ios-crypto-synthetic:
+    name: iOS crypto-synthetic
+    instance_type: mac_mini_m2
+    max_build_duration: 25
+    inputs:
+      reviewed_sha: *approval
+      observations:
+        description: Synthetic observations to run after installing the Release
+        type: choice
+        default: full
+        options:
+          - full
+          - hibp
+    environment:
+      <<: *apple-tools
+      vars:
+        REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+        RUNTIME_PROFILE: crypto-synthetic
+        RUNTIME_CRYPTO_OBSERVATIONS: ${{ inputs.observations }}
+    scripts: *qualification
+    artifacts: *proof
+
+  ios-initialization:
+    name: iOS Initialization HTTPS
+    instance_type: mac_mini_m2
+    max_build_duration: 35
+    inputs:
+      reviewed_sha: *approval
+    environment:
+      <<: *apple-tools
+      vars:
+        REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+        RUNTIME_PROFILE: initialization
+    scripts: *qualification
+    artifacts: *proof
