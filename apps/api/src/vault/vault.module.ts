@@ -28,7 +28,7 @@ export class VaultModule implements NestModule {
             return new BootstrapHttpService({
               bootstrap: new PostgresInitialDeviceBootstrap(
                 database.client,
-                new PostgresVaultRepository(database.client, config.keys),
+                new PostgresVaultRepository(config.keys),
                 undefined,
                 limits,
               ),

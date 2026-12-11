@@ -17,7 +17,6 @@ __pycache__/
 # Expo
 .expo/
 .expo-shared/
-/apps/mobile/qualification/ios-results/
 
 # Expo Prebuild — generated native projects
 /apps/mobile/android/
@@ -41,7 +40,6 @@ Thumbs.db
 # Temporary files
 .tmp/
 .temp/
-.bunny-build-*/
 
 # Prisma generated client
 /apps/api/generated/

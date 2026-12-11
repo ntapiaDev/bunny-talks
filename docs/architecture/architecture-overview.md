@@ -227,7 +227,7 @@ Pour une nouvelle route, composer explicitement dans le module fonctionnel les m
 
 Les suites HTTP conservent les témoins historiques de casse, de slash final et de requête HEAD pour la liveness et la session. Elles exercent aussi une fixture de pipe de validation Nest avec un schéma partagé, distincte des routes actives. Les routes JSON sensibles ont des contrôles de méthode et de chemin explicites. [Suites d’intégration HTTP](../../apps/api/tests/integration/http)
 
-Les manifests exposent les entrées de packages construites sous `dist`. Metro redirige l’entrée UMD de `jsonc-parser` 3.3.1 vers l’ESM fourni par le même package. Les contrôles d’architecture suivent les chemins qu’ils modélisent. Les exports Metro et les campagnes natives établissent la résolution JavaScript et l’autolinking dans leurs périmètres respectifs. [ADR-005](decisions/005-monorepo-organization.md) · [Audit des usages et dépendances](../audits/mobile-structural-audit.md#suivi-du-lot-6a--hygiène-et-consolidation-finale)
+Les manifests exposent les entrées de packages construites sous `dist`. Metro redirige l’entrée UMD de `jsonc-parser` 3.3.1 vers l’ESM fourni par le même package. Les contrôles d’architecture suivent les chemins qu’ils modélisent. Les exports Metro et les campagnes natives établissent la résolution JavaScript et l’autolinking dans leurs périmètres respectifs. [ADR-005](decisions/005-monorepo-organization.md) · [Audit des usages et dépendances](../audits/README.md#revues-archivées)
 
 ## 6. Architecture des communications
 
@@ -387,7 +387,7 @@ Les frontières exactes entre ces packages pourront évoluer après validation d
 
 ### 8.1. Laboratoires cryptographiques
 
-Les preuves actuelles sont produites par les suites de packages et les entrées de qualification du mobile. Une application de laboratoire distincte reste une possibilité si de nouveaux scénarios la justifient. [Bancs et preuves](../audits/mobile-structural-audit.md#suivi-du-lot-6a--hygiène-et-consolidation-finale)
+Les preuves actuelles sont produites par les suites de packages et les entrées de qualification du mobile. Une application de laboratoire distincte reste une possibilité si de nouveaux scénarios la justifient. [Bancs et preuves](../audits/README.md#revues-archivées)
 
 ## 9. Contrats et validation
 
@@ -519,11 +519,11 @@ Les tests et les bancs de qualification doivent rester réutilisables au fil des
 
 La cible J1 conserve un monolithe NestJS et PostgreSQL dans une infrastructure compatible Docker Compose. Un reverse proxy fournit l’entrée publique de l’API métier. NestJS, PostgreSQL, diagnostics et supervision restent privés. La provenance est fournie uniquement par le pair mandataire qualifié et normalisée avant admission. TLS mobile obligatoire avec OkHttp et URLSession, validation des origines et protection adaptée des liaisons internes. Les profils expérimentaux et les environnements de preuve restent isolés de la future production.
 
-La CI générale GitHub Actions réutilisera les validations existantes. Grafana est retenu pour la supervision, avec Grafana OSS, Loki, Prometheus et Alloy à qualifier. Les logs JSON, métriques et interfaces standards restent indépendants de la logique métier. La disponibilité du collecteur n’est pas une précondition du service. Les sauvegardes serveur automatisées, chiffrées et indépendantes du serveur principal sont éprouvées en restauration isolée. Elles complètent le plan d’exploitation et ont un cycle distinct de l’archive utilisateur E2EE.
+La CI Linux réutilise les recettes de validation locales. La supervision locale utilise Grafana OSS, Loki, Prometheus et Alloy. Leur exploitation déployée relève de PV-06 et PV-12. Les logs JSON, métriques et interfaces standards restent indépendants de la logique métier. La disponibilité du collecteur n’est pas une précondition du service. Avant exposition, les sauvegardes serveur automatisées, chiffrées et indépendantes du serveur principal doivent être éprouvées en restauration isolée. Elles complètent le plan d’exploitation et ont un cycle distinct de l’archive utilisateur E2EE.
 
 Bunny Talks possède sa chaîne de compilation et de qualification. GitHub Actions et Codemagic restent interchangeables pour le runtime iOS commun, avec des adaptateurs limités aux responsabilités propres aux fournisseurs. Codemagic est le fournisseur privilégié envisagé pour Apple après qualification réelle, notamment grâce à son quota personnel gratuit actuel. GitHub Actions reste une alternative de secours. La chaîne doit rester exploitable si les offres commerciales changent. Une preuve fonctionnelle transférable évite une double compilation systématique. Les conditions de transfert, la portée des mesures de performance, l’identité binaire et la disponibilité des machines sont précisées dans la procédure Apple. [Procédure et équivalence iOS](../development/native-https-foundation.md#exécuter-le-même-runtime-sur-codemagic)
 
-Le choix d’hébergement, du mandataire et du dimensionnement dépend des mesures et du contexte de déploiement. L’état actuel est celui des profils locaux et des workflows iOS de qualification. [Frontières, sauvegardes, observabilité et CI](../development/j1-foundations.md#3-infrastructure-exploitation-et-preuves-continues)
+Le choix d’hébergement, du mandataire et du dimensionnement dépend des mesures et du contexte de déploiement. Les preuves actuelles couvrent les profils locaux, les suites Linux hébergées et les campagnes Android et iOS documentées. [Frontières et sauvegardes](../development/j1-foundations.md#3-infrastructure-exploitation-et-preuves-continues) · [Limites déployées](../development/technical-watchpoints.md#pv-12--capacité-et-exploitation-déployée)
 
 ## 15. Décisions ouvertes
 

@@ -29,17 +29,6 @@ internal object HttpsClient {
   private val sha1Prefix = Regex("[A-F0-9]{5}")
   private object PasswordRange
   private class RetriedRead(val authorize: (Call) -> Boolean)
-  private const val FIXTURE_ROOT = "/v1/https-qualification/standard-json"
-  private val fixtureRetryPaths = if (BuildConfig.STANDARD_JSON_RETRY_QUALIFICATION) setOf(
-    "$FIXTURE_ROOT/idle/idle-expired-bearer/get",
-    "$FIXTURE_ROOT/retry/loss-get", "$FIXTURE_ROOT/retry/loss-get-always",
-    "$FIXTURE_ROOT/retry/loss-get-cancel", "$FIXTURE_ROOT/retry/timeout",
-    "$FIXTURE_ROOT/retry/challenge", "$FIXTURE_ROOT/retry/truncated-401",
-    "$FIXTURE_ROOT/retry/truncated-body",
-    "$FIXTURE_ROOT/retry/redirect", "$FIXTURE_ROOT/retry/tls-untrusted",
-    "$FIXTURE_ROOT/retry/tls-wrong-name",
-  ) else emptySet()
-
   fun create(): OkHttpClient = OkHttpClient.Builder()
     .followRedirects(false)
     .followSslRedirects(false)
@@ -79,18 +68,13 @@ internal object HttpsClient {
       builder.header(name, value)
     }
     builder.header("Cache-Control", "no-store")
-    if (BuildConfig.STANDARD_JSON_QUALIFICATION) {
-      require(target.host == "10.0.2.2" && target.port in 29443..29447 &&
-              target.encodedPath.startsWith("$FIXTURE_ROOT/"))
-    } else {
-      val origin = approvedOrigin?.toHttpUrlOrNull()
-      require(origin != null && origin.isHttps && origin.encodedPath == "/" &&
-              origin.query == null && origin.fragment == null && origin.username.isEmpty() &&
-              origin.password.isEmpty() && target.host == origin.host && target.port == origin.port &&
-              target.host.trimEnd('.') != "api.pwnedpasswords.com" &&
-              (target.encodedPath.matches(servicePath) ||
-               (method == "GET" && target.encodedPath == "/health/live" && headers.keys.none { it.equals("Authorization", true) })))
-    }
+    val origin = approvedOrigin?.toHttpUrlOrNull()
+    require(origin != null && origin.isHttps && origin.encodedPath == "/" &&
+            origin.query == null && origin.fragment == null && origin.username.isEmpty() &&
+            origin.password.isEmpty() && target.host == origin.host && target.port == origin.port &&
+            target.host.trimEnd('.') != "api.pwnedpasswords.com" &&
+            (target.encodedPath.matches(servicePath) ||
+             (method == "GET" && target.encodedPath == "/health/live" && headers.keys.none { it.equals("Authorization", true) })))
     // An explicit request header disables OkHttp's transparent gzip decoder.
     builder.header("Accept-Encoding", "identity")
     val request = builder
@@ -98,9 +82,7 @@ internal object HttpsClient {
       .method(method, if (method == "POST") (body ?: "").toByteArray().toRequestBody() else null)
       .build()
     val authorization = request.header("Authorization")
-    val session = if (BuildConfig.STANDARD_JSON_QUALIFICATION)
-      target.encodedPath in fixtureRetryPaths && authorization == "Bearer fixture-only"
-    else target.encodedPath == "/v1/session" && authorization?.matches(bearer) == true
+    val session = target.encodedPath == "/v1/session" && authorization?.matches(bearer) == true
     return if (method == "GET" && session)
       request.newBuilder().tag(SessionHeaderRead::class.java, SessionHeaderRead()).build()
     else request

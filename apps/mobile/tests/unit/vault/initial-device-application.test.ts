@@ -299,7 +299,6 @@ it.each([
     'reservation-unavailable',
     'unavailable',
   ],
-  ['divergent reservation', { status: 'active', session }, 'reservation-divergent', 'divergent'],
   ['reserved interrupted attempt', { status: 'active', session }, 'pending', 'pending'],
   [
     'ready without operation',
@@ -334,8 +333,6 @@ it.each([
     fixture.discoverReservation.mockResolvedValue({ status: 'partial' });
   } else if (discoveryState === 'reservation-unavailable') {
     fixture.discoverReservation.mockResolvedValue({ status: 'unavailable' });
-  } else if (discoveryState === 'reservation-divergent') {
-    fixture.discoverReservation.mockResolvedValue({ status: 'divergent' });
   } else if (discoveryState === 'unused') {
     // This branch is supplied by a malformed persisted-session result above.
   } else {
@@ -405,28 +402,16 @@ it('initializes a new attempt only after validating the original session and zer
   expect(fixture.local!.close).toHaveBeenCalledOnce();
 });
 
-it('uses the owned warm-store journal for discovery instead of reopening SQLCipher', async () => {
-  const app = await openLocal();
-  await expect(app.discoverLocalContext()).resolves.toEqual({
-    status: 'ready-without-operation',
-    context: localContext,
-  });
-  expect(fixture.local!.bootstrap.bootstrapOperationMetadata.read).toHaveBeenCalledOnce();
-  expect(fixture.discoverReservation).toHaveBeenCalledOnce();
-  expect(fixture.inspect).not.toHaveBeenCalled();
-  await app.abandonLocalAttempt();
-});
-
 it.each([
+  ['warm', 'missing', 'ready-without-operation', 0],
   ['warm', 'accepted', 'operation-prepared-or-uncertain', 1],
   ['cold', 'accepted', 'operation-prepared-or-uncertain', 1],
   ['warm', 'oversized', 'partial', 0],
   ['cold', 'oversized', 'partial', 0],
-])('bounds parsing during %s discovery of an %s journal', async (mode, size, status, count) => {
+])('discovers a %s store with a %s journal', async (mode, size, status, count) => {
   const record = operationRecord('prepared');
-  const raw = size === 'oversized' ? record.padEnd(4097) : record;
+  const raw = size === 'missing' ? null : size === 'oversized' ? record.padEnd(4097) : record;
   const app = application();
-  const journal = fixture.local!.bootstrap.bootstrapOperationMetadata;
   if (mode === 'warm') {
     await openLocal(app);
     fixture.local!.bootstrap.bootstrapOperationMetadata.read.mockResolvedValueOnce(raw);
@@ -435,17 +420,20 @@ it.each([
     fixture.discoverReservation.mockResolvedValue({ status: 'reserved', context: localContext });
     fixture.inspect.mockResolvedValue({ status: 'ready', operationMetadata: raw });
   }
+  const journal = fixture.local!.bootstrap.bootstrapOperationMetadata;
   const parse = vi.spyOn(JSON, 'parse');
   try {
     const result = await app.discoverLocalContext();
     expect(parse.mock.calls.filter(([input]) => input === raw)).toHaveLength(count);
     expect(result).toMatchObject({ status });
+    if (size === 'missing') expect(result).toEqual({ status, context: localContext });
   } finally {
     parse.mockRestore();
     await app.close();
   }
   if (mode === 'warm') {
-    expect(fixture.local!.bootstrap.bootstrapOperationMetadata.read).toHaveBeenCalledOnce();
+    expect(journal.read).toHaveBeenCalledOnce();
+    expect(fixture.discoverReservation).toHaveBeenCalledOnce();
     expect(fixture.inspect).not.toHaveBeenCalled();
     expect(fixture.initialize).toHaveBeenCalledOnce();
   } else {

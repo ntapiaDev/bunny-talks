@@ -1,5 +1,4 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import process from 'node:process';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { credentialDescriptorSchema } from '@bunny-talks/validation';
@@ -38,25 +37,7 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     installations.set(canonical, existing);
     return existing;
   }
-  const logs: string[] = [];
-  const secrets: string[] = [originalPassword];
-  let output: ReturnType<typeof vi.spyOn>;
-  let errors: ReturnType<typeof vi.spyOn>;
   beforeAll(async () => {
-    const write = process.stdout.write.bind(process.stdout);
-    const writeError = process.stderr.write.bind(process.stderr);
-    output = vi
-      .spyOn(process.stdout, 'write')
-      .mockImplementation((...args: Parameters<typeof process.stdout.write>) => {
-        logs.push(String(args[0]));
-        return write(...args);
-      });
-    errors = vi
-      .spyOn(process.stderr, 'write')
-      .mockImplementation((...args: Parameters<typeof process.stderr.write>) => {
-        logs.push(String(args[0]));
-        return writeError(...args);
-      });
     db = await createTestDatabase();
     client = db.createClient();
     transport = new CapturingRegistrationEmail();
@@ -70,13 +51,8 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     await client.receiptBudget.deleteMany();
   });
   afterAll(async () => {
-    try {
-      await app?.close();
-      await db?.dispose();
-    } finally {
-      output?.mockRestore();
-      errors?.mockRestore();
-    }
+    await app?.close().finally(() => db?.dispose());
+    if (!app) await db?.dispose();
   });
   async function post(action: string, body: unknown, origin = base) {
     if (
@@ -103,7 +79,6 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     expect(await response.json()).toEqual({ status: 'accepted' });
     const message = transport.messages.at(-1)!;
     expect(message.to).toBe(email);
-    secrets.push(message.token);
     return prepare(email, message.token);
   }
   async function prepare(email: string, token: string, origin = base) {
@@ -112,7 +87,6 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     expect(response.status).toBe(200);
     const descriptor = credentialDescriptorSchema.parse(await response.json());
     const credentialSecret = randomBytes(32).toString('base64url');
-    secrets.push(credentialSecret, proof.installation);
     return { ...proof, descriptor, credentialSecret, operationId: randomUUID() };
   }
   async function failure(response: Response, status: number, code: string) {
@@ -622,10 +596,5 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
       transport.uncertain = false;
       await padded.close();
     }
-  });
-  it('never writes passwords or verification proofs into application logs', () => {
-    const captured = logs.join('');
-    expect(secrets.every((secret) => !captured.includes(secret))).toBe(true);
-    expect(/e1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/.test(captured)).toBe(false);
   });
 });

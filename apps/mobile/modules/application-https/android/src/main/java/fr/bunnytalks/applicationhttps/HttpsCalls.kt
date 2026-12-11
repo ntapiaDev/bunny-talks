@@ -190,9 +190,7 @@ internal class HttpsCalls(
         else if (slot.remainingNanos() <= 0) failure("timeout")
         else result
       // Expo enqueues delivery on the JS invoker. Commit it before close can clear the slot.
-      resolve(if (BuildConfig.STANDARD_JSON_RETRY_QUALIFICATION && slot.retried)
-        finalResult + ("qualificationRetried" to true)
-      else finalResult)
+      resolve(finalResult)
     }
   }
 }

@@ -1,0 +1,168 @@
+{
+  "checkoutRevision": "646c4e8323628bc408eea270ae83f9d5151072f8",
+  "complete": true,
+  "evidence": {
+    "activeCommand": {
+      "elapsedSeconds": 3.8,
+      "exitCode": 0,
+      "family": "python3",
+      "operation": "inspection-command-failed",
+      "outcome": "exited",
+      "timeoutSeconds": 120
+    },
+    "argon2": {
+      "bridgeSha256": "2372825532a5b5ac31df8af997bb4cda4fdcc86c77ad59282ed53fa8beb7fb7b",
+      "engineSourcesSha256": {
+        "include/argon2.h": "25ed629feca91ca9d361441160c6fbc10318bb0fb3757555b418ed47b705b35b",
+        "src/argon2.c": "b1289ec7134e8502e9113396fdac89402bf2575ee1b35e33fb7410f2fb63bb6d",
+        "src/blake2/blake2b.c": "7eb2f3faac14c532fb75f645f518686f3ef0db4c7b9849a1ffc73d262b596281",
+        "src/core.c": "d6ddc9e28c51d2c3b0d542c0c4678c4d9d788da048e4f557166030d0ef62618b",
+        "src/encoding.c": "7b9a0c019abc6fca7e6e0a9abd2f7b22a885f8831827cfbd4bfd4502dd9f7806",
+        "src/ref.c": "9ac347fd8dc737af69bbb93d56ac8b4ab5488152f606880c8d7fc4592e207647",
+        "src/thread.c": "af2ab481fcf5ef00f1b2deb346bda3642797b417fc0ed98bfb7ae80e716f90d1"
+      },
+      "machoUuid": "F68E7E9E-BE24-3F74-9C8F-A62B1916D604",
+      "pods": {
+        "Argon2Swift": {
+          "specChecksum": "295b8bde7ba61434f227f5610b8813c42e866f74",
+          "version": "1.0.4"
+        },
+        "ExpoArgon2": {
+          "specChecksum": "2a03c6fdb5c0bd5a378e66b2e2eedb85bcfda5f9",
+          "version": "0.1.0"
+        }
+      }
+    },
+    "candidate": {
+      "appTreeSha256": "236504875dcf77de4e69b0f557fb3721e4709a4adc5d48aa724fb9b644f4c587",
+      "revision": "646c4e8323628bc408eea270ae83f9d5151072f8",
+      "run": "6b1dd15edbc5e11544797105",
+      "sha256": "5e021dbbdf1cbd48e97182a29a1718841b077faa821ec432a59eb7bc17696445"
+    },
+    "dSYM": {
+      "machoUuid": "F68E7E9E-BE24-3F74-9C8F-A62B1916D604",
+      "sha256": "b8df6011584e4cbea3f05fb2859df782e99192dacf5769a1c30b7aefeab2b449"
+    },
+    "hermesSourceMapSha256": "0e1d08362cb0f2c50d633c05d0b598d936065f66f338195982cfd3ab110ef261",
+    "inspectedApp": {
+      "bundleId": "fr.bunnytalks.mobile.cryptoinitialization",
+      "executableSha256": "a96c2cf005b930b449968536c2c18517736dfc1a849b9ac6556357476b8e32e1",
+      "hermesBundleSha256": "1af983173250e2d45c8acaf7ec216570f9fc11128975606cd2edbbf04d517918",
+      "infoPlistSha256": "7c6cbe8055ba867ae7f6f4c82ecaa34eb412971827b42e3a1d9614af30790c0b"
+    },
+    "inspectionSha256": "d08169b58949b0bf48ed4622a126c97987168c998deabafdfd6dc9e20a2c1348",
+    "linkMapSha256": "08978bf67b57a9c600ef54d5c43b1a12d87bd8cb890d720fcef3a0fc122213ae",
+    "podfileLockSha256": "1f115db0e146d8594e01d42acc1e047144e186a61c20a1f7e4d54116636c1477",
+    "release": {
+      "architecture": "arm64",
+      "configuration": "Release",
+      "jsEngine": "Hermes",
+      "minimumOS": "16.4",
+      "platform": "IOSSIMULATOR",
+      "signing": "ad-hoc"
+    },
+    "toolchain": {
+      "architecture": "arm64",
+      "cocoaPods": "1.17.0",
+      "macOS": "26.5.1",
+      "macOSBuild": "25F80",
+      "node": "24.22.3",
+      "pnpm": "10.34.9",
+      "ruby": "4.0.5",
+      "sdk": "26.5",
+      "sdkBuild": "23F81a",
+      "xcode": "26.6",
+      "xcodeBuild": "17F113"
+    },
+    "workspaceLockSha256": "d6c4ff95ef2db29b7105f92fc54bce53a58f44b378bbaef3f525b009343b41b6",
+    "xcodeExitCode": 0
+  },
+  "limits": {
+    "jobMinutes": 35,
+    "workSeconds": 1800
+  },
+  "mode": "build",
+  "orchestration": {
+    "verdict": "PASS"
+  },
+  "profile": "initialization",
+  "provider": "codemagic",
+  "repository": "ntapiaDev/bunny-talks",
+  "reviewedRevision": "646c4e8323628bc408eea270ae83f9d5151072f8",
+  "revision": "646c4e8323628bc408eea270ae83f9d5151072f8",
+  "run": "6b1dd15edbc5e11544797105",
+  "schemaVersion": 2,
+  "scope": "ios-initialization-j2",
+  "stages": {
+    "applicationActivation": {
+      "verdict": "NOT_RUN"
+    },
+    "applicationBackupExclusion": {
+      "verdict": "NOT_RUN"
+    },
+    "applicationPartialState": {
+      "verdict": "NOT_RUN"
+    },
+    "applicationReceipt": {
+      "verdict": "NOT_RUN"
+    },
+    "applicationRegistration": {
+      "verdict": "NOT_RUN"
+    },
+    "applicationServices": {
+      "verdict": "NOT_RUN"
+    },
+    "applicationServicesStop": {
+      "verdict": "NOT_RUN"
+    },
+    "applicationTrust": {
+      "verdict": "NOT_RUN"
+    },
+    "build": {
+      "verdict": "PASS"
+    },
+    "candidateArchive": {
+      "verdict": "PASS"
+    },
+    "cleanup": {
+      "verdict": "PASS"
+    },
+    "dependencies": {
+      "verdict": "PASS"
+    },
+    "installation": {
+      "verdict": "NOT_RUN"
+    },
+    "installedExecutable": {
+      "verdict": "NOT_RUN"
+    },
+    "physicalDevice": {
+      "verdict": "NOT_RUN"
+    },
+    "project": {
+      "verdict": "PASS"
+    },
+    "revision": {
+      "verdict": "PASS"
+    },
+    "runtimeMinimumIOS": {
+      "verdict": "NOT_RUN"
+    },
+    "simulatorAvailability": {
+      "verdict": "NOT_RUN"
+    },
+    "simulatorPreparation": {
+      "verdict": "NOT_RUN"
+    },
+    "staticInspection": {
+      "verdict": "PASS"
+    },
+    "stop": {
+      "verdict": "NOT_RUN"
+    },
+    "toolchain": {
+      "verdict": "PASS"
+    }
+  },
+  "verdict": "PASS"
+}

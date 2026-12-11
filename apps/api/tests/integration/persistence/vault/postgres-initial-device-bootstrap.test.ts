@@ -142,7 +142,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
   beforeAll(async () => {
     db = await createTestDatabase();
     client = db.createClient();
-    vault = new PostgresVaultRepository(client, keys);
+    vault = new PostgresVaultRepository(keys);
     sessions = new PostgresSessionRepository(client, clock);
     service = new PostgresInitialDeviceBootstrap(client, vault, clock);
     verifier = await passwords.createCredentialVerifier(fixtureCredential(password));
@@ -277,9 +277,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     expect(after.receipts[0]!.status).toBe('COMMITTED');
     expect((await sessions.read(f.session.token)).deviceState).toBe('authorized');
     expect((await sessions.read(other.token)).deviceState).toBe('pending');
-    expect(await vault.readActive(f.account)).toMatchObject({
-      publicationBase64Url: f.request.publicationBase64Url,
-    });
+    expect(after.vault?.activePublicationId).toBe(after.publications[0]!.id);
   });
 
   it.each(['unverified', 'future-verification', 'missing-verifier', 'wrong-password'] as const)(
@@ -552,7 +550,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     const recreated = db.createClient();
     const recovering = new PostgresInitialDeviceBootstrap(
       recreated,
-      new PostgresVaultRepository(recreated, keys),
+      new PostgresVaultRepository(keys),
       clock,
     );
     const mock = vi.spyOn(passwords, 'verifyCredentialSecret');
@@ -968,30 +966,67 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     },
   );
 
-  it('retains immutable device bindings and receipts without passwords, tokens or secret error details', async () => {
+  it('retains immutable device bindings and receipts without credentials or tokens', async () => {
     const f = await fixture();
-    await f.activate();
+    expect(await f.activate()).toMatchObject({ status: 'committed' });
     const other = await issuedSessionFixture(client, f.account, clock());
-    const where = {
-      accountId_operationId: { accountId: f.account, operationId: f.request.operationId },
-    };
-    await expect(
-      client.initialBootstrapOperation.update({
-        where,
-        data: { deviceId: other.session.deviceId },
-      }),
-    ).rejects.toBeDefined();
-    await expect(client.initialBootstrapOperation.delete({ where })).rejects.toBeDefined();
-    await expect(client.vaultOperation.delete({ where })).rejects.toBeDefined();
-    await expect(
-      client.vaultOperation.update({ where, data: { fingerprintKeyId: 'substituted' } }),
-    ).rejects.toBeDefined();
-    const stored = await snapshot(f.account);
+    const account = f.account;
+    const operationId = f.request.operationId;
+    const before = await snapshot(account);
+    expect(before).toMatchObject({
+      bindings: [
+        {
+          accountId: account,
+          operationId,
+          deviceId: f.session.session.deviceId,
+          originSessionId: f.session.session.id,
+        },
+      ],
+      receipts: [
+        {
+          accountId: account,
+          operationId,
+          status: 'COMMITTED',
+          publicationDigest: Uint8Array.from(Buffer.from(f.digest, 'base64url')),
+          fingerprintKeyId: keys.activeKeyId,
+        },
+      ],
+    });
+    const refuses = (code: string, message: string) => ({
+      code: 'P2010',
+      meta: {
+        driverAdapterError: {
+          cause: { originalCode: code, originalMessage: expect.stringContaining(message) },
+        },
+      },
+    });
+    await expect(client.$executeRaw`
+      UPDATE "InitialBootstrapOperation" SET "deviceId" = ${other.session.deviceId}::uuid
+      WHERE "accountId" = ${account} AND "operationId" = ${operationId}::uuid
+    `).rejects.toMatchObject(refuses('23514', 'immutable bootstrap binding'));
+    await expect(client.$executeRaw`
+      DELETE FROM "InitialBootstrapOperation"
+      WHERE "accountId" = ${account} AND "operationId" = ${operationId}::uuid
+    `).rejects.toMatchObject(refuses('23514', 'immutable bootstrap binding'));
+    await expect(client.$executeRaw`
+      DELETE FROM "VaultOperation" WHERE "accountId" = ${account} AND "operationId" = ${operationId}::uuid
+    `).rejects.toMatchObject(refuses('23001', 'Bootstrap_operation_fkey'));
+    await expect(client.$executeRaw`
+      UPDATE "VaultOperation" SET "fingerprintKeyId" = 'substituted'
+      WHERE "accountId" = ${account} AND "operationId" = ${operationId}::uuid
+    `).rejects.toMatchObject(refuses('23514', 'immutable bootstrap receipt'));
+    expect(await snapshot(account)).toEqual(before);
     const serialized = JSON.stringify(
-      { receipts: stored.receipts, bindings: stored.bindings },
+      { receipts: before.receipts, bindings: before.bindings },
       (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value),
     );
-    for (const secret of [password, verifier, f.session.token, 'private-fixture-failure'])
+    expect(before.credential?.verifier).toMatch(/^\$argon2id\$/);
+    for (const secret of [
+      f.owner.credentialSecret,
+      f.owner.installation,
+      f.session.token,
+      before.credential!.verifier,
+    ])
       expect(serialized).not.toContain(secret);
   });
 
@@ -1113,7 +1148,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     const result = await f.activate();
     const rotatedKey = createSecretKey(randomBytes(32));
     for (const available of [true, false]) {
-      const rotated = new PostgresVaultRepository(client, {
+      const rotated = new PostgresVaultRepository({
         activeKeyId: 'rotated',
         getKey: (id) =>
           id === 'rotated' ? rotatedKey : available && id === keys.activeKeyId ? key : undefined,

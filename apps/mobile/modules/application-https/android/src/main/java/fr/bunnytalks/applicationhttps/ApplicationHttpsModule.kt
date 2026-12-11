@@ -16,9 +16,6 @@ class ApplicationHttpsModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("ApplicationHttps")
-    if (BuildConfig.STANDARD_JSON_QUALIFICATION) {
-      Function("qualificationProfile") { "standard-json-known-length-okhttp" }
-    }
     OnDestroy { calls.close() }
     // Reserve synchronously so cancellation can find the slot before Expo dispatches execute.
     Function("reserve") { timeoutMs: Int -> calls.reserve(timeoutMs) }

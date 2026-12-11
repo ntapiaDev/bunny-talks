@@ -6,10 +6,15 @@ import { persistedSessionFixture } from '../../support/auth/persisted-session-fi
 const native = vi.hoisted(() => ({
   entries: new Map<string, string>(),
   marker: false,
+  exclude: vi.fn(),
   read: vi.fn(async (key: string) => native.entries.get(key) ?? null),
   write: vi.fn(async (key: string, value: string) => {
     native.entries.set(key, value);
   }),
+}));
+
+vi.mock('../../../src/shared/storage/installation-backup', () => ({
+  excludeInstallationPathFromBackup: native.exclude,
 }));
 
 vi.mock('expo-secure-store', () => ({
@@ -21,6 +26,7 @@ vi.mock('expo-secure-store', () => ({
 vi.mock('expo-file-system', () => ({
   Paths: { document: 'fixture' },
   File: class {
+    uri = 'file:///fixture/session-installation-v2';
     info() {
       return { exists: native.marker };
     }
@@ -133,8 +139,24 @@ it('opens the new journal independently of historical entries and detects later 
   };
   Object.entries(historical).forEach(([key, value]) => native.entries.set(key, value));
   const persistence = createExpoSessionPersistence(origin);
+  expect(createExpoSessionPersistence('https://SESSION-FIXTURE.invalid:443/other')).toBe(
+    persistence,
+  );
+  expect(() => createExpoSessionPersistence('https://session-fixture.invalid:444')).toThrow(
+    'INVALID_INPUT',
+  );
+  expect(native.read).not.toHaveBeenCalled();
+  expect(native.write).not.toHaveBeenCalled();
   await expect(persistence.read()).resolves.toEqual({ status: 'none' });
-  await persistence.replaceInstallation(null, empty);
+  native.exclude.mockImplementationOnce(() => {
+    throw new Error('Exclusion unavailable');
+  });
+  await expect(persistence.replaceInstallation(null, empty)).rejects.toMatchObject({
+    code: 'OUTCOME_UNKNOWN',
+  });
+  await expect(persistence.readInstallation()).resolves.toEqual(empty);
+  expect(native.exclude).toHaveBeenLastCalledWith('file:///fixture/session-installation-v2');
+  expect(native.write).toHaveBeenCalledOnce();
   expect(Object.fromEntries(native.entries)).toMatchObject(historical);
   expect(new Set(native.read.mock.calls.map(([key]) => key))).toEqual(
     new Set(['bunny-talks.session.installation.v2']),

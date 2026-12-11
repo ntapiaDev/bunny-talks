@@ -7,6 +7,7 @@ import { readDirectoryAsync } from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { defaultDatabaseDirectory, openDatabaseAsync } from 'expo-sqlite';
+import { excludeInstallationPathFromBackup } from '../../shared/storage/installation-backup';
 import type { BootstrapStoreContext } from './bootstrap-store-context';
 import { validBootstrapStoreContext, validBootstrapVaultId } from './bootstrap-store-context';
 import { LocalStoreCloseError } from './local-store-close-error';
@@ -94,6 +95,7 @@ export async function discoverLocalStoreReservation(
     const coordinationInfo = new File(root, coordinationName).info();
     if (!coordinationInfo.exists) return { status: 'unavailable' };
     if (!coordinationInfo.size) return { status: 'partial' };
+    excludeInstallationPathFromBackup(root.uri);
     db = await openDatabaseAsync(coordinationName, { useNewConnection: true });
     await db.execAsync('PRAGMA query_only = ON; PRAGMA busy_timeout = 0;');
     const table = await db.getFirstAsync<{ name: string }>(
@@ -127,9 +129,6 @@ export async function discoverLocalStoreReservation(
 }
 
 type StorePaths = ReturnType<typeof localExpoStorePaths>;
-type ProvisionEvent = 'attempt' | 'completed' | 'uncertain';
-type ObserveOpening = (operation: 'allocation' | 'key', event: ProvisionEvent) => void;
-
 function directory() {
   const path: unknown = defaultDatabaseDirectory;
   if (typeof path !== 'string' || !path.startsWith('/')) {
@@ -200,7 +199,6 @@ async function assertReservation(db: SQLiteDatabase, paths: StorePaths) {
 async function openGuardedStore(
   paths: StorePaths,
   fresh: boolean,
-  observe?: ObserveOpening,
 ): Promise<ExpoSignalProtocolStore> {
   let db: SQLiteDatabase | undefined;
   let store: ExpoSignalProtocolStore | undefined;
@@ -231,6 +229,7 @@ async function openGuardedStore(
       import('@open-e2ee/signal-protocol-sdk/encoding'),
       import('@open-e2ee/signal-protocol-sdk/types/utils'),
     ]);
+    excludeInstallationPathFromBackup(root.uri, fresh && !coordination.exists);
     db = await openDatabaseAsync(coordinationName, { useNewConnection: true });
     // Keep the coordination file's writer lock across the fresh reservation commit.
     // This connection closes immediately after the handover to the SDK.
@@ -260,22 +259,15 @@ async function openGuardedStore(
       ) {
         throw new ExpoLocalStoreError('KEY');
       }
-      observe?.('allocation', 'attempt');
-      try {
-        const { changes } = await db.runAsync(
-          'INSERT INTO reservation (scope, name, vault_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
-          paths.scope,
-          paths.name,
-          paths.vaultId,
-        );
-        if (changes !== 1) throw new ExpoLocalStoreError('RESERVATION');
-        await db.execAsync('COMMIT');
-        transaction = false;
-      } catch (error) {
-        if (!(error instanceof ExpoLocalStoreError)) observe?.('allocation', 'uncertain');
-        throw error;
-      }
-      observe?.('allocation', 'completed');
+      const { changes } = await db.runAsync(
+        'INSERT INTO reservation (scope, name, vault_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+        paths.scope,
+        paths.name,
+        paths.vaultId,
+      );
+      if (changes !== 1) throw new ExpoLocalStoreError('RESERVATION');
+      await db.execAsync('COMMIT');
+      transaction = false;
     }
     // This short second transaction hands off to the SDK's live file lock.
     // The reservation above stays durable even if SecureStore reports failure.
@@ -311,15 +303,12 @@ async function openGuardedStore(
         }
         mayProvision = false;
         key = value;
-        observe?.('key', 'attempt');
         try {
           await SecureStore.setItemAsync(slot, bytesToBase64(value), secureOptions);
         } catch (error) {
           vaultFailure = true;
-          observe?.('key', 'uncertain');
           throw error;
         }
-        observe?.('key', 'completed');
       },
       async deleteSecret() {
         throw new ExpoLocalStoreError('KEY');
@@ -362,8 +351,8 @@ async function openGuardedStore(
   }
 }
 
-export async function openFreshStore(context: BootstrapStoreContext, observe?: ObserveOpening) {
-  return openGuardedStore(localExpoStorePaths(context), true, observe);
+export async function openFreshStore(context: BootstrapStoreContext) {
+  return openGuardedStore(localExpoStorePaths(context), true);
 }
 
 export async function openExistingStore(context: BootstrapStoreContext) {

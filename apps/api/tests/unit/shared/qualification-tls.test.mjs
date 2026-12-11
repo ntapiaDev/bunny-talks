@@ -1,5 +1,4 @@
 import { spawnSync } from 'node:child_process';
-import { X509Certificate } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
@@ -89,7 +88,7 @@ it('keeps the CA, rewrites only the TLS references and accepts both server gener
   expect(validate().status).toBe(0);
 });
 
-it('refuses renewal with unsafe or missing CA keys and produces distinct negative fixtures', () => {
+it('refuses renewal with unsafe or missing CA keys', () => {
   const initialized = cli('init');
   expect(initialized.status, initialized.stderr).toBe(0);
   const before = readFileSync(apiEnv, 'utf8');
@@ -101,17 +100,6 @@ it('refuses renewal with unsafe or missing CA keys and produces distinct negativ
   expect(validate().status).toBe(1);
   expect(readFileSync(apiEnv, 'utf8')).toBe(before);
   chmodSync(key, 0o600);
-  const fixtures = join(home, 'negative');
-  const negative = cli('negative', fixtures);
-  expect(negative.status, negative.stderr).toBe(0);
-  const read = (file) => new X509Certificate(readFileSync(file));
-  const ca = read(join(tls, 'ca.pem'));
-  const unknown = read(join(fixtures, 'unknown.pem'));
-  const wrong = read(join(fixtures, 'wrong.pem'));
-  expect(unknown.verify(ca.publicKey)).toBe(false);
-  expect(unknown.verify(read(join(fixtures, 'unknown-ca.pem')).publicKey)).toBe(true);
-  expect(wrong.verify(ca.publicKey)).toBe(true);
-  expect(wrong.checkIP('10.0.2.2')).toBeUndefined();
   rmSync(key);
   expect(cli('renew').status).toBe(1);
   expect(readFileSync(apiEnv, 'utf8')).toBe(before);

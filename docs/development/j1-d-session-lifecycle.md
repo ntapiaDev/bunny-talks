@@ -1,12 +1,12 @@
 # J1-D — Cycle de vie des sessions et appareils
 
-Le développeur a définitivement accepté J1-D après la revue indépendante favorable de `257d178`, dans le périmètre expérimental du login avec mot de passe serveur. J1-D relève du commit J1-C/D/E. [Acceptation définitive](#acceptation-définitive) · [Pilotage](current-milestone.md) · [Critères J1](j1-foundations.md#5-lots-et-critères-dacceptation)
+Le développeur a définitivement accepté J1-D après la revue indépendante favorable de `257d178`, dans le périmètre expérimental du login avec mot de passe serveur. J1-D relève du commit J1-C/D/E. [Acceptation définitive](#acceptation-définitive) · [Pilotage](current-milestone.md) · [Critères J1](milestone-history.md#j1--authentification-et-disponibilité)
 
 Les mesures et bilans initiaux décrivent la première livraison. La [revue corrective](#revue-corrective-de-f076620) et le [complément de revue finale](#complément-de-revue-finale) décrivent les évolutions suivantes.
 
 ## État initial et frontières
 
-S5 concernait l’échéance absolue de 30 jours et le plafond cumulatif de 1 000, calculé sur deux populations incluant les lignes terminales. S6 laissait le logout et la gestion du cycle de vie à des primitives historiques de la session courante. M3 cumulait le guard mutateur et la relecture du même Bearer sous verrou pour GET. Le scénario initial accessible a passé trois tests de jetons API et 35 tests mobiles de session. Le graphe d’appels historique est inspecté. [Audit](../audits/2026-12-04/audit-claude.md) · [Contre-audit](../audits/2026-12-04/contre-audit-fondations.md#vie-du-compte-et-coût-de-session--s5-s6-et-m3)
+S5 concernait l’échéance absolue de 30 jours et le plafond cumulatif de 1 000, calculé sur deux populations incluant les lignes terminales. S6 laissait le logout et la gestion du cycle de vie à des primitives historiques de la session courante. M3 cumulait le guard mutateur et la relecture du même Bearer sous verrou pour GET. Le scénario initial accessible a passé trois tests de jetons API et 35 tests mobiles de session. Le graphe d’appels historique est inspecté. [Audit](../audits/README.md#revues-archivées) · [Contre-audit](../audits/README.md#revues-archivées)
 
 Le serveur porte les transitions de compte et de session sous le verrou existant du compte. Le guard fournit le contexte privé aux consommateurs du coffre. Le GET lit le Bearer, l’appareil, l’époque et la révision dans une requête. L’amorçage et la réauthentification revalident la session dans leur transaction après le calcul hors verrou. Les accès historiques `s1`, la liveness, les bancs de transport et les reçus de coffre conservent leurs entrées propres. Les routes de session ne confèrent aucune possession E2EE ni autorisation supplémentaire. [Contrat HTTP](http-sessions.md#session-logique-j1-d) · [Amorçage](http-initial-device-bootstrap.md) · [Grants](reauthentication-grants.md)
 
@@ -148,7 +148,7 @@ Le complément local a été présenté à la revue finale avec les vérificatio
 
 ChatGPT a vérifié la révision `257d178` et confirmé les deux verdicts GitHub Actions `PASS` pour Quality (run `47690167400`) et PostgreSQL integration (run `47690167666`). Après cette revue indépendante favorable, le développeur a définitivement accepté la dernière correction de reprise et J1-D dans son ensemble.
 
-Le développeur juge proportionné le solde final de +873 lignes nettes de code produit depuis J1-C, soit 581 lignes de moins que la première livraison. Il accepte l’organisation, la lisibilité, la factorisation et la maintenabilité. Les nouvelles règles permanentes de conception, d’hygiène et de revue sont définitivement validées. [AGENTS.md](../../AGENTS.md#architecture-et-implémentation) · [ChatGPT.md](../../ChatGPT.md#5-cycle-dun-jalon)
+Le développeur juge proportionné le solde final de +873 lignes nettes de code produit depuis J1-C, soit 581 lignes de moins que la première livraison. Il accepte l’organisation, la lisibilité, la factorisation et la maintenabilité. Les nouvelles règles permanentes de conception, d’hygiène et de revue sont définitivement validées. [AGENTS.md](../../AGENTS.md#architecture-et-implémentation) · [ChatGPT.md](../../ChatGPT.md#revue-indépendante)
 
 Les deux verdicts CI complètent les preuves locales documentées plus haut. La qualification de J1-D sur services distants, du stockage natif, de la restauration de sauvegardes, d’un arrêt réel du processus, des appareils physiques, d’iOS et de la consommation reste `NOT_RUN`. Les limites résiduelles et les blocages iOS, SEC-CRYPTO-002/003 et ADR-003 restent applicables.
 

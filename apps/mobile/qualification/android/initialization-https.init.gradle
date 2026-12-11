@@ -2,11 +2,7 @@ def profile = System.getenv('BUNNY_CRYPTO_QUALIFICATION')
 def publicProfile = System.getenv('EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION')
 def origin = System.getenv('EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN')
 if (profile != 'initialization' || publicProfile != profile ||
-    origin != 'https://10.0.2.2:30443' ||
-    System.getenv('EXPO_PUBLIC_BUNNY_HTTPS_QUALIFICATION') != null ||
-    System.getenv('BUNNY_HTTPS_STANDARD_JSON') != null ||
-    System.getenv('BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION') != null ||
-    System.getenv('BUNNY_CRYPTO_HISTORICAL_ENTRY') != null) {
+    origin != 'https://10.0.2.2:30443') {
   throw new GradleException('Initialization HTTPS build profile is inconsistent')
 }
 
@@ -36,6 +32,7 @@ gradle.beforeProject { project ->
       debug.res.srcDir(generated)
 
       def react = project.extensions.getByName('react')
+      react.entryFile.set(new File(project.rootDir.parentFile, 'qualification/android/initialization-entry.tsx'))
       react.debuggableVariants.set([])
     }
   }

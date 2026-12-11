@@ -2,7 +2,6 @@ import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { createPrivateKey, randomUUID, X509Certificate } from 'node:crypto';
 import {
-  copyFileSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -263,45 +262,12 @@ function installServer(action) {
   }
 }
 
-function issueNegativeFixtures(output) {
-  if (
-    typeof output !== 'string' ||
-    !/^\/tmp\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(output) ||
-    realpathSync(dirname(output)) !== dirname(output) ||
-    /(?:^|\/)\.{1,2}(?:\/|$)/.test(output)
-  )
-    throw new Error('Provide a new fixture directory under /tmp.');
-  if (dirname(output) !== '/tmp') assertPrivateDirectory(dirname(output));
-  const env = readQualificationEnvironment(qualificationEnvFile, {});
-  if (
-    env.NODE_EXTRA_CA_CERTS !== caFile ||
-    !assertQualificationServerFiles(env.API_TLS_KEY_FILE, env.API_TLS_CERT_FILE)
-  )
-    throw new Error('The selected qualification server must use the durable CA.');
-  checkQualificationTls(env);
-  mkdirSync(output);
-  try {
-    copyFileSync(caFile, join(output, 'ca.pem'));
-    copyFileSync(env.API_TLS_CERT_FILE, join(output, 'server.pem'));
-    copyFileSync(env.API_TLS_KEY_FILE, join(output, 'server.key'));
-    issueCa(output, 'unknown-ca', 7);
-    issueLeaf(output, 'unknown', join(output, 'unknown-ca'), san, 7);
-    issueLeaf(output, 'wrong', join(tlsDirectory, 'ca'), 'DNS:wrong.invalid', 7);
-    rmSync(join(output, 'unknown-ca.key'));
-    process.stdout.write('Negative TLS fixtures created in the private temporary directory.\n');
-  } catch (error) {
-    rmSync(output, { recursive: true, force: true });
-    throw error;
-  }
-}
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.umask(0o077);
-  const [action, output, ...extra] = process.argv.slice(2);
+  const [action, extra] = process.argv.slice(2);
   try {
-    if (action === 'negative' && extra.length === 0) issueNegativeFixtures(output);
-    else if (['init', 'renew'].includes(action) && output === undefined) installServer(action);
-    else throw new Error('Usage: pnpm dev:tls {init|renew|negative /tmp/new-fixture-directory}');
+    if (['init', 'renew'].includes(action) && extra === undefined) installServer(action);
+    else throw new Error('Usage: pnpm dev:tls {init|renew}');
   } catch (error) {
     const message =
       error.code || error.stderr

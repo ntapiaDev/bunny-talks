@@ -92,30 +92,3 @@ export function evaluatePasswordVaultTransition(
     return fail('INVALID_PUBLICATION');
   }
 }
-
-type OperationIdentity = Readonly<{
-  account: string;
-  operationId: string;
-  kind: 'initial-publication' | 'ordinary-password-change';
-  expectedStorageRevision: string | null;
-  expectedCredentialRevision: string;
-  fingerprint: string;
-}>;
-type OperationReceipt =
-  | Readonly<{ identity: OperationIdentity; status: 'committed' }>
-  | Readonly<{ identity: OperationIdentity; status: 'rejected'; code: Failure }>;
-/** Pure replay classification; authorization and protected fingerprint computation are external. */
-export function classifyVaultOperationReplay(
-  request: OperationIdentity,
-  receipt: OperationReceipt | null,
-): 'unknown' | 'committed' | 'rejected' | 'mismatch' {
-  if (!receipt) return 'unknown';
-  return request.account === receipt.identity.account &&
-    request.operationId === receipt.identity.operationId &&
-    request.kind === receipt.identity.kind &&
-    request.expectedStorageRevision === receipt.identity.expectedStorageRevision &&
-    request.expectedCredentialRevision === receipt.identity.expectedCredentialRevision &&
-    request.fingerprint === receipt.identity.fingerprint
-    ? receipt.status
-    : 'mismatch';
-}

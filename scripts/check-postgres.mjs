@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { statSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 import { setTimeout as pause } from 'node:timers/promises';
-import { URL } from 'node:url';
+import { pathToFileURL, URL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { localDockerEnvironment } from '../apps/api/scripts/qualification-postgres-guard.mjs';
@@ -16,7 +18,7 @@ import {
   dockerId,
   validateDisposablePostgres,
 } from '../apps/api/tests/support/qualify-local-postgres-guard.mjs';
-import { prepareCheckWorkspace } from './check-workspace.mjs';
+/* global AbortController, AbortSignal */
 
 const execute = promisify(execFile);
 const volumeKey = 'bunny_postgres_data';
@@ -27,7 +29,7 @@ const suiteReporter = String.raw`
   import { spawnSync } from 'node:child_process';
   import process from 'node:process';
   const [command, ...args] = process.argv.slice(1);
-  const { status, stdout, stderr } = spawnSync(command, args, { encoding: 'utf8' });
+  const { status, stdout, stderr } = spawnSync(command, args, { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'] });
   const summaries = (stdout ?? '').match(/^ *(?:Test Files|Tests) +\d+ (?:failed|passed|skipped)(?: \| \d+ (?:failed|passed|skipped))* +\(\d+\) *$/gm) ?? [];
   for (const summary of summaries) process.stdout.write(summary.trim() + '\n');
   if (status !== 0) {
@@ -115,12 +117,11 @@ function validateCompose(model, project, initPath, credentials) {
   );
 }
 
-// Reused by the coexistence qualification with read-only checks instead of the full suites.
-export async function withPostgresCampaign(workspace, signal, run, inherited = process.env) {
+export async function withPostgresCampaign(campaign, signal, run, inherited = process.env) {
   const project = `bunny45a-${randomUUID().replaceAll('-', '')}`;
   const volumeName = `${project}-data`;
   const networkName = `${project}_default`;
-  const initPath = join(workspace.cwd, 'apps/api/prisma/local-init');
+  const initPath = join(campaign.cwd, 'apps/api/prisma/local-init');
   const credentials = {
     POSTGRES_USER: 'bunny_admin',
     POSTGRES_DB: 'postgres',
@@ -129,7 +130,7 @@ export async function withPostgresCampaign(workspace, signal, run, inherited = p
     BUNNY_TEST_PASSWORD: randomBytes(24).toString('hex'),
   };
   const dockerEnv = localDockerEnvironment(inherited);
-  const envFile = join(workspace.directory, 'postgres.env');
+  const envFile = join(campaign.directory, 'postgres.env');
   writeFileSync(
     envFile,
     Object.entries({ ...credentials, BUNNY_POSTGRES_CAMPAIGN: project })
@@ -152,7 +153,7 @@ export async function withPostgresCampaign(workspace, signal, run, inherited = p
   let attemptedCreate = false;
   let resources;
   let failure;
-  const diagnostic = join(workspace.directory, 'postgres-diagnostic.json');
+  const diagnostic = join(campaign.directory, 'postgres-diagnostic.json');
   const record = (reason) =>
     writeFileSync(
       diagnostic,
@@ -176,7 +177,7 @@ export async function withPostgresCampaign(workspace, signal, run, inherited = p
     const operation = args[0] === 'compose' ? `compose ${args[compose.length]}` : args[0];
     try {
       const { stdout } = await execute('docker', args, {
-        cwd: workspace.cwd,
+        cwd: campaign.cwd,
         env: dockerEnv,
         encoding: 'utf8',
         timeout,
@@ -359,8 +360,8 @@ export async function withPostgresCampaign(workspace, signal, run, inherited = p
     failure = error;
   }
   try {
-    await workspace.stop();
     if (attemptedCreate) {
+      if (campaign.retain) throw failure;
       if (unconfirmedMutation) throw unconfirmedMutation;
       if (!resources) throw new Error('Created Docker resource identity could not be confirmed');
       const options = { cleanup: true, mutation: true };
@@ -385,7 +386,7 @@ export async function withPostgresCampaign(workspace, signal, run, inherited = p
       process.stdout.write(`Removed disposable PostgreSQL campaign ${project}.\n`);
     }
   } catch (error) {
-    workspace.retain = true;
+    campaign.retain = true;
     record(error.message);
     throw new Error(`PostgreSQL cleanup needs inspection for ${project}. See ${diagnostic}.`, {
       cause: error,
@@ -394,45 +395,113 @@ export async function withPostgresCampaign(workspace, signal, run, inherited = p
   if (failure) throw failure;
 }
 
-export async function checkPostgres(root, signal) {
-  const workspace = await prepareCheckWorkspace(root, signal, 'postgres');
-  const { HOME, PATH, LANG, CI, PRISMA_SCHEMA_ENGINE_BINARY } = workspace.env;
-  const base = { HOME, PATH, LANG, CI, NO_COLOR: '1' };
-  const prisma = { ...base, PRISMA_SCHEMA_ENGINE_BINARY };
-  try {
-    await step('API package compilation', () =>
-      workspace.run(
-        'API package compilation',
-        ['pnpm', '--filter', '@bunny-talks/api^...', 'build'],
-        base,
-      ),
-    );
-    await step('Prisma generation', () =>
-      workspace.run('Prisma generation', [...api, 'prisma:generate'], prisma),
-    );
-    await withPostgresCampaign(workspace, signal, async ({ urls, project, id, verify }) => {
+export async function checkPostgres(campaign, signal, runCommand, inherited = process.env) {
+  const { HOME, PATH, LANG } = inherited;
+  const base = { HOME, PATH, LANG, CI: 'true', NO_COLOR: '1' };
+  await withPostgresCampaign(
+    campaign,
+    signal,
+    async ({ urls, project, id, verify }) => {
       const sql = (mode) => [process.execPath, qualifier, id, mode, project];
       const dev = { DATABASE_URL: urls.dev };
       const test = { TEST_DATABASE_URL: urls.test };
       const checks = { ...base, ...dev, ...test, BUNNY_POSTGRES_ADMIN_URL: urls.admin };
       const phase = async (label, command, env) => {
         await verify();
-        await step(label, () => workspace.run(label, command, env));
+        signal.throwIfAborted();
+        await step(label, () => runCommand(label, command, env));
       };
-      const suites = { ...prisma, ...test };
       await phase('Read-only preflight', sql('preflight'), checks);
       await phase('Development migrations', [...api, 'exec', 'prisma', 'migrate', 'deploy'], {
-        ...prisma,
+        ...base,
         ...dev,
+        CHECKPOINT_DISABLE: '1',
       });
       await phase('SQL qualifier', sql('qualify'), base);
       await phase('Permissions after qualifier', sql('ready'), checks);
-      await phase('Persistence suites', postgresSuiteCommand('test:persistence'), suites);
-      await phase('HTTP suites and API compilation', postgresSuiteCommand('test:http'), suites);
+      await phase('Persistence suites', postgresSuiteCommand('test:persistence'), {
+        ...base,
+        ...test,
+      });
+      await phase('HTTP suites', postgresSuiteCommand('test:http'), {
+        ...base,
+        ...test,
+      });
       await phase('Final SQL checks', sql('final'), checks);
-    });
+      signal.throwIfAborted();
+    },
+    inherited,
+  );
+}
+
+async function runPhase(campaign, signal, label, [file, ...args], env) {
+  // On Linux detached gives this phase its own process group. Its members can
+  // outlive the immediate child, even when that child reports success.
+  const child = spawn(file, args, { cwd: campaign.cwd, env, stdio: 'inherit', detached: true });
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(240000)]);
+  let code;
+  try {
+    [code] = await once(child, 'close', { signal: deadline });
+  } catch {
+    if (!deadline.aborted) throw new Error(`${label} could not start.`);
+  }
+
+  const send = (name) => {
+    if (!child.pid) return false;
+    try {
+      return process.kill(-child.pid, name);
+    } catch (error) {
+      if (error.code === 'ESRCH') return false;
+      throw error;
+    }
+  };
+  let remaining;
+  try {
+    remaining = send(0);
+    for (const termination of ['SIGTERM', 'SIGKILL']) {
+      if (!send(termination)) break;
+      const end = performance.now() + 2000;
+      while (performance.now() < end && send(0)) await pause(50);
+    }
+    if (send(0)) throw new Error('Process group is still present.');
+  } catch {
+    campaign.retain = true;
+    child.unref();
+    throw new Error(`${label}: process group could not be confirmed stopped.`);
+  }
+
+  signal.throwIfAborted();
+  if (deadline.aborted) throw new Error(`${label} exceeded its deadline.`);
+  if (remaining) throw new Error(`${label} left processes in its group.`);
+  if (code !== 0) throw new Error(`${label} failed.`);
+}
+
+async function main() {
+  const stop = new AbortController();
+  const interrupt = () => stop.abort();
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', interrupt);
+  const campaign = {
+    cwd: process.cwd(),
+    directory: mkdtempSync(join(tmpdir(), 'bunny-postgres-')),
+  };
+  try {
+    await checkPostgres(campaign, stop.signal, (label, command, env) =>
+      runPhase(campaign, stop.signal, label, command, env),
+    );
   } finally {
-    await workspace.stop();
-    if (!workspace.retain) workspace.remove();
+    if (campaign.retain) rmSync(join(campaign.directory, 'postgres.env'), { force: true });
+    else rmSync(campaign.directory, { recursive: true, force: true });
+    process.removeListener('SIGINT', interrupt);
+    process.removeListener('SIGTERM', interrupt);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    await main();
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
   }
 }

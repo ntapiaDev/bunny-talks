@@ -17,7 +17,7 @@ const localInitializer = path.join(bootstrapDirectory, 'local-crypto-initializat
 const vaultNativeProvider = path.join(sourceRoot, 'shared/crypto/vault-native-provider.ts');
 const nativeAdmissionProbe = path.join(
   qualification,
-  'crypto/diagnostics/native-argon2-diagnostics.ts',
+  'android/crypto/native-argon2-diagnostics.ts',
 );
 const engineSource = path.join(packages, 'crypto', 'engine', 'src');
 const independentEngineSources = ['index.ts', 'identity-key-pairs.ts'].map((name) =>
@@ -156,7 +156,7 @@ function localTarget(file, specifier) {
 
 describe('mobile architecture boundaries', () => {
   it('keeps the diagnostic presentation independent of storage, crypto and scenarios', () => {
-    const screen = path.join(mobile, 'qualification/crypto/diagnostics/DiagnosticsScreen.tsx');
+    const screen = path.join(mobile, 'qualification/android/crypto/DiagnosticsScreen.tsx');
     expect(imports(screen).sort()).toEqual(['./diagnostic-entry', 'react', 'react-native']);
   });
   it('keeps shared packages independent of both applications', () => {
@@ -263,7 +263,7 @@ describe('mobile architecture boundaries', () => {
       'expo',
       './src/product/App',
     ]);
-    expect(imports(path.join(qualification, 'crypto/ios-entry.tsx'), false)[0]).toBe(
+    expect(imports(path.join(qualification, 'ios/initialization-entry.tsx'), false)[0]).toBe(
       '../../src/shared/crypto/random-provider',
     );
   });
@@ -409,21 +409,20 @@ describe('mobile architecture boundaries', () => {
     }
     visitProduct(entry);
   });
-  it('exposes diagnostics only through the crypto qualification entry', () => {
-    const entry = path.join(qualification, 'crypto/entry.tsx');
-    expect(imports(entry)).toEqual([
+  it('installs randomness before starting Android Initialization', () => {
+    expect(imports(path.join(qualification, 'android/initialization-entry.tsx'))).toEqual([
       '../../src/shared/crypto/random-provider',
       'expo',
-      './composition/App',
+      './initialization/InitializationApp',
     ]);
-    expect(imports(path.join(qualification, 'crypto/composition/App.tsx'))).toContain(
-      '../diagnostics/diagnostics',
-    );
   });
   it('keeps construction, network and raw storage access outside the first-device screen', () => {
-    const screen = path.join(qualification, 'crypto/composition/InitialDeviceQualificationApp.tsx');
+    const screen = path.join(
+      qualification,
+      'android/initialization/InitialDeviceQualificationApp.tsx',
+    );
     const runtimeImports = imports(screen, false);
-    expect(runtimeImports).toContain('./initial-device-qualification-host');
+    expect(runtimeImports).toContain('../../initialization/initial-device-qualification-host');
     expect(
       runtimeImports.some((specifier) =>
         /\/initial-device-application(?:\.[jt]s)?$/u.test(specifier),

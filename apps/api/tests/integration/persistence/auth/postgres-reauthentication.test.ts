@@ -56,7 +56,7 @@ describe('transactional reauthentication on PostgreSQL 18.7', () => {
     db = await createTestDatabase();
     client = db.createClient();
     sessions = new PostgresSessionRepository(client, clock);
-    vault = new PostgresVaultRepository(client, keys);
+    vault = new PostgresVaultRepository(keys);
     service = new PostgresReauthentication(client, vault, clock);
   }, 30000);
   afterAll(async () => {

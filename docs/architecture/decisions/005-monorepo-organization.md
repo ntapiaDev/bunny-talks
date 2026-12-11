@@ -1,6 +1,6 @@
 # ADR-005 — Organisation commune de l’API et du mobile
 
-**Accepté le 2 décembre 2026 après revue du lot 3.** Les domaines se trouvent directement sous `src`. Le développeur a accepté la mise en œuvre du lot 4A après revue du commit `4380e56`. [Suivi de l’audit](../../audits/mobile-structural-audit.md#revue-finale-du-lot-4a)
+**Accepté le 2 décembre 2026 après revue du lot 3.** Les domaines se trouvent directement sous `src`. Le développeur a accepté la mise en œuvre du lot 4A après revue du commit `4380e56`. [Suivi de l’audit](../../audits/README.md#revues-archivées)
 
 ## Organisation observée
 
@@ -27,9 +27,8 @@ apps/mobile/
     infrastructure/{session,http,crypto}/
   tests/
     30 fichiers Vitest à plat
-    6 tests Python, 1 contrôle Groovy, fixtures/
-  qualification/crypto/{composition,diagnostics}/
-  qualification/ et scripts/ pour les bancs et pilotes HTTPS
+    qualification/{android,ios,initialization,tooling}/
+  qualification/{android,ios,initialization}/
   modules/application-https/{android,ios}/
 packages/
   contracts/src/{session,vault-publication}.ts
@@ -78,7 +77,7 @@ Les deux applications utilisent `tests/architecture`, `tests/unit` et `tests/int
 | API         | `test:persistence` | `tests/integration/persistence`, avec PostgreSQL de test dédié                                                                                           |
 | Mobile      | `test`             | Suites Vitest d’architecture, unitaires, d’intégration et de qualification sous Node. Les contrôles Python, Groovy et natifs ont leurs propres lanceurs. |
 
-Une fixture propre à une famille reste dans son dossier `fixtures`. Le banc SQLCipher mobile est dans `tests/integration/vault/fixtures`, les entrées de diagnostic iOS dans `tests/qualification/tooling/fixtures` et les fixtures HTTP propres aux suites d’entrée et d’amorçage dans `tests/integration/http/fixtures` côté API. `tests/support` accueille l’infrastructure réutilisée entre suites et procédures, dont le garde et les accès PostgreSQL et les fixtures de login et d’inscription. Les vecteurs indépendants restent auprès du package qui définit leur format.
+Une fixture propre à une famille reste dans son dossier `fixtures`. Le banc SQLCipher mobile est dans `tests/integration/vault/fixtures`, les fixtures des suites de qualification dans leurs dossiers de plateforme et les fixtures HTTP propres aux suites d’entrée et d’amorçage dans `tests/integration/http/fixtures` côté API. `tests/support` accueille l’infrastructure réutilisée entre suites et procédures, dont le garde et les accès PostgreSQL et les fixtures de login et d’inscription. Les vecteurs indépendants restent auprès du package qui définit leur format.
 
 ### Classement des nouveaux fichiers
 
@@ -94,7 +93,7 @@ Une fixture propre à une famille reste dans son dossier `fixtures`. Le banc SQL
 - Les règles pures et les DTO dépendent de types et fonctions stables. La présentation invoque les opérations applicatives. Les I/O privilégiées restent dans des adaptateurs assemblés sous contrôle explicite. Les contrôleurs restent sans accès direct à Prisma ni aux repositories privilégiés. La racine mobile et les écrans n’obtiennent ni le Bearer ni les capacités brutes d’écriture du store.
 - Les domaines consomment les capacités de `shared`. Ces capacités restent indépendantes des domaines et de l’assemblage applicatif. Elles peuvent dépendre de leur fournisseur, par exemple Prisma pour `shared/database`, Expo pour l’aléa ou le pont HTTPS mobile. Une dépendance vers un autre domaine passe par une capacité identifiée et des préconditions explicites. Dans l’API, les exceptions actuelles sont l’amorçage qui appelle les capacités désignées de l’authentification et la réauthentification qui appelle les capacités de préparation et de persistance du coffre. Sur mobile, le coffre utilise le workflow de session. Les vérifications d’autorisation, la propriété des stores et les transactions restent dans leurs domaines.
 - Les points de composition et les adaptateurs globaux peuvent connaître les domaines qu’ils assemblent. Dans l’API, `src/http-error-filter.ts` traduit les erreurs métier à la frontière publique et `src/http-transport.ts` installe le filtre et les protections du transport. La politique de lecture HTTP reste dans `shared/http`. Côté mobile, `shared/http/http-composition.ts` assemble le client générique et son pont natif sans dépendance de domaine. Les interfaces produit peuvent suivre les domaines qui les utilisent. Le design system transversal disposera de son propre périmètre lorsque plusieurs écrans en auront besoin. [Frontières du design system](../../product/design-system.md#33-frontières-et-réutilisation)
-- Conserver les contrôles AST et les tests comportementaux aux frontières. Vérifier la résolution NodeNext ou Metro au point d’entrée réellement touché et l’autolinking avec ses preuves spécifiques. Pour les vérifications courantes, actualiser les sorties de packages dont les sources ont changé. [Compilation ciblée](../../../README.md#vérifications)
+- Conserver les contrôles AST et les tests comportementaux aux frontières. Vérifier la résolution NodeNext ou Metro au point d’entrée réellement touché et l’autolinking avec ses preuves spécifiques. Pour les vérifications courantes, actualiser les sorties de packages dont les sources ont changé. [Vérifications quotidiennes](../../development/local-development.md#vérifications-quotidiennes-et-metro-initialization)
 
 ## Application au lot 4A
 
@@ -138,4 +137,4 @@ apps/mobile/
 | Fichiers partagés par responsabilité                          | Aléa Expo, coordination de calcul et client HTTP sont transversaux. Le fournisseur natif du coffre reste dans `vault`. L’ancien fournisseur de vecteurs courts est consommé par la qualification et ses tests.                                                                                        |
 | Contrôles de graphe conservés localement                      | L’API contrôle les accès des contrôleurs, le graphe workspace et les sélections des suites. Le mobile distingue les arêtes d’exécution du graphe utilisé pour les cycles et suit l’entrée produit jusqu’aux entrées workspace. Les exports Metro vérifient la résolution réellement utilisée.         |
 
-Le regroupement réduit les recherches de fichiers sans changer les contrats ni ajouter de couches. Le code de transaction PostgreSQL, les entrées publiques des packages et les capacités brutes d’écriture conservent leurs frontières. Une évolution qui généraliserait le store, déplacerait des exports ou modifierait les échanges privilégiés demande une preuve de compatibilité et une décision distincte. [Inventaire et validations](../../audits/mobile-structural-audit.md#suivi-du-lot-4a--harmonisation-effective)
+Le regroupement réduit les recherches de fichiers sans changer les contrats ni ajouter de couches. Le code de transaction PostgreSQL, les entrées publiques des packages et les capacités brutes d’écriture conservent leurs frontières. Une évolution qui généraliserait le store, déplacerait des exports ou modifierait les échanges privilégiés demande une preuve de compatibilité et une décision distincte. [Inventaire et validations](../../audits/README.md#revues-archivées)

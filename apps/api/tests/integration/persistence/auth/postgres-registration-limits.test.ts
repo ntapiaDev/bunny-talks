@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../../scripts/local-env.mjs';
@@ -71,24 +71,39 @@ describe('distributed registration budgets and cleanup on PostgreSQL 18.7', () =
     await expect(limits.acquire('request')).rejects.toThrow('RATE_LIMITED');
     expect(await client.registrationBudget.count()).toBe(4);
   });
-  it('resets expired windows and never stores raw sources, addresses or proofs', async () => {
+  it('resets an expired source budget and stores opaque keys for source and proof', async () => {
     const config = registrationTestConfig();
     const limits = new PostgresRegistrationLimits(client, {
       ...config,
       limits: { ...config.limits, completionsPerSource: 1 },
     });
-    await limits.source('complete', '192.0.2.20', randomUUID());
-    await expect(limits.source('complete', '192.0.2.20')).rejects.toThrow('RATE_LIMITED');
-    await client.registrationBudget.updateMany({
-      data: {
-        startedAt: new Date(Date.now() - 7200000),
-        expiresAt: new Date(Date.now() - 3600000),
-      },
+    const source = '192.0.2.20';
+    const proof = randomUUID();
+    await limits.source('complete', source, proof);
+    const key = (scope: string, value: string) =>
+      createHmac('sha256', config.hmacKey).update(`${scope}\0${value}`).digest('hex');
+    const keys = [key('complete-source', source), key('proof', proof)];
+    const snapshot = () => client.registrationBudget.findMany({ orderBy: { expiresAt: 'asc' } });
+    const first = await snapshot();
+    const [sourceBudget, proofBudget] = first.filter((row) => keys.includes(row.key));
+    expect(sourceBudget).toMatchObject({ key: keys[0], hits: 1 });
+    expect(proofBudget).toMatchObject({ key: keys[1], hits: 1 });
+    const stored = JSON.stringify(first);
+    expect(stored).not.toContain(source);
+    expect(stored).not.toContain(proof);
+
+    await expect(limits.source('complete', source)).rejects.toThrow('RATE_LIMITED');
+    expect(await snapshot()).toEqual(first);
+    const expired = await client.registrationBudget.update({
+      where: { key: sourceBudget!.key },
+      data: { startedAt: new Date(Date.now() - 120000), expiresAt: new Date(Date.now() - 60000) },
     });
-    await limits.source('complete', '192.0.2.20');
-    const rows = await client.registrationBudget.findMany();
-    expect(rows.every((row) => /^[a-f0-9]{64}$/.test(row.key))).toBe(true);
-    expect(JSON.stringify(rows)).not.toContain('192.0.2.20');
+    await limits.source('complete', source);
+    const [reset, retained] = (await snapshot()).filter((row) => keys.includes(row.key));
+    expect(reset).toMatchObject({ key: expired.key, hits: 1 });
+    expect(reset!.startedAt.getTime()).toBeGreaterThan(expired.expiresAt.getTime());
+    expect(reset!.expiresAt.getTime() - reset!.startedAt.getTime()).toBe(60_000);
+    expect(retained).toEqual(proofBudget);
   });
   it('limits Argon2id starts at the exact shared boundary', async () => {
     const config = registrationTestConfig();
