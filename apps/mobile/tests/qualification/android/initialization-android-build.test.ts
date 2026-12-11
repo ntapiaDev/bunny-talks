@@ -1,0 +1,394 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import process from 'node:process';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+
+const qualification = new URL('../../../qualification/android/', import.meta.url);
+const caName = 'bunny_initialization_qualification_ca.pem';
+let fixture: string;
+let repo: string;
+let script: string;
+let sdk: string;
+let home: string;
+let output: string;
+let cert: string;
+
+beforeAll(() => {
+  fixture = mkdtempSync('/tmp/bunny-android-build-test.');
+  home = join(fixture, 'home');
+  output = join(home, '.cache/bunny-talks/android');
+  sdk = join(fixture, 'sdk');
+  repo = join(fixture, 'repo');
+  const android = join(repo, 'apps/mobile/qualification/android');
+  cpSync(qualification, android, { recursive: true });
+  script = join(android, 'build-android.sh');
+  const tools = join(sdk, 'build-tools/36.0.0');
+  mkdirSync(tools, { recursive: true });
+  mkdirSync(output, { recursive: true, mode: 0o700 });
+  mkdirSync(join(fixture, 'bin'));
+  mkdirSync(join(repo, 'node_modules/.pnpm'), { recursive: true });
+  for (const file of ['pnpm-lock.yaml', 'node_modules/.pnpm/lock.yaml']) {
+    writeFileSync(join(repo, file), 'same-lock');
+  }
+  writeFileSync(join(fixture, 'bin/findmnt'), '#!/bin/sh\necho ext4\n', { mode: 0o700 });
+  writeFileSync(
+    join(fixture, 'bin/pnpm'),
+    `#!/usr/bin/env bash
+set -eu
+[[ "$PWD" == "${'$'}{HOME%/*}/repo" ]]
+if [[ "$*" == '--fail-if-no-match --filter @bunny-talks/mobile^... exec rm -rf -- dist' ]]; then
+  exec rm -rf -- packages/contracts/dist
+fi
+[[ "$*" == '--fail-if-no-match --filter @bunny-talks/mobile^... --workspace-concurrency=1 --if-present build' ]]
+[[ ! -e packages/contracts/dist/obsolete.js ]]
+touch "$HOME/packages-built"
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(fixture, 'bin/mv'),
+    `#!/usr/bin/env bash
+if [[ -f "$HOME/interrupt-publication" && "$1" == --update=none && "$2" == -T ]]; then
+  kill -TERM "$PPID"
+  exit 1
+fi
+exec /usr/bin/mv "$@"
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(tools, 'apksigner'),
+    `#!/usr/bin/env bash
+set -eu
+[[ "$1" == verify && "$2" == --print-certs && -s "$3" ]]
+[[ ! -e "$HOME/fail-signature" ]]
+echo 'Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}'
+`,
+    { mode: 0o700 },
+  );
+  const expo = join(repo, 'apps/mobile/node_modules/expo/bin');
+  mkdirSync(expo, { recursive: true });
+  writeFileSync(
+    join(expo, 'cli'),
+    `const fs = require('node:fs');
+if (require('node:path').resolve('../..') !== require('node:path').resolve(process.env.HOME, '../repo') ||
+    !fs.existsSync(process.env.HOME + '/packages-built')) process.exit(2);
+if (process.argv.slice(2).join(' ') !== 'prebuild --platform android --no-install' ||
+    process.env.EXPO_NO_DOTENV !== '1' || process.env.NODE_OPTIONS || process.env.API_TLS_KEY_FILE ||
+    process.env.BUNNY_HTTPS_STANDARD_JSON) process.exit(2);
+if (fs.existsSync(process.env.HOME + '/fail-expo')) {
+  console.error('simulated Expo failure');
+  process.exit(41);
+}
+fs.mkdirSync('android');
+fs.copyFileSync('qualification/android/gradlew', 'android/gradlew');
+`,
+  );
+  writeFileSync(
+    join(android, 'gradlew'),
+    `#!/usr/bin/env bash
+set -euo pipefail
+[[ "$PWD" == */apps/mobile/android ]]
+[[ "$1" == --no-daemon && "$2" == --max-workers=2 ]]
+[[ "${'$'}{!#}" =~ :app:assemble(Debug|Release) ]]
+[[ ! -e "$HOME/fail-compile" ]] || { echo 'simulated Gradle failure' >&2; exit 42; }
+
+profile=${'$'}{BUNNY_CRYPTO_QUALIFICATION:-}
+package=fr.bunnytalks.mobile
+case "$profile" in
+  initialization) package+=.cryptoinitialization ;;
+  '') ;;
+  *) exit 2 ;;
+esac
+[[ "$profile" == "${'$'}{EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION:-}" ]]
+ca=''
+variant=debug
+[[ "${'$'}{!#}" != :app:assembleRelease ]] || variant=release
+if [[ -n "${'$'}{EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN:-}" ]]; then
+  [[ "$profile" == initialization && "$variant" == debug ]]
+  [[ "$EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN" == https://10.0.2.2:30443 ]]
+  [[ "$*" == *'-I ../qualification/android/initialization-https.init.gradle'* ]]
+  for arg in "$@"; do
+    if [[ "$arg" == -PbunnyInitializationHttpsResources=* ]]; then resources=${'$'}{arg#*=}; fi
+  done
+  ca="$resources/raw/${caName}"
+  xml="$resources/xml/bunny_initialization_qualification_network_security.xml"
+  cmp "$xml" ../qualification/android/initialization-https/res/xml/bunny_initialization_qualification_network_security.xml
+  [[ "$(stat -c '%a' "$resources" "$ca" "$xml" | paste -sd ' ')" == '700 600 600' ]]
+fi
+mkdir -p "app/build/outputs/apk/$variant"
+python3 ../qualification/android/archive.py "app/build/outputs/apk/$variant/app-$variant.apk" "$package" "$variant" "$ca"
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(android, 'archive.py'),
+    `from pathlib import Path
+import sys, zipfile
+apk, package, variant, ca = sys.argv[1:]
+with zipfile.ZipFile(apk, 'w') as archive:
+    archive.writestr(zipfile.ZipInfo('metadata'), f"{package} {variant}")
+    generation = Path.home() / 'generation'
+    if generation.exists():
+        archive.writestr(zipfile.ZipInfo('fixture-generation'), generation.read_bytes())
+    if ca or variant == 'release':
+        archive.writestr('assets/index.android.bundle', bytes.fromhex('c61fbc03c103191f') + b'https://10.0.2.2:30443')
+    if ca:
+        ca_path = Path(ca)
+        ca_bytes = ca_path.read_bytes()
+        if (Path.home() / 'fail-inspection').exists():
+            ca_bytes = b'invalid packaged CA'
+        archive.writestr('res/raw/' + ca_path.name, ca_bytes)
+`,
+  );
+  writeFileSync(
+    join(tools, 'aapt'),
+    `#!/usr/bin/env bash
+set -eu
+metadata=$(unzip -p "$3" metadata)
+package=${'$'}{metadata% *}
+variant=${'$'}{metadata##* }
+if [[ "$2" == badging ]]; then
+  printf "package: name='%s' versionCode='1'\n" "$package"
+  echo "native-code: 'x86_64'"
+  if [[ "$variant" == debug ]]; then echo application-debuggable; fi
+  exit 0
+fi
+if ! unzip -p "$3" res/raw/${caName} >/dev/null 2>&1; then exit 0; fi
+case "$2:${'$'}{4:-}" in
+  resources:) 
+    echo "spec resource 0x7f020000 $package:xml/bunny_initialization_qualification_network_security:"
+    echo "spec resource 0x7f030000 $package:raw/bunny_initialization_qualification_ca:"
+    echo "resource 0x7f020000 $package:xml/bunny_initialization_qualification_network_security:"
+    echo "resource 0x7f030000 $package:raw/bunny_initialization_qualification_ca:"
+    ;;
+  xmltree:AndroidManifest.xml)
+    echo '    A: android:networkSecurityConfig(0x01010527)=@0x7f020000'
+    echo '    A: android:usesCleartextTraffic(0x010104ec)=(type 0x12)0x0'
+    echo '    A: android:name(0x01010003)="EXDevClientEmbeddedBundle" (Raw: "EXDevClientEmbeddedBundle")'
+    echo '    A: android:value(0x01010024)=(type 0x12)0xffffffff'
+    ;;
+  xmltree:res/xml/*)
+    cat <<'POLICY'
+E: network-security-config (line=1)
+  E: base-config
+    A: cleartextTrafficPermitted=(type 0x12)0x0
+    E: trust-anchors
+      E: certificates
+        A: src="system"
+  E: domain-config
+    A: cleartextTrafficPermitted=(type 0x12)0x0
+    E: domain
+      A: includeSubdomains=(type 0x12)0x0
+      C: "10.0.2.2"
+    E: trust-anchors
+      E: certificates
+        A: src="system"
+      E: certificates
+        A: src=@0x7f030000
+POLICY
+    ;;
+  *) exit 1 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  for (const [name, isCa] of [
+    ['ca', 'TRUE'],
+    ['leaf', 'FALSE'],
+  ] as const) {
+    const result = spawnSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'ec',
+        '-pkeyopt',
+        'ec_paramgen_curve:P-256',
+        '-nodes',
+        '-days',
+        '1',
+        '-subj',
+        '/CN=synthetic',
+        '-addext',
+        'basicConstraints=critical,CA:' + isCa,
+        '-keyout',
+        join(fixture, name + '.key'),
+        '-out',
+        join(fixture, name + '.pem'),
+      ],
+      { encoding: 'utf8' },
+    );
+    if (result.status !== 0) throw new Error(result.error?.message ?? result.stderr);
+  }
+  cert = readFileSync(join(fixture, 'ca.pem'), 'utf8');
+});
+
+afterAll(() => {
+  if (fixture) rmSync(fixture, { recursive: true, force: true });
+});
+
+function buildEnvironment(): NodeJS.ProcessEnv {
+  return {
+    HOME: home,
+    PATH: join(fixture, 'bin') + ':' + process.env.PATH,
+    NODE_ENV: 'development',
+    ANDROID_HOME: sdk,
+    BUNNY_CRYPTO_QUALIFICATION: 'inherited-profile',
+    BUNNY_HTTPS_STANDARD_JSON: '1',
+    NODE_OPTIONS: '--bad-inherited-option',
+    API_TLS_KEY_FILE: '/tmp/not-an-input',
+  };
+}
+
+function build(args: string[]) {
+  // Reset only the generated project in this disposable checkout.
+  rmSync(join(repo, 'apps/mobile/android'), { recursive: true, force: true });
+  const dist = join(repo, 'packages/contracts/dist');
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(dist, 'obsolete.js'), 'export {};');
+  return spawnSync('bash', [script, repo, ...args], { encoding: 'utf8', env: buildEnvironment() });
+}
+
+function candidate(stdout: string) {
+  const root = /^Build report: (.*)\/report\.json$/mu.exec(stdout)?.[1];
+  if (!root) throw new Error('Missing published Android report path');
+  const report = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8'));
+  const bytes = readFileSync(join(root, 'app.apk'));
+  expect(report.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
+  expect(root).toBe(join(output, report.profile + '-' + report.sha256));
+  return { root, bytes, report };
+}
+
+it('refuses a generated project before Expo can replace it', () => {
+  const project = join(repo, 'apps/mobile/android');
+  mkdirSync(project);
+  const marker = join(project, 'existing');
+  writeFileSync(marker, 'keep');
+  const result = spawnSync('bash', [script, repo, 'standard'], {
+    encoding: 'utf8',
+    env: buildEnvironment(),
+  });
+  expect(result.status).toBe(2);
+  expect(readFileSync(marker, 'utf8')).toBe('keep');
+  expect(existsSync(join(home, 'packages-built'))).toBe(false);
+});
+
+it('respects the lock held by Metro or API in the selected checkout', () => {
+  const generated = join(repo, 'apps/mobile/android');
+  rmSync(generated, { recursive: true, force: true });
+  const temporary = join(repo, '.tmp');
+  mkdirSync(temporary, { recursive: true, mode: 0o700 });
+  const result = spawnSync(
+    'flock',
+    ['--shared', join(temporary, 'workspace.lock'), 'bash', script, repo, 'standard'],
+    { encoding: 'utf8', env: buildEnvironment() },
+  );
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('checkout is in use');
+  expect(existsSync(generated)).toBe(false);
+});
+
+it('preserves the development preparation when the wrong checkout is selected', () => {
+  const temporary = join(repo, '.tmp');
+  mkdirSync(temporary, { recursive: true, mode: 0o700 });
+  const ready = join(temporary, 'workspace-ready');
+  writeFileSync(ready, 'development outputs');
+  try {
+    const result = build(['standard']);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('without development preparation');
+    expect(readFileSync(ready, 'utf8')).toBe('development outputs');
+    expect(existsSync(join(home, 'packages-built'))).toBe(false);
+  } finally {
+    rmSync(ready);
+  }
+});
+
+it.each(['non-CA', 'certificate and key', 'two certificates'])(
+  'refuses a public CA input containing %s',
+  (kind) => {
+    const invalid =
+      kind === 'non-CA'
+        ? readFileSync(join(fixture, 'leaf.pem'), 'utf8')
+        : kind === 'certificate and key'
+          ? cert + readFileSync(join(fixture, 'ca.key'), 'utf8')
+          : cert + cert;
+    const path = join(fixture, 'input.pem');
+    writeFileSync(path, invalid, { mode: 0o600 });
+    const result = build(['initialization-https', '--ca', path]);
+    expect(result.status, result.stderr).toBe(2);
+    expect(result.stderr).toContain('exactly one public CA certificate');
+  },
+);
+
+it.each([
+  ['standard', false],
+  ['standard-release', true],
+  ['initialization-https', true],
+] as const)('publishes the inspected profile %s with its report', (profile, embedded) => {
+  const args = profile === 'initialization-https' ? ['--ca', join(fixture, 'ca.pem')] : [];
+  const result = build([profile, ...args]);
+  expect(result.status, result.stderr).toBe(0);
+  const { report } = candidate(result.stdout);
+  expect(report).toMatchObject({ version: 2, profile, signerSha256: 'a'.repeat(64) });
+  expect(Boolean(report.hermesSha256)).toBe(embedded);
+  expect(Boolean(report.caSha256)).toBe(profile === 'initialization-https');
+});
+
+it('keeps the existing candidate and publishes nothing partial before the rename', () => {
+  const first = build(['standard']);
+  expect(first.status, first.stderr).toBe(0);
+  const previous = candidate(first.stdout);
+  const before = readdirSync(output);
+  const marker = join(home, 'interrupt-publication');
+  writeFileSync(join(home, 'generation'), 'next synthetic build');
+  writeFileSync(marker, '');
+  try {
+    const interrupted = build(['standard']);
+    expect(interrupted.status, interrupted.stderr).toBe(143);
+    expect(readdirSync(output)).toEqual(before);
+  } finally {
+    rmSync(marker);
+  }
+  const next = build(['standard']);
+  expect(next.status, next.stderr).toBe(0);
+  const current = candidate(next.stdout);
+  expect(current.root).not.toBe(previous.root);
+  expect(candidate(first.stdout)).toEqual(previous);
+
+  const repeated = build(['standard']);
+  expect(repeated.status, repeated.stderr).toBe(0);
+  expect(candidate(repeated.stdout)).toEqual(current);
+  expect(readdirSync(output)).toHaveLength(before.length + 1);
+});
+
+it.each([
+  ['fail-compile', 42, 'simulated Gradle failure'],
+  ['fail-inspection', 1, 'packaged CA does not match'],
+  ['fail-signature', 1, 'APK signature or signer digest'],
+])('publishes nothing on %s', (failure, exitCode, diagnostic) => {
+  const before = readdirSync(output);
+  const marker = join(home, failure);
+  writeFileSync(marker, '');
+  try {
+    const result = build(['initialization-https', '--ca', join(fixture, 'ca.pem')]);
+    expect(result.status, result.stderr).toBe(exitCode);
+    expect(result.stderr).toContain(diagnostic);
+    expect(readdirSync(output)).toEqual(before);
+  } finally {
+    rmSync(marker);
+  }
+});

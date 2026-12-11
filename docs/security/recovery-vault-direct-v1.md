@@ -1,6 +1,6 @@
 # CRYPTO-008 — Spécification candidate du coffre direct V1
 
-**Retrait en J2-B.** Le code et les exports du coffre direct ont été retirés. Cette référence conserve le format expérimental, les vecteurs et les instructions de reproduction historiques. Les assertions applicables à la cible sont couvertes par le [coffre à deux enveloppes](account-vault-v1.md). [Consolidation J2-B](../development/j2-crypto-foundations.md#reprise-historique-ciblée-de-j2-b)
+**Retrait en J2-B.** Le code et les exports du coffre direct ont été retirés. Cette référence conserve le format expérimental, les vecteurs et les instructions de reproduction historiques. Les assertions applicables à la cible sont couvertes par le [coffre à deux enveloppes](account-vault-v1.md). [Consolidation J2-B](../development/j2-crypto-foundations.md#critères-dacceptation-de-j2-b-et-preuves)
 
 **Statut : format et moteur expérimentaux pour revue ; aucun protocole complet de coffre n'est validé pour la production.** Au jalon CRYPTO-008, le format ci-dessous remplaçait pour les expériences l'enveloppe à deux clés de CRYPTO-006, conservée comme comparaison. Les limites, identifiants, contrats et octets restent candidats ; les modifier exige de régénérer les vecteurs. Les tests des primitives ne valident pas le protocole complet.
 
@@ -60,9 +60,10 @@ La génération est une métadonnée authentifiée, pas une garantie de fraîche
 
 ## Vecteur, état des tests et limites
 
-`recovery-direct-v1-vector.json` contient uniquement des données publiques fixes : secret de test, sel, nonce, `info`, en-tête canonique, AAD, clé, plaintext, ciphertext/tag et enveloppe canonique. Le résultat cryptographique a été produit avec Python `cryptography` et libsodium, puis comparé avec Noble ; le JSON de ce vecteur ASCII simple est sérialisé indépendamment par Python et Node. Cela ne valide ni un parseur JCS général ni la sûreté de la composition. Le vérificateur indépendant peut être relancé :
+`recovery-direct-v1-vector.json` contient uniquement des données publiques fixes : secret de test, sel, nonce, `info`, en-tête canonique, AAD, clé, plaintext, ciphertext/tag et enveloppe canonique. Le résultat cryptographique a été produit avec Python `cryptography` et libsodium, puis comparé avec Noble ; le JSON de ce vecteur ASCII simple est sérialisé indépendamment par Python et Node. Cela ne valide ni un parseur JCS général ni la sûreté de la composition. Depuis J2 bis-B, la recette indépendante se rejoue à la demande sur les deux formats directs historiques.
 
 ```sh
+python3 packages/crypto/engine/tests/fixtures/verify-recovery-direct-vector.py packages/crypto/engine/tests/fixtures/recovery-direct-vector.json
 python3 packages/crypto/engine/tests/fixtures/verify-recovery-direct-vector.py packages/crypto/engine/tests/fixtures/recovery-direct-v1-vector.json
 ```
 

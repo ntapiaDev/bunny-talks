@@ -146,12 +146,7 @@ export function createInitialDeviceApplication(config: {
     return operation;
   };
 
-  // Expo needs its CSPRNG installed before importing any path that loads the SDK.
-  const loadReservationAdapter = async () => {
-    await import('../../shared/crypto/random-provider.js');
-    return import('./expo-local-store.js');
-  };
-
+  // Install Expo's CSPRNG before loading the crypto runtime.
   const loadBootstrapRuntime = async () => {
     await import('../../shared/crypto/random-provider.js');
     return import('./expo-bootstrap-runtime.js');
@@ -192,17 +187,13 @@ export function createInitialDeviceApplication(config: {
     session: { readonly accountId: string; readonly deviceId: string },
     requireCurrent: () => void,
   ) => {
-    const adapter = await loadReservationAdapter().catch(() => undefined);
+    const adapter = await import('./expo-local-store.js').catch(() => undefined);
     requireCurrent();
-    if (!adapter) return { status: 'unavailable' as const };
-    try {
-      return await adapter.discoverLocalStoreReservation(session.accountId, session.deviceId);
-    } catch (error) {
-      if (error instanceof LocalStoreCloseError) throw error;
-      return (error as { code?: unknown })?.code === 'CONTEXT'
-        ? { status: 'divergent' as const }
-        : { status: 'unavailable' as const };
-    }
+    return (
+      adapter?.discoverLocalStoreReservation(session.accountId, session.deviceId) ?? {
+        status: 'unavailable' as const,
+      }
+    );
   };
 
   const discoverForSession = async (session: {
@@ -334,29 +325,6 @@ export function createInitialDeviceApplication(config: {
       // Enumerable getters can reenter the façade while the input is copied.
       if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
       return runOperation(() => sessions.login(credentials));
-    },
-
-    retryPendingSession() {
-      return runOperation(() => sessions.retryPendingSession());
-    },
-
-    logout(confirmation: { readonly confirmed: true; readonly defer: boolean }) {
-      requireIdle();
-      if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
-      return runOperation(() =>
-        sessions.logout({
-          confirmed: confirmation.confirmed,
-          defer: confirmation.defer,
-        }),
-      );
-    },
-
-    retryLogout() {
-      return runOperation(() => sessions.retryLogout());
-    },
-
-    forgetPendingLogout(confirmation: { readonly confirmed: true }) {
-      return runOperation(() => sessions.forgetPendingLogout(confirmation));
     },
 
     async validateOriginalSession(observe?: InitialDeviceProgressObserver) {
@@ -573,11 +541,9 @@ export function createInitialDeviceApplication(config: {
         const reservation = await readReservationForSession(validated.session, requireOpen);
         if (reservation.status !== 'reserved') {
           throw codedError(
-            reservation.status === 'divergent'
-              ? 'LOCAL_CONTEXT_DIVERGENT'
-              : reservation.status === 'unavailable'
-                ? 'LOCAL_CONTEXT_UNAVAILABLE'
-                : 'LOCAL_CONTEXT_REQUIRED',
+            reservation.status === 'unavailable'
+              ? 'LOCAL_CONTEXT_UNAVAILABLE'
+              : 'LOCAL_CONTEXT_REQUIRED',
           );
         }
         const [runtime, bootstrap] = await Promise.all([

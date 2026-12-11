@@ -35,9 +35,9 @@ export function parseBearer(rawHeaders: readonly string[]): string {
   }
   if (values.length !== 1) throw new UnauthorizedException();
   // Scheme names are case-insensitive; separators and token representation are strict.
-  const match = /^Bearer ([A-Za-z0-9_.-]+)$/i.exec(values[0]!);
-  if (!match) throw new UnauthorizedException();
-  const token = match[1]!;
+  const authorization = values[0]!;
+  if (!/^Bearer /i.test(authorization)) throw new UnauthorizedException();
+  const token = authorization.slice('Bearer '.length);
   if (!sessionTokenSchema.safeParse(token).success) throw new UnauthorizedException();
   return token;
 }

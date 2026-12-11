@@ -25,7 +25,7 @@ import { PostgresSessionRepository } from '../../../src/auth/sessions/postgres-s
 import { SessionError } from '../../../src/auth/sessions/session-token.js';
 import { VerifiedLogin } from '../../../src/auth/verified-login.js';
 import { Database } from '../../../src/shared/database/database.js';
-import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
+import { expectTracedRequests, safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { deviceProofFixture, issuedSessionFixture } from '../../support/issued-session-fixture.js';
 import { expectKnownLengthResponse } from '../../support/known-length-response.js';
 import {
@@ -46,25 +46,8 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
   let client: PrismaClient;
   let app: NestExpressApplication;
   let base: string;
-  const logs: string[] = [];
   const secrets = [loginPassword];
-  let stdout: ReturnType<typeof vi.spyOn>;
-  let stderr: ReturnType<typeof vi.spyOn>;
   beforeAll(async () => {
-    const out = process.stdout.write.bind(process.stdout);
-    const err = process.stderr.write.bind(process.stderr);
-    stdout = vi
-      .spyOn(process.stdout, 'write')
-      .mockImplementation((...args: Parameters<typeof process.stdout.write>) => {
-        logs.push(String(args[0]));
-        return out(...args);
-      });
-    stderr = vi
-      .spyOn(process.stderr, 'write')
-      .mockImplementation((...args: Parameters<typeof process.stderr.write>) => {
-        logs.push(String(args[0]));
-        return err(...args);
-      });
     db = await createTestDatabase();
     client = db.createClient();
     app = await loginApplication(db.url);
@@ -75,13 +58,8 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
     await client.loginLease.deleteMany();
   });
   afterAll(async () => {
-    try {
-      await app?.close();
-      await db?.dispose();
-    } finally {
-      stdout?.mockRestore();
-      stderr?.mockRestore();
-    }
+    await app?.close().finally(() => db?.dispose());
+    if (!app) await db?.dispose();
   });
   async function post(body: unknown, origin = base, signal: AbortSignal | null = null) {
     return fetch(`${origin}${path}`, {
@@ -113,11 +91,9 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
       signal,
     );
   }
-  async function success(body: object, origin = base) {
-    const prepared = installationCandidates();
+  async function success(body: object, origin = base, prepared = installationCandidates()) {
     trackTokens(prepared.installation, prepared.candidates.access, prepared.candidates.refresh);
     const response = await post({ ...body, ...prepared }, origin);
-    expect(response.status).toBe(201);
     await expectKnownLengthResponse(response);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('set-cookie')).toBeNull();
@@ -1175,14 +1151,15 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let output = '';
+    let stdout = '';
+    let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
+      stdout += chunk.toString();
     });
     child.stderr.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
+      stderr += chunk.toString();
     });
-    const exited = once(child, 'exit');
+    const exited = once(child, 'close');
     try {
       const origin = `http://127.0.0.1:${port}`;
       let ready = false;
@@ -1198,11 +1175,16 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
         await delay(20);
       }
       expect(ready).toBe(true);
-      const result = await success({ email: account.email, password: account.password }, origin);
+      const prepared = installationCandidates();
+      const { access } = await success(
+        { email: account.email, password: account.password },
+        origin,
+        prepared,
+      );
       expect(
         (
           await fetch(`${origin}/v1/session`, {
-            headers: { Authorization: `Bearer ${result.access}` },
+            headers: { Authorization: `Bearer ${access}` },
           })
         ).status,
       ).toBe(200);
@@ -1213,20 +1195,27 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
           throw new Error('compiled login server did not stop');
         }),
       ]);
-      const verifiers = await client.passwordCredential.findMany({ select: { verifier: true } });
-      expect(
-        safeDiagnosticOutput(output, [
-          account.email,
-          account.password,
-          result.access,
-          account.accountId,
-          'c'.repeat(64),
-          ...secrets,
-          ...verifiers.map((row) => row.verifier),
-        ]),
-      ).toContainEqual(
-        expect.objectContaining({ event: 'http.request_started', level: 'TRACE', route: 'login' }),
-      );
+      const { verifier } = await client.passwordCredential.findUniqueOrThrow({
+        where: { accountId: account.accountId },
+      });
+      expect(verifier).toMatch(/^\$argon2id\$/);
+      const tokens = [
+        prepared.installation,
+        prepared.candidates.access,
+        prepared.candidates.refresh,
+      ];
+      const rows = safeDiagnosticOutput(stdout + stderr, [
+        account.email,
+        account.password,
+        account.credentialSecret,
+        account.accountId,
+        verifier,
+        'c'.repeat(64),
+        ...tokens,
+        ...tokens.map((token) => token.slice(-43)),
+      ]);
+      expectTracedRequests(rows, 'login', [201]);
+      expectTracedRequests(rows, 'session', [200]);
       await expect(fetch(`${origin}/health/live`)).rejects.toThrow();
     } finally {
       if (child.exitCode === null && child.signalCode === null) {
@@ -1235,16 +1224,6 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
       }
     }
   }, 15000);
-  it('emits no passwords, PHCs or session tokens in application output', async () => {
-    const verifiers = await client.passwordCredential.findMany({ select: { verifier: true } });
-    const captured = logs.join('');
-    expect(
-      [...secrets, ...verifiers.map((v) => v.verifier)].every(
-        (secret) => !captured.includes(secret),
-      ),
-    ).toBe(true);
-    expect(/(?:s1|s2|a1|f1|i1)\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/.test(captured)).toBe(false);
-  });
   it('closes the shared pool once and leaves none of its backend connections', async () => {
     const isolated = await loginApplication(db.url);
     const owner = isolated.get(Database);

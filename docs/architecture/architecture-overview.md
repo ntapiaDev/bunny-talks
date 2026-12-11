@@ -227,7 +227,7 @@ Pour une nouvelle route, composer explicitement dans le module fonctionnel les m
 
 Les suites HTTP conservent les témoins historiques de casse, de slash final et de requête HEAD pour la liveness et la session. Elles exercent aussi une fixture de pipe de validation Nest avec un schéma partagé, distincte des routes actives. Les routes JSON sensibles ont des contrôles de méthode et de chemin explicites. [Suites d’intégration HTTP](../../apps/api/tests/integration/http)
 
-Les manifests exposent les entrées de packages construites sous `dist`. Metro redirige l’entrée UMD de `jsonc-parser` 3.3.1 vers l’ESM fourni par le même package. Les contrôles d’architecture suivent les chemins qu’ils modélisent. Les exports Metro et les campagnes natives établissent la résolution JavaScript et l’autolinking dans leurs périmètres respectifs. [ADR-005](decisions/005-monorepo-organization.md) · [Audit des usages et dépendances](../audits/mobile-structural-audit.md#suivi-du-lot-6a--hygiène-et-consolidation-finale)
+Les manifests exposent les entrées de packages construites sous `dist`. Metro redirige l’entrée UMD de `jsonc-parser` 3.3.1 vers l’ESM fourni par le même package. Les contrôles d’architecture suivent les chemins qu’ils modélisent. Les exports Metro et les campagnes natives établissent la résolution JavaScript et l’autolinking dans leurs périmètres respectifs. [ADR-005](decisions/005-monorepo-organization.md) · [Audit des usages et dépendances](../audits/README.md#revues-archivées)
 
 ## 6. Architecture des communications
 
@@ -387,7 +387,7 @@ Les frontières exactes entre ces packages pourront évoluer après validation d
 
 ### 8.1. Laboratoires cryptographiques
 
-Les preuves actuelles sont produites par les suites de packages et les entrées de qualification du mobile. Une application de laboratoire distincte reste une possibilité si de nouveaux scénarios la justifient. [Bancs et preuves](../audits/mobile-structural-audit.md#suivi-du-lot-6a--hygiène-et-consolidation-finale)
+Les preuves actuelles sont produites par les suites de packages et les entrées de qualification du mobile. Une application de laboratoire distincte reste une possibilité si de nouveaux scénarios la justifient. [Bancs et preuves](../audits/README.md#revues-archivées)
 
 ## 9. Contrats et validation
 

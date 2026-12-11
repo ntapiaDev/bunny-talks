@@ -46,7 +46,7 @@ describe('shared login and session response contracts', () => {
     expect(sessionDtoSchema.safeParse({ ...session, credentialRevision: '1' }).success).toBe(false);
   });
 
-  it('projects an issuance receipt without returning either candidate', () => {
+  it('requires the strict public issuance receipt shape', () => {
     const receipt = { operationId: session.deviceId, generation: 1, session };
     expect(sessionIssueReceiptSchema.parse(receipt)).toEqual(receipt);
     expect(

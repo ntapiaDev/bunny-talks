@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  createAccountId,
-  createArchiveId,
-  createDeviceId,
-  createKeyId,
-} from '../src/identifiers.js';
+import { createAccountId, createDeviceId } from '../src/identifiers.js';
 
 describe('cryptographic identifiers', () => {
   it('creates an account identifier', () => {
@@ -13,14 +8,6 @@ describe('cryptographic identifiers', () => {
 
   it('creates a device identifier', () => {
     expect(createDeviceId('device-123')).toBe('device-123');
-  });
-
-  it('creates a key identifier', () => {
-    expect(createKeyId('key-123')).toBe('key-123');
-  });
-
-  it('creates an archive identifier', () => {
-    expect(createArchiveId('archive-123')).toBe('archive-123');
   });
 
   it('rejects empty identifiers', () => {

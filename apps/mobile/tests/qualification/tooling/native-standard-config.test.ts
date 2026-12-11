@@ -12,8 +12,6 @@ const resolveExpo = createRequire(import.meta.url).resolve;
 const profileEnvironment = {
   BUNNY_IOS_INITIALIZATION: undefined,
   BUNNY_CRYPTO_QUALIFICATION: undefined,
-  BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION: undefined,
-  BUNNY_CRYPTO_HISTORICAL_ENTRY: undefined,
   EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: undefined,
 };
 
@@ -75,11 +73,11 @@ it('resolves an isolated synthetic crypto qualification identity', () => {
   const config = readExpoOutput('expo/bin/cli', ['config', '--type', 'introspect'], {
     BUNNY_CRYPTO_QUALIFICATION: 'synthetic',
   });
-  expect(config.android.package).toBe('fr.bunnytalks.mobile.cryptoqualification');
+  expect(config.android.package).toBe('fr.bunnytalks.mobile');
   expect(config.ios.bundleIdentifier).toBe('fr.bunnytalks.mobile.cryptoqualification');
 });
 
-it('resolves the initialization identity independently of standard and B1', () => {
+it('resolves the initialization identity independently of standard', () => {
   const config = readExpoOutput('expo/bin/cli', ['config', '--type', 'public'], {
     BUNNY_CRYPTO_QUALIFICATION: 'initialization',
     EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'initialization',
@@ -103,36 +101,10 @@ it('resolves a dedicated iOS Initialization origin', () => {
   expect(() => getAppConfig()).toThrow('Invalid iOS Initialization profile');
 });
 
-it('guards the Android crypto entry by qualification profile and application identity', () => {
-  const script = readFileSync(resolve(mobile, 'qualification/crypto/android.init.gradle'), 'utf8');
-  expect(script).toContain('BUNNY_CRYPTO_QUALIFICATION');
-  expect(script).toContain('BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION');
-  expect(script).toContain('BUNNY_CRYPTO_HISTORICAL_ENTRY');
-  expect(script).not.toContain("'fr.bunnytalks.mobile'");
-  expect(script).not.toContain("'historical'");
-  expect(script).toContain("'synthetic'");
-  expect(script).toContain("'fr.bunnytalks.mobile.cryptoqualification'");
-  expect(script).toContain("'fr.bunnytalks.mobile.cryptoinitialization'");
-  expect(script).toContain('android.defaultConfig.applicationId != packageId');
-  expect(script).toContain("'entry.tsx'");
-});
-
 const invalidProfile = 'Invalid crypto qualification profile';
-const retiredProfile = 'The historical crypto qualification profile has been retired';
 
 it.each([
   [{ BUNNY_CRYPTO_QUALIFICATION: 'historical' }, invalidProfile],
-  [
-    {
-      BUNNY_CRYPTO_QUALIFICATION: 'historical',
-      BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION: 'AUTHORIZED',
-      BUNNY_CRYPTO_HISTORICAL_ENTRY: 'qualification/crypto/entry.tsx',
-      EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'historical',
-    },
-    retiredProfile,
-  ],
-  [{ BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION: 'AUTHORIZED' }, retiredProfile],
-  [{ BUNNY_CRYPTO_HISTORICAL_ENTRY: 'qualification/crypto/entry.tsx' }, retiredProfile],
   [{ EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: 'historical' }, invalidProfile],
   [
     {
@@ -183,9 +155,16 @@ it('autolinks ApplicationHttps on Apple and Android from the local module', () =
         packageName: 'expo-secure-store',
         pods: [expect.objectContaining({ podName: 'ExpoSecureStore' })],
       }),
+      expect.objectContaining({
+        packageName: 'installation-backup',
+        modules: [{ name: null, class: 'InstallationBackupModule' }],
+      }),
     ]),
   );
   const android = readExpoOutput('expo/bin/autolinking', ['resolve', '--platform', 'android']);
+  expect(
+    android.modules.map(({ packageName }: { packageName: string }) => packageName),
+  ).not.toContain('installation-backup');
   for (const packageName of [
     'expo-sqlite',
     'expo-secure-store',

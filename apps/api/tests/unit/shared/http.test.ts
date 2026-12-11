@@ -9,7 +9,7 @@ import {
   PublicRoute,
   SessionGuard,
 } from '../../../src/auth/sessions/session.guard.js';
-import { sessionDto, SessionHttpService } from '../../../src/auth/sessions/session-http.service.js';
+import { SessionHttpService } from '../../../src/auth/sessions/session-http.service.js';
 import { SessionError } from '../../../src/auth/sessions/session-token.js';
 import { readHttpConfig } from '../../../src/config.js';
 import { classifyHttpError, HttpErrorFilter } from '../../../src/http-error-filter.js';
@@ -103,15 +103,16 @@ describe('HTTP components (isolated, without authentication claims)', () => {
     );
     expect(authenticate).not.toHaveBeenCalled();
   });
-  it('projects exactly the public DTO and serializes the absolute expiration', () => {
+  it('projects exactly the public DTO and serializes the absolute expiration', async () => {
     const credentialDescriptor = {
       version: 1,
       profile: 'argon2id-64m-t3-p4-v19',
       salt: 'A'.repeat(22),
     } as const;
     const date = new Date('2026-11-16T00:00:00.000Z');
-    expect(
-      sessionDto({
+    const service = new SessionHttpService({
+      read: vi.fn(),
+      readWithCredentialRevision: async () => ({
         session: {
           id: 'session',
           accountId: 'account',
@@ -124,7 +125,8 @@ describe('HTTP components (isolated, without authentication claims)', () => {
         credentialRevision: '9007199254740993',
         credentialDescriptor,
       }),
-    ).toEqual({
+    });
+    await expect(service.read(token)).resolves.toEqual({
       sessionId: 'session',
       accountId: 'account',
       deviceId: 'device',

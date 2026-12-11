@@ -4,62 +4,42 @@
 
 **Composition active J1-F.4.1.** L’amorçage et la réauthentification appellent les préparations du dépôt et exécutent la mutation sous leur verrou de compte avec une empreinte V1 dans le domaine distinct de chaque opération. Les entrées autonomes historiques de publication et de changement ont été retirées. Les preuves 4.2B ci-dessous gardent leur portée sur la version historique. [Frontière d’amorçage](http-initial-device-bootstrap.md#frontière-synthétique-j1-f2) · [Réauthentification](reauthentication-grants.md#composition-interne-j1-f3)
 
-## Audit et structure
+## Contrats de publication et révisions
 
-La [fondation 4.2A](postgresql-prisma-foundation.md) est réutilisée sans migration. `Account` existe avant le coffre et fournit le verrou stable ; `PasswordCredential` porte le vérificateur et sa révision ; `VaultState` référence une publication du même compte et coffre par clé étrangère composite ; `VaultPublication` conserve les octets et compteurs ; `VaultOperation` possède une clé primaire `(accountId, operationId)` et les deux seuls états terminaux `COMMITTED` et `REJECTED`. Les contraintes SQL complètent Prisma : formats, bornes, tailles, cohérence des états et suppressions restreintes.
+Le verrou stable est porté par `Account`. `VaultState` pointe sur une publication du même compte et coffre. `VaultPublication` conserve les octets et compteurs. `VaultOperation` lie compte et UUID à un reçu `COMMITTED` ou `REJECTED` et à son identité protégée. Les [contrats](../../packages/contracts), les [schémas](../../packages/validation) et les [contraintes SQL](../../apps/api/prisma/migrations) se complètent.
 
-`apps/api/src/vault/postgres-vault-repository.ts` est un adaptateur d'infrastructure TypeScript sans NestJS. Il utilise les contrats et schémas de 4.1 ainsi que les API publiques `validateAccountVault`, `evaluateInitialVaultPublication` et `evaluatePasswordVaultTransition` de `crypto-backup`. Le parseur V1 n'est pas dupliqué. `crypto-core` et les formats cryptographiques restent inchangés.
-
-Les fichiers `vault-request-fingerprint.ts` et `vault-repository-error.ts` isolent l'identité protégée et les erreurs expurgées. Les dépendances ajoutées sont uniquement trois liens de workspace. `rootDir` de l'API devient `.` pour compiler ensemble `src` et le client Prisma généré sous `generated/prisma` : les sorties sont désormais `dist/src` et `dist/generated/prisma`. Aucun point d'entrée public de package n'existait dans cette application privée. Le tsconfig des tests autorise l'import du chargeur `.mjs` existant sans désactiver le typage strict TypeScript.
-
-## API interne et préconditions de sécurité
-
-| Méthode                                    | Entrées et résultat                                                                                                         |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `readActive(account)`                      | État de transport V1 ou `null` si le compte existant n'a pas de coffre.                                                     |
-| `publishInitial(request, candidateDigest)` | DTO `InitialVaultPublication`, digest annoncé à comparer au SHA-256 recalculé ; reçu terminal.                              |
-| `rewrapPassword(request, prepared)`        | DTO `OrdinaryPasswordChange`, nouveau vérificateur opaque, digest et génération de départ, digest candidat ; reçu terminal. |
-| `getOperation(account, operationId)`       | Résultat durable public, sans empreinte ni vérificateur ; absence de reçu : `unknown`.                                      |
-
-Le rejeu est classifié lors des mutations : même identité protégée, restitution du reçu ; identité différente, `IDEMPOTENCY_MISMATCH` sans modifier le reçu original. Le helper pur `classifyVaultOperationReplay` de 4.1 utilise une égalité de chaînes ; l'adaptateur effectue donc la comparaison HMAC avec `timingSafeEqual` de Node et vérifie les champs publics d'identité. Les autres validations réutilisent les schémas et fonctions existants.
-
-Les comptes et leurs identifiants doivent préexister. Leur absence produit `ACCOUNT_NOT_FOUND` ou `CREDENTIAL_NOT_FOUND`, sans fabriquer de compte ni de reçu. Le repository borne le vérificateur préparé à 1–4096 caractères, mais n'en prouve ni la provenance ni les paramètres Argon2id. Le service d'authentification devra préparer un véritable vérificateur conforme, vérifier l'ancien mot de passe, les preuves de réauthentification et l'autorisation du demandeur. L'activation initiale exigera aussi le compte authentifié, l'e-mail vérifié et la capacité d'amorçage appropriée. Aucun booléen d'autorisation fictive n'est utilisé.
-
-La révision d'authentification décrit le vérificateur serveur courant ; `envelopeCredentialRevision` identifie la révision à laquelle l'enveloppe mot de passe active a été associée. Après une réinitialisation par e-mail, la première peut avancer sans réenveloppement : la lecture retourne alors les deux valeurs distinctes et les octets exacts du coffre. Cet état cohérent nécessite une réparation future par récupération ou appareil fiable. Une enveloppe en avance sur la révision d'authentification est incohérente et produit `CORRUPT_STORAGE`. Le changement ordinaire exige des révisions égales et enregistre un `VERSION_CONFLICT` durable si l'enveloppe est ancienne, sans modifier vérificateur, publication, appareils ou sessions. Aucun service de réinitialisation ou de réparation n'est implémenté ; le serveur ne valide pas cryptographiquement le manifest.
-
-Ces préconditions restent obligatoires pour les lectures, reçus et rejouements, y compris après consommation éventuelle d'une preuve. Cette primitive interne n'est pas un changement de mot de passe sécurisé accessible aux utilisateurs. Les appareils et sessions ne sont jamais modifiés.
+- Les DTO valident la version, les révisions positives décimales jusqu’à `9223372036854775807` et le Base64url canonique sans padding. La représentation encodée de la publication est bornée à 174763 caractères. Le validateur V1 contrôle ensuite les octets et les compteurs cryptographiques entiers sûrs.
+- `evaluateInitialVaultPublication` exige l’absence du coffre, une précondition de stockage vide, la révision du credential et les compteurs initiaux à 1. `evaluatePasswordVaultTransition` vérifie les deux publications, la stabilité du contenu et de la récupération, et la progression à l’unité de la génération et de la révision d’enveloppe mot de passe. Le résultat `structural-only-unauthenticated` porte sur la structure. L’authentification cryptographique demeure côté client.
+- `publicationDigest` est le SHA-256 des octets exacts de la publication. Le DTO exige 32 octets encodés en Base64url canonique. Le digest public ne remplace ni la vérification du HMAC du manifest ni l’empreinte interne utilisée pour le reçu. Les réponses excluent les champs internes.
+- La révision du credential et `envelopeCredentialRevision` peuvent diverger après un reset légitime. Une enveloppe en avance produit `CORRUPT_STORAGE`. Le changement ordinaire exige des révisions égales et un CAS valide, puis conserve les sessions et appareils. La remise en cohérence après reset relève d’une opération distincte. [Contrat d’authentification](../security/authentication-j1.md)
+- Authentification du compte, e-mail vérifié, absence de coffre et capacité d’amorçage sont vérifiés dans la composition HTTP. Les lectures, reçus et rejeux exigent une autorisation, y compris après consommation de la preuve. L’ajout d’un autre appareil relève de SEC-CRYPTO-002/003. [Amorçage HTTP](http-initial-device-bootstrap.md) · [Réauthentification interne](reauthentication-grants.md)
 
 ## Clés et empreinte HMAC
 
 Le constructeur exige une dépendance `VaultFingerprintKeys` avec `activeKeyId` et `getKey(keyId)`. Une seule clé est active dans ce jalon. Le résolveur synchrone doit lire des clés déjà chargées en mémoire, sans réseau. L'appelant fournit un `KeyObject` symétrique Node issu d'au moins 32 octets générés cryptographiquement, indépendants des clés de coffre, sessions, mots de passe et autres usages. La taille minimale est vérifiée ; l'entropie et l'indépendance restent des responsabilités du déploiement. Aucun secret, repli ou clé de test ne figure dans le code de production ni dans PostgreSQL. Les tests génèrent leurs clés avec `randomBytes(32)`.
 
-L'empreinte HMAC-SHA-256 est calculée avec `node:crypto`, puis stockée sur 32 octets avec son `keyId`. Son entrée UTF-8 est un tableau JSON à positions fixes :
+L’empreinte HMAC-SHA-256 est calculée avec `node:crypto`, puis stockée sur 32 octets avec son `keyId`. Elle couvre l’encodage UTF-8 d’un tableau JSON à positions fixes. Le préfixe commun contient, dans l’ordre, le domaine `bunny-talks/vault-operation/${kind}/fingerprint/v1`, le `keyId`, la version de transport, le type d’opération, le compte, l’UUID d’opération, le `vaultId`, la révision de stockage attendue et la révision du credential attendue. Les révisions sont des chaînes décimales, avec `null` pour la révision de stockage à l’amorçage.
 
-1. Domaine versionné `bunny-talks/vault-repository/request/v1`, identifiant de clé.
-2. Version de transport, type d'opération, compte, identifiant d'opération, `vaultId`.
-3. Révision de stockage attendue ou `null`, révision d'authentification attendue.
-4. Publication Base64url canonique exacte et digest candidat recalculé.
-5. Digest et génération de départ, nouveau vérificateur préparé ; `null` pour ces trois champs lors de l'activation initiale.
+- `initial-publication` ajoute, dans l’ordre, l’identifiant d’appareil, l’identifiant de session logique d’origine et le digest Base64url recalculé sur les octets candidats.
+- `ordinary-password-change` ajoute, dans l’ordre, le digest Base64url recalculé sur les octets candidats et l’empreinte Base64url de l’intention préparée. Cette intention engage notamment le nouveau vérificateur salé. [Contrat de réauthentification](reauthentication-grants.md#composition-interne-j1-f3)
 
 Les limites et schémas sont appliqués avant le calcul. Les chaînes échappées JSON, nombres sûrs et `null` évitent les ambiguïtés de concaténation. Les empreintes de longueur valide sont comparées avec `timingSafeEqual`. L'ancien vérificateur n'entre pas dans l'empreinte ; aucun vérificateur ni mot de passe n'est conservé dans un reçu. Le SHA-256 public ne porte que sur la publication chiffrée, jamais sur un mot de passe.
 
 Au rejeu, l'empreinte est recalculée avec la clé désignée par le reçu, même si la clé active a changé. Une clé absente, courte ou une erreur du fournisseur entraîne `KEY_UNAVAILABLE` sans réexécution ; la consultation du reçu échoue également si cette clé manque. L'interface permet ultérieurement de résoudre les anciennes clés, mais aucune rotation automatique ni infrastructure de secrets n'est implémentée.
 
-### Frontière avec la future couche HTTP
+### Frontière HTTP
 
-L'identité du repository lie les **données préparées exactes**, dont le vérificateur salé. Régénérer un vérificateur Argon2id avec un sel différent change donc cette identité. Cette garantie interne ne constitue pas la politique d'idempotence HTTP.
-
-Avant tout futur endpoint, la couche applicative devra calculer une empreinte protégée de l'identité stable de la demande **avant** de générer le vérificateur aléatoire, puis organiser la reprise des données préparées exactes ou la restitution authentifiée d'un résultat déjà enregistré. Il faudra concevoir la liaison durable entre cette identité HTTP et l'opération interne, ainsi que la reprise après panne pendant la préparation. Il ne suffira pas de relancer Argon2id et d'invoquer aveuglément `rewrapPassword`, ni de restituer un reçu sur la seule connaissance d'un UUID. Aucun contrat public de 4.1 n'est modifié et aucune politique ne rend obligatoire une nouvelle identité HTTP au rejeu.
+Un endpoint de changement doit identifier la demande avant la génération du PHC puis lier cette identité au reçu, avec une préparation réutilisable en cas de panne. Le contrat interne n’autorise ni la restitution sur le seul UUID ni la relance aveugle d’Argon2id. [Règles de réauthentification et de publication](reauthentication-grants.md)
 
 ## Ordre transactionnel et CAS
 
-Hors transaction : validation stricte du DTO, copie des données préparées, décodage borné, recalcul et comparaison du digest, contrôle structurel V1, calcul HMAC de la requête active. Aucun KDF n'est exécuté dans ce repository.
+Hors transaction, valider le DTO, copier les données préparées, borner le décodage, recalculer et comparer le digest, puis vérifier la structure V1. Le repository ne lance aucun KDF.
 
 Dans une transaction interactive Prisma, en isolation PostgreSQL `ReadCommitted` :
 
 1. Définir localement `lock_timeout` et `statement_timeout` avec `set_config` paramétré.
 2. Verrouiller l'unique ligne `Account` par `SELECT "id" FROM "Account" WHERE "id" = $1 FOR UPDATE`.
-3. Lire le reçu avant toute réapplication des préconditions mutables. S'il existe, comparer l'identité et restituer ou signaler la divergence, sans nouvelle écriture.
+3. Lire le reçu avant toute réapplication des préconditions mutables. S’il existe, recalculer son empreinte avec sa clé et comparer les identités avant de restituer le résultat ou de signaler la divergence sans écriture. Pour une nouvelle mutation, calculer l’empreinte avec la clé active.
 4. Lire le vérificateur courant et l'état actif. Pour un réenveloppement, contrôler les octets, digest, compteurs et liaison de révision d'authentification stockés ; une corruption produit une erreur de stockage non terminale.
 5. Appliquer les règles pures de 4.1. L'activation initiale exige absence de coffre, révision d'authentification attendue et quatre compteurs initiaux à 1. Le réenveloppement compare compte/coffre, stockage, authentification, digest de départ et génération ; il conserve exactement contenu chiffré et enveloppe récupération et progresse de 1 en génération et révision mot de passe. Les débordements sont refusés.
 6. Pour le réenveloppement seulement, remplacer le vérificateur et incrémenter sa révision. Insérer la publication avec ses octets exacts, son digest recalculé, ses compteurs et sa révision d'authentification associée. Créer ou déplacer la référence active et avancer la révision de stockage (1 pour l'activation initiale).
@@ -71,11 +51,9 @@ Le client injecté doit viser le même schéma pour l'adaptateur Prisma et le `s
 
 ## Timeouts, erreurs et reprise
 
-Valeurs explicites par défaut : attente d'acquisition d'une transaction Prisma 2000 ms, durée interactive 5000 ms, attente de verrou PostgreSQL 1000 ms, instruction PostgreSQL 3000 ms. Les options injectables doivent être des entiers positifs avec `lockTimeoutMs < statementTimeoutMs < timeoutMs`. Aucun retry automatique n'est effectué, y compris après deadlock ou conflit de connexion.
+Les compositions d’amorçage et de réauthentification possèdent les transactions et leurs délais. Le dépôt de coffre reçoit une transaction sous verrou. Les configurations actuelles fixent l’attente Prisma à 2 s et la durée interactive à 5 s. [Amorçage](http-initial-device-bootstrap.md) · [Réauthentification](reauthentication-grants.md)
 
-Une entrée ou publication malformée est rejetée avant transaction avec une erreur fixe `INVALID_INPUT` ou `INVALID_PUBLICATION`, sans reçu. Les conflits métier valides produisent un `REJECTED` durable. Une incohérence des données stockées produit `CORRUPT_STORAGE`, sans reçu terminal. Les erreurs Prisma, SQL, connexion et commit sont expurgées sous `TRANSACTION_OUTCOME_UNKNOWN`, sans exposer paramètres, vérificateurs ou erreurs du pilote. La configuration du client et de l'infrastructure doit également empêcher la journalisation des paramètres sensibles.
-
-Cette dernière erreur ne prouve **jamais** l'annulation. Après un résultat incertain, conserver compte, UUID, publication et préparation exacts, puis consulter le reçu ou rejouer après rétablissement de la connexion. `COMMITTED` prouve le succès durable dans PostgreSQL ; `REJECTED` indique le rejet enregistré ; absence de reçu indique une opération encore inconnue lors de cette lecture. Un rejeu sérialisé avec le même UUID permet de terminer sans double mutation, y compris si une première transaction était encore en cours. Ne pas inventer un nouvel UUID ni annoncer un rollback à partir du seul timeout.
+Une entrée malformée produit `INVALID_INPUT` ou `INVALID_PUBLICATION`, sans reçu. Les conflits métier valides donnent un reçu `REJECTED` durable. Une incohérence stockée produit `CORRUPT_STORAGE`, sans reçu terminal. Un résultat transactionnel incertain ne prouve jamais l’annulation. Conserver l’UUID et la préparation exacte pour lire le reçu par l’opération prévue par la composition. Un rejeu explicite sérialisé conserve le même UUID et ne doit pas produire de deuxième mutation. Les diagnostics gardent les erreurs publiques et les paramètres sensibles séparés.
 
 ## Rétention et limites avant production
 
@@ -100,37 +78,14 @@ Les injections sont exclusivement dans les tests, par enveloppe du client transa
 Pour reproduire après génération du client et construction des packages partagés :
 
 ```sh
-pnpm --filter @bunny-talks/api prisma:generate
-pnpm -r --if-present build
-pnpm --filter @bunny-talks/api test:persistence
+pnpm workspace:prepare
+bash scripts/workspace.sh read pnpm --filter @bunny-talks/api test:persistence
 ```
 
 `TEST_DATABASE_URL` doit être injectée ou déjà définie localement selon les garde-fous de 4.2A. La suite d'intégration n'est pas silencieusement ignorée en l'absence de base : elle échoue explicitement. Les tests sans base font partie de `pnpm test`.
 
 Points de revue prioritaires : frontières d'autorisation, ordre verrou/reçu/CAS, encodage et couverture HMAC, identité stable du futur endpoint, absence de retry automatique, rétention des clés et reçus. L'alternative `Serializable` avec retries automatiques n'a pas été retenue : le verrou de compte fournit la sérialisation voulue, et un résultat de commit incertain exige d'abord une résolution par reçu. Aucun statut `PENDING`, repository en mémoire ou parseur V1 parallèle n'est nécessaire.
 
-## Résultats et fichiers de revue
+## Résultats historiques
 
-Toutes les vérifications finales suivantes ont réussi le 15 novembre 2026 :
-
-| Vérification                                   | Résultat                                                                                            |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `pnpm test`                                    | Suites du monorepo réussies, dont 9 tests API sans base.                                            |
-| `pnpm typecheck`                               | Tous les packages concernés, l'API et les tests, ainsi que le mobile.                               |
-| `pnpm lint`                                    | Réussi.                                                                                             |
-| `pnpm format:check`                            | Réussi.                                                                                             |
-| `pnpm -r --if-present build`                   | Réussi.                                                                                             |
-| `git diff --check`                             | Réussi.                                                                                             |
-| `prisma:generate` / `prisma:validate` de l'API | Client 7.10.1 généré ; schéma valide.                                                               |
-| `test:persistence` de l'API                    | 27 tests réussis : 26 tests du repository et le test des contraintes SQL 4.2A, sur PostgreSQL 18.7. |
-| Import Node des sorties ESM compilées          | Repository et client Prisma importés avec succès.                                                   |
-
-Le premier passage d'intégration avait échoué sur la fixture de sessions, qui fournissait explicitement un `accountId` déjà déduit par Prisma de la relation composite ; la fixture a été corrigée et la suite complète a ensuite réussi. Aucune validation de parcours HTTP, d'autorisation, de redémarrage physique PostgreSQL ou de panne disque n'est revendiquée. Docker n'a pas été utilisé.
-
-La correction de compatibilité avec une réinitialisation simulée a ensuite été qualifiée sur une nouvelle instance temporaire PostgreSQL 18.7 : 30 tests de persistance réussis. La simulation modifie le vérificateur sous verrou de compte uniquement dans le test ; elle ne constitue pas un service de réinitialisation. Les tests vérifient les révisions distinctes à la lecture, le rejet ordinaire durable et son rejeu, la préservation des données et sessions, ainsi que le refus des révisions futures, structures corrompues et digests incorrects.
-
-Emplacements actuels des principaux fichiers du jalon : `apps/api/src/vault/postgres-vault-repository.ts`, `vault-request-fingerprint.ts`, `vault-repository-error.ts` ; les quatre fichiers `apps/api/tests/persistence/vault/postgres-vault-repository.test.ts`, `postgres-test-database.ts`, `postgres-test-database.test.ts`, `vault-request-fingerprint.test.ts` ; cette documentation.
-
-Fichiers modifiés : `apps/api/package.json`, `apps/api/tsconfig.json`, `apps/api/tests/tsconfig.json`, `pnpm-lock.yaml`, `docs/architecture/architecture-overview.md`, `docs/development/current-milestone.md`, `docs/development/postgresql-prisma-foundation.md` et `docs/development/vault-publication-contracts.md`. Le schéma et la migration restent ceux de 4.2A.
-
-Message de commit recommandé : `feat(api): add transactional PostgreSQL vault repository`. Ce jalon est désormais commité ; les résultats ci-dessus décrivent sa qualification initiale.
+Le 15 novembre 2026, 27 cas de persistance réussissent sur PostgreSQL 18.7 (26 du repository et un des contraintes SQL), avec typecheck, lint, format, compilation ESM et Prisma 7.10.1. La suite suivante passe 30 cas sur une autre cible jetable avec reset simulé, refus ordinaire durable et rejeu. Ces campagnes n’exercent ni panne disque ni redémarrage physique. Les tests de la composition HTTP et les preuves de reprise sont décrits dans le [contrat d’amorçage](http-initial-device-bootstrap.md).

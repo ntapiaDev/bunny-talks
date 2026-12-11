@@ -87,10 +87,17 @@ describe('bootstrap HTTP schemas, composition and fixed errors', () => {
       }
     },
   );
-  it.each([undefined, null, 123, '', '\ud800', '😀'.repeat(257)])(
-    'refuses malformed password %#',
-    (password) => {
-      expect(vaultBootstrapSchema.safeParse({ ...input(), password }).success).toBe(false);
+  it('refuses the legacy password field on a valid activation', () => {
+    const body = input();
+    expect(vaultBootstrapSchema.safeParse(body).success).toBe(true);
+    expect(vaultBootstrapSchema.safeParse({ ...body, password: 'legacy password' }).success).toBe(
+      false,
+    );
+  });
+  it.each([undefined, null, 'A'.repeat(42), 'A'.repeat(42) + 'B', 'A'.repeat(42) + '='])(
+    'refuses a missing or noncanonical credential secret %#',
+    (credentialSecret) => {
+      expect(vaultBootstrapSchema.safeParse({ ...input(), credentialSecret }).success).toBe(false);
     },
   );
   it.each([
@@ -193,10 +200,8 @@ describe('bootstrap HTTP schemas, composition and fixed errors', () => {
     [new VaultRepositoryError('INVALID_PUBLICATION'), 400, 'BAD_REQUEST'],
     [new VaultRepositoryError('INVALID_INPUT'), 400, 'BAD_REQUEST'],
     [new VaultRepositoryError('KEY_UNAVAILABLE'), 503, 'SERVICE_UNAVAILABLE'],
-    [new VaultRepositoryError('ACCOUNT_NOT_FOUND'), 503, 'SERVICE_UNAVAILABLE'],
     [new VaultRepositoryError('CREDENTIAL_NOT_FOUND'), 503, 'SERVICE_UNAVAILABLE'],
     [new VaultRepositoryError('CORRUPT_STORAGE'), 503, 'SERVICE_UNAVAILABLE'],
-    [new VaultRepositoryError('TRANSACTION_OUTCOME_UNKNOWN'), 503, 'OUTCOME_UNKNOWN'],
   ])('classifies %s', (error, status, code) => {
     expect(classifyHttpError(error)).toEqual({ status, code });
   });

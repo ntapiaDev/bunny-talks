@@ -1,6 +1,8 @@
 # 3C3 — connexions HTTPS inactives sur Android
 
-D3 a observé sur JVM un premier GET sans réception HTTP après fermeture par Node de la connexion utilisée par le POST. D4 a reproduit la signature avec le pont Expo, OkHttp et la pile TLS Android sur l’AVD `Bunny_Talks_Qualification_API_37` (API 37 x86_64). L’effet d’une socket fermée, une ouverture TLS en échec et un refus du pont peuvent tous remonter sous `HTTP_NETWORK`. La qualification D5 vérifie la politique de reprise retenue. L’attribution à l’appel métier antérieur reste ouverte. [Reproduction D3](current-milestone.md#3c3--campagne-d2-sur-android-et-investigation-d3)
+La page conserve les verdicts D4 et D5. La recette et les oracles de l’époque se consultent à la révision archivée. [Restauration](https-archive-index.md#bancs-android-retirés-en-i3)
+
+D3 a observé sur JVM un premier GET sans réception HTTP après fermeture par Node de la connexion utilisée par le POST. D4 a reproduit la signature avec le pont Expo, OkHttp et la pile TLS Android sur l’AVD `Bunny_Talks_Qualification_API_37` (API 37 x86_64). L’effet d’une socket fermée, une ouverture TLS en échec et un refus du pont peuvent tous remonter sous `HTTP_NETWORK`. La qualification D5 vérifie la politique de reprise retenue. L’attribution à l’appel métier antérieur reste ouverte. [Reproduction D3](native-https-foundation.md#mémoire-android-et-transport-historique)
 
 ## Preuve historique D4
 
@@ -19,30 +21,6 @@ Sur `Bunny_Talks_Qualification_API_37` (API 37, x86_64), l’oracle du développ
 
 La provenance de la campagne donne Node 24.22.2, OkHttp 4.12.1, Okio 3.16.4 et le PID 8942. Les artefacts de travail restent temporaires. La preuve synthétique ci-dessus conserve les identifiants nécessaires à la traçabilité du résultat.
 
-### Qualifier la candidate sur l’AVD existant
-
-Le banc conserve une seule matrice pour la reprise OkHttp. Elle couvre les huit cas d’inactivité et les treize cas de reprise ou de refus. À 2 400 ms, après confirmation du timeout et de la fermeture effective de A par B, le GET avec Bearer doit réussir sur une connexion neuve et être reçu une seule fois. Le témoin sans Bearer doit échouer côté natif avec zéro réception et zéro nouvelle connexion sur A. Les autres cas d’inactivité vérifient la réutilisation à chaud et le témoin sur connexion neuve.
-
-1. Reprendre la [procédure Android commune](native-https-foundation.md#préparer-la-fixture-et-requalifier-android) pour la CA jetable, l’init Gradle, l’inspection, l’installation et la collecte. Pour compiler, utiliser une copie privée sur le disque WSL, préparée avec `qualification/android/stage-android.sh` et un `TMPDIR` privé hors du tmpfs `/tmp`. Exécuter le prébuild hors ligne avec `EXPO_OFFLINE=1 EXPO_NO_GIT_STATUS=1 EXPO_NO_DOTENV=1`. Utiliser JDK 17, Gradle 9.3.1 déjà en cache et le SDK Android 36. Ajouter `--offline --no-daemon --info -PreactNativeArchitectures=x86_64` à Gradle et `EXPO_PUBLIC_BUNNY_HTTPS_IDLE_MATRIX=retry` à l’environnement du build. Appliquer les [règles de stabilité WSL](local-development.md#construire-un-apk-android).
-2. Inspecter le paquet Debug `fr.bunnytalks.mobile.httpsqualification`, l’ABI x86_64, le manifeste et les références aux ressources TLS de fixture. Vérifier la signature, l’identité de la CA injectée, l’absence de clés privées dans le ZIP et le bundle Hermes embarqué (`--dev false`). Consigner les empreintes APK, Hermes, CA et certificat signataire, ainsi que les versions Node, OkHttp et Okio.
-3. Vérifier le serial Windows, le nom `Bunny_Talks_Qualification_API_37`, l’API 37 et l’ABI x86_64. Installer le seul paquet dédié avec `adb install -r` et comparer l’APK relu à celui inspecté. Les copies destinées à l’ADB Windows passent par un répertoire temporaire privé et un chemin converti par `wslpath -w`.
-4. Lancer la fixture avec les certificats du build et la commande ci-dessous. Vérifier la joignabilité des ports 29443, 29444, 29446 et 29447 depuis l’AVD sous `10.0.2.2`, puis contrôler que le snapshot initial a zéro réception HTTP et `overflow=false`. Relancer uniquement le processus du paquet dédié. Collecter ses marqueurs sur le PID vérifié jusqu’à `DONE` et le snapshot de la fixture selon la procédure commune. Contrôler `PASS`, 21/21 et `appCompleted=true` avec l’oracle D5. Conserver le rapport et la provenance assainis, puis retirer les fichiers de travail après revue.
-
-Depuis `apps/mobile`, avec `BUNNY_HTTPS_WORK` défini comme dans la procédure commune, lancer la fixture dans un terminal dédié.
-
-```sh
-BUNNY_HTTPS_STANDARD_JSON=1 BUNNY_HTTPS_IDLE_MATRIX=retry \
-  FIXTURE_PORT=29443 FIXTURE_HOST=127.0.0.1 \
-  node qualification/https/server.ts "$BUNNY_HTTPS_WORK/certs"
-```
-
-Après collecte des marqueurs et du snapshot, exécuter l’oracle.
-
-```sh
-node qualification/https/verify-standard-json.ts android-retry "$BUNNY_HTTPS_WORK/android.log" \
-  "$BUNNY_HTTPS_WORK/runtime.json" > "$BUNNY_HTTPS_WORK/report.json"
-```
-
 ## Politique de reprise approuvée en D4-B
 
 Autoriser une seule reprise native de `GET /v1/session` avec Bearer explicite sur le chemin canonique exact, sans query. Conserver `retry: 'never'` côté TypeScript. Le second appel réutilise la requête et le délai absolu et impose un pool isolé. Le suivi porte sur les appels éligibles. Un statut complet ou un échec de lecture du corps est terminal. Un 401 tronqué suit les critères d’éligibilité de l’EOF typé pendant les en-têtes. La première réponse est alors rejetée et le serveur répète tous ses contrôles. Les chemins factices restent confinés au profil de qualification. [ADR-004](../architecture/decisions/004-bounded-mobile-api-responses.md#reprises-transparentes-des-get-autorisés) · [Contrat HTTP mobile](mobile-application-http.md#état-dintégration)
@@ -51,7 +29,7 @@ Autoriser une seule reprise native de `GET /v1/session` avec Bearer explicite su
 
 Sur OkHttp 4.12.1, `responseHeadersStart` suit une première lecture réussie des en-têtes. L’implémentation exige donc `responseFailed` avec EOF typé après `requestHeadersEnd`, une acquisition HTTP/1.1 sans nouvelle connexion observée et aucun événement d’en-têtes lus avec succès. Un échec d’écriture et les phases ambiguës rendent l’appel inéligible. Le callback et le verrou de slot lient le remplacement au premier `Call`. L’intercepteur du second appel vérifie sous le même verrou que le slot est actif, appartient encore à ce Call, dispose de son budget et ne porte aucun arrêt enregistré. Il libère le verrou avant l’I/O. Un arrêt enregistré avant l’autorisation bloque l’émission même si OkHttp n’a pas encore reçu Call.cancel(). Après l’autorisation, une annulation peut intervenir pendant l’échange.
 
-La [procédure commune](#qualifier-la-candidate-sur-lavd-existant) sélectionne les huit cas d’inactivité et les treize cas de reprise. Le booléen `qualificationRetried` signale l’engagement d’un second `Call` dans le banc. L’oracle le relie aux réceptions et à leur connexion.
+La [procédure archivée](https-archive-index.md#bancs-android-retirés-en-i3) sélectionne les huit cas d’inactivité et les treize cas de reprise. Le booléen `qualificationRetried` signale l’engagement d’un second `Call` dans le banc. L’oracle le relie aux réceptions et à leur connexion.
 
 Le délai du cas `retry-timeout` est de 1 400 ms pour les deux appels. La fixture retarde le premier EOF de 450 ms, puis maintient le corps du second appel. L’oracle exige une fermeture avant la fin d’écriture de ce corps et un retour dans la fenêtre de l’échéance initiale. Le cas d’annulation interrompt le second appel à 650 ms. Les tests de slot vérifient l’égalité exacte des échéances et les fenêtres de concurrence. La politique nominale utilise 60 s côté Nest et cinq sockets inactifs au plus pendant 30 s côté Android. La fixture conserve le délai court pour provoquer le défaut. [Contrat HTTP mobile](mobile-application-http.md#état-dintégration)
 

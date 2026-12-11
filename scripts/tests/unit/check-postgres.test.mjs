@@ -11,11 +11,8 @@ import {
   postgresSuiteCommand,
   withPostgresCampaign,
 } from '../../check-postgres.mjs';
-import { prepareCheckWorkspace } from '../../check-workspace.mjs';
 
 /* global AbortController */
-
-vi.mock(import('../../check-workspace.mjs'), () => ({ prepareCheckWorkspace: vi.fn() }));
 
 const fakeDocker = `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -102,10 +99,6 @@ beforeEach(() => {
     cwd,
     env: {},
     run: vi.fn(),
-    stop: vi.fn(() => {
-      writeFileSync(calls, 'stop workspace\n', { flag: 'a' });
-    }),
-    remove: vi.fn(),
   };
   abort = new AbortController();
 });
@@ -115,7 +108,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-it('qualifies only the inspected loopback publication and cleans by owned ID after stopping jobs', async () => {
+it('qualifies only the inspected loopback publication and cleans by owned ID after the phases settle', async () => {
   await withPostgresCampaign(
     workspace,
     abort.signal,
@@ -132,7 +125,6 @@ it('qualifies only the inspected loopback publication and cleans by owned ID aft
   expect(events.indexOf('container inspect')).toBeLessThan(
     events.indexOf('start ' + 'a'.repeat(64)),
   );
-  expect(events.indexOf('stop workspace')).toBeLessThan(events.indexOf('stop --time'));
   expect(events).toContain('rm ' + 'a'.repeat(64));
   expect(events).toContain('volume rm');
   expect(events.at(-1)).toBe('network rm');
@@ -186,12 +178,19 @@ it('rejects the permanent port before invoking the SQL steps', async () => {
   expect(trace()).toContain('volume rm');
 });
 
-it('does not remove a replacement volume after interruption', async () => {
+it.each([
+  ['volume replaced', 'resource was replaced'],
+  ['group still present', 'process group could not be confirmed stopped'],
+])('keeps resources after interruption with %s', async (scenario, reason) => {
   await expect(
     withPostgresCampaign(
       workspace,
       abort.signal,
       () => {
+        if (scenario === 'group still present') {
+          workspace.retain = true;
+          throw new Error(reason);
+        }
         fault('replaced');
         abort.abort();
         abort.signal.throwIfAborted();
@@ -199,11 +198,10 @@ it('does not remove a replacement volume after interruption', async () => {
       environment,
     ),
   ).rejects.toThrow('cleanup needs inspection');
-  expect(workspace.stop).toHaveBeenCalled();
   expect(trace()).not.toContain('stop --time');
   expect(trace()).not.toContain('volume rm');
   expect(diagnostic().resources.id).toBe('a'.repeat(64));
-  expect(diagnostic().reason).toContain('resource was replaced');
+  expect(diagnostic().reason).toContain(reason);
 });
 
 it('cleans the confirmed resources after an ordinary interruption', async () => {
@@ -238,26 +236,13 @@ it('retains the confirmed identity when Docker does not confirm startup', async 
   });
 });
 
-it('owns the filtered copy and gives each command only its required database URLs', async () => {
-  vi.stubEnv('HOME', environment.HOME);
-  vi.stubEnv('PATH', environment.PATH);
-  vi.stubEnv('DOCKER_HOST', undefined);
-  vi.stubEnv('DOCKER_CONTEXT', undefined);
-  workspace.env = {
+it('runs PostgreSQL phases in the prepared checkout with only their required URLs', async () => {
+  await checkPostgres(workspace, abort.signal, workspace.run, {
     ...environment,
     BUNNY_POSTGRES_ADMIN_URL: 'inherited',
     DATABASE_URL: 'inherited',
     EXTRA_SECRET: 'inherited',
-  };
-  vi.mocked(prepareCheckWorkspace).mockResolvedValueOnce(workspace);
-  await checkPostgres(workspace.cwd, abort.signal);
-  expect(prepareCheckWorkspace).toHaveBeenCalledExactlyOnceWith(
-    workspace.cwd,
-    abort.signal,
-    'postgres',
-  );
-  expect(trace().indexOf('stop workspace')).toBeLessThan(trace().indexOf('stop --time'));
-  expect(workspace.remove).toHaveBeenCalledOnce();
+  });
   expect(
     workspace.run.mock.calls.map(([name, , env]) => [
       name,
@@ -266,8 +251,6 @@ it('owns the filtered copy and gives each command only its required database URL
         .sort(),
     ]),
   ).toEqual([
-    ['API package compilation', []],
-    ['Prisma generation', []],
     ['Read-only preflight', ['BUNNY_POSTGRES_ADMIN_URL', 'DATABASE_URL', 'TEST_DATABASE_URL']],
     ['Development migrations', ['DATABASE_URL']],
     ['SQL qualifier', []],
@@ -276,7 +259,7 @@ it('owns the filtered copy and gives each command only its required database URL
       ['BUNNY_POSTGRES_ADMIN_URL', 'DATABASE_URL', 'TEST_DATABASE_URL'],
     ],
     ['Persistence suites', ['TEST_DATABASE_URL']],
-    ['HTTP suites and API compilation', ['TEST_DATABASE_URL']],
+    ['HTTP suites', ['TEST_DATABASE_URL']],
     ['Final SQL checks', ['BUNNY_POSTGRES_ADMIN_URL', 'DATABASE_URL', 'TEST_DATABASE_URL']],
   ]);
   expect(
@@ -287,18 +270,6 @@ it('owns the filtered copy and gives each command only its required database URL
         !Object.values(env).includes('inherited'),
     ),
   ).toBe(true);
-
-  fault('lost-start');
-  workspace.remove.mockClear();
-  vi.mocked(prepareCheckWorkspace).mockResolvedValueOnce({
-    ...workspace,
-    directory: join(directory, 'second'),
-  });
-  mkdirSync(join(directory, 'second'));
-  await expect(checkPostgres(workspace.cwd, abort.signal)).rejects.toThrow(
-    'cleanup needs inspection',
-  );
-  expect(workspace.remove).not.toHaveBeenCalled();
 });
 
 it('keeps actionable .test.mjs failures and omits assertion values', () => {

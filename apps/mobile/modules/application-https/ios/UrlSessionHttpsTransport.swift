@@ -5,7 +5,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
   private static let initializationBundle = "fr.bunnytalks.mobile.cryptoinitialization"
 
   static var initializationOrigin: String? {
-    #if targetEnvironment(simulator) && !DEBUG && !BUNNY_HTTPS_URLSESSION_QUALIFICATION
+    #if targetEnvironment(simulator) && !DEBUG
     let origin = "https://localhost:30443"
     guard Bundle.main.bundleIdentifier == initializationBundle,
           Bundle.main.object(forInfoDictionaryKey: "BunnyApplicationHttpsOrigin") as? String == origin
@@ -32,7 +32,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     var fixture = false
     var fixtureUrlError: Int?
     #endif
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
+    #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
     var qualificationReason: String?
     var qualificationStatus: Int?
     var qualificationBytes: Int?
@@ -53,7 +53,6 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
   private var active: [String: Slot] = [:]
   private var requests: [Int: String] = [:]
 
-  #if !BUNNY_HTTPS_URLSESSION_QUALIFICATION
   private let approvedOrigin: URLComponents? = {
     if Bundle.main.bundleIdentifier == UrlSessionHttpsTransport.initializationBundle {
       return UrlSessionHttpsTransport.initializationOrigin.flatMap { URLComponents(string: $0) }
@@ -67,7 +66,6 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     else { return nil }
     return origin
   }()
-  #endif
 
   override init() {
     super.init()
@@ -177,17 +175,11 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
                                             options: .regularExpression) != nil,
           ["GET", "POST", "DELETE"].contains(method)
     else { return nil }
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
-    guard host == "localhost", let port = components.port, (29443...29447).contains(port),
-          components.path.hasPrefix("/v1/https-qualification/standard-json/")
-    else { return nil }
-    #else
     guard let origin = approvedOrigin, host.lowercased() == origin.host?.lowercased(),
           host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) != "api.pwnedpasswords.com",
           (components.port ?? 443) == (origin.port ?? 443),
           method == "POST" || components.path == "/v1/session"
     else { return nil }
-    #endif
     var request = URLRequest(url: target, cachePolicy: .reloadIgnoringLocalCacheData)
     request.httpMethod = method
     request.httpShouldHandleCookies = false
@@ -226,12 +218,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
   }
 
   private func failure(_ kind: String, reason: String, slot: Slot? = nil) -> [String: Any] {
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
-    var result: [String: Any] = ["ok": false, "kind": kind, "qualificationReason": reason]
-    result["qualificationStatus"] = slot?.qualificationStatus
-    result["qualificationBytes"] = slot?.qualificationBytes
-    return result
-    #elseif BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
+    #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
     var result: [String: Any] = ["ok": false, "kind": kind]
     if let slot, slot.fixture {
       result["passwordRangeWitness"] = [
@@ -252,7 +239,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     guard let slot = active[id], slot.failure == nil else { return }
     slot.timer.cancel()
     slot.failure = kind
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
+    #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
     slot.qualificationReason = kind == "timeout" ? "deadline" : reason
     #endif
     slot.bytes = Data()
@@ -269,7 +256,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
     active.removeValue(forKey: id)
     slot.timer.cancel()
     if let task = slot.task { requests.removeValue(forKey: task.taskIdentifier) }
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
+    #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
     let reason = slot.qualificationReason ?? "network"
     #else
     let reason = "network"
@@ -284,10 +271,6 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
                   completionHandler: @escaping (URLRequest?) -> Void) {
     completionHandler(nil)
     if let id = requests[task.taskIdentifier] {
-      #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
-      active[id]?.qualificationStatus = response.statusCode
-      active[id]?.qualificationBytes = 0
-      #endif
       stop(id: id, kind: "redirect", reason: "redirect")
     }
   }
@@ -337,13 +320,13 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
       completionHandler(.cancel)
       return
     }
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
+    #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
     slot.qualificationStatus = (response as? HTTPURLResponse)?.statusCode
     slot.qualificationBytes = 0
     #endif
     func reject(_ kind: String, reason: String) {
       slot.failure = kind
-      #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
+      #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
       slot.qualificationReason = reason
       #endif
       slot.bytes = Data()
@@ -387,7 +370,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
     guard let id = requests[dataTask.taskIdentifier], let slot = active[id], slot.failure == nil
     else { return }
-    #if BUNNY_HTTPS_URLSESSION_QUALIFICATION || (BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG)
+    #if BUNNY_IOS_PASSWORD_RANGE_FIXTURE && targetEnvironment(simulator) && !DEBUG
     // The extra value means that the native delegate received more than the body limit.
     slot.qualificationBytes = slot.bytes.count + min(data.count, slot.limit + 1 - slot.bytes.count)
     #endif
@@ -417,14 +400,7 @@ final class UrlSessionHttpsTransport: NSObject, URLSessionDataDelegate, @uncheck
       } else if slot.response != nil {
         result = failure("response", reason: "body", slot: slot)
       } else {
-        #if BUNNY_HTTPS_URLSESSION_QUALIFICATION
-        let tlsCodes: [URLError.Code] = [.secureConnectionFailed, .serverCertificateHasBadDate,
-          .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid,
-          .clientCertificateRejected, .clientCertificateRequired]
-        result = failure("network", reason: code.map { tlsCodes.contains($0) } == true ? "tls" : "network", slot: slot)
-        #else
         result = failure("network", reason: "network", slot: slot)
-        #endif
       }
     } else if let response = slot.response, !slot.repeatedRange,
               slot.length == slot.bytes.count || (slot.passwordRange && slot.length == nil) {

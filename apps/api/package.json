@@ -4,9 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "pnpm build && pnpm start",
     "start": "node scripts/server.mjs",
-    "test:http": "pnpm build && vitest run tests/integration/http",
+    "test:http": "vitest run tests/integration/http",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
     "prisma:migrate": "node scripts/migrate-local.mjs",

@@ -10,7 +10,7 @@
 | S2      | Les contrôleurs lisaient le pair TCP. Un intermédiaire faisait converger ses clients vers la même source de quota.                                                           | `NOT_RUN` pour la reproduction ciblée. Le mode direct était déjà exercé.                         |
 | S11     | Le compteur horaire de soumission précédait le cooldown et la vérification d’éligibilité.                                                                                    | `NOT_RUN` pour la reproduction ciblée. Le test historique vérifiait la consommation de ce quota. |
 
-La référence `pnpm check postgres` a passé 174 cas de persistance et 144 cas HTTP sur PostgreSQL 18.7 jetable. La simulation PostgreSQL 16 et les campagnes historiques 6B gardent leur portée d’origine. La copie versionnée de l’audit Claude correspond à l’empreinte du contre-audit. L’original joint à la conversation précédente était absent des sources accessibles à cette exécution. [Audit Claude versionné](../audits/2026-12-04/audit-claude.md) · [Contre-audit et rapprochement avec l’original](../audits/2026-12-04/contre-audit-fondations.md#périmètre-et-provenance)
+La référence `pnpm check postgres` a passé 174 cas de persistance et 144 cas HTTP sur PostgreSQL 18.7 jetable. La simulation PostgreSQL 16 et les campagnes historiques 6B gardent leur portée d’origine. La copie versionnée de l’audit Claude correspond à l’empreinte du contre-audit. L’original joint à la conversation précédente était absent des sources accessibles à cette exécution. [Audit Claude versionné](../audits/README.md#revues-archivées) · [Contre-audit et rapprochement avec l’original](../audits/README.md#empreintes-du-rapport-claude)
 
 ## Admission, persistance et reprises
 
@@ -163,7 +163,7 @@ ChatGPT a vérifié la révision `8dba56a` et confirmé que seul le présent rap
 
 Le développeur a jugé le niveau de preuve suffisant pour accepter le lot avec les reproductions avant correction de S1, S2 et S11 classées `NOT_RUN`. L’arbitrage repose sur l’inspection des sources historiques, les causes ainsi confirmées, les tests discriminants PostgreSQL 18.7 et HTTP sur la version corrigée, les preuves sous concurrence et les deux verdicts `PASS` sur GitHub Actions pour `6a66dfb` (1 663 tests réussis). L’observation des trois comportements historiques à l’exécution reste hors des preuves acquises.
 
-À la clôture de J1-C, J1-D attendait l’autorisation explicite du développeur. Le lot a depuis été réalisé et accepté. [Acceptation de J1-D](j1-d-session-lifecycle.md#acceptation-définitive) · [Plan des lots](j1-foundations.md#5-lots-et-critères-dacceptation)
+À la clôture de J1-C, J1-D attendait l’autorisation explicite du développeur. Le lot a depuis été réalisé et accepté. [Acceptation de J1-D](j1-d-session-lifecycle.md#acceptation-définitive) · [Plan des lots](milestone-history.md#j1--authentification-et-disponibilité)
 
 ## Limites de la qualification
 
@@ -172,4 +172,4 @@ Le développeur a jugé le niveau de preuve suffisant pour accepter le lot avec 
 - La fermeture HTTP et l’expiration d’un bail PostgreSQL pendant une suspension réelle ont été vérifiées sur le login avec deux processus. L’ordonnancement de redémarrage et la charge soutenue du futur hébergement demandent leurs propres preuves.
 - La migration additive a été appliquée aux cibles jetables de qualification. Les évolutions de session et d’appareil de J1-D et la dérivation côté client de J1-E/F restent à leurs jalons. SEC-CRYPTO-002/003, les conditions de l’ADR-003 et le verrou métier iOS restent applicables.
 
-J1-C relève du commit J1-C/D/E défini dans le découpage définitif de J1. [Découpage des commits](j1-foundations.md#5-lots-et-critères-dacceptation)
+J1-C relève du commit J1-C/D/E défini dans le découpage définitif de J1. [Découpage des commits](milestone-history.md#j1--authentification-et-disponibilité)

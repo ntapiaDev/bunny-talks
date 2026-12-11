@@ -14,14 +14,14 @@ Pour démarrer ou reprendre l’environnement local :
 
 ```sh
 pnpm db:up
-pnpm --filter @bunny-talks/api prisma:generate
+pnpm workspace:prepare
 pnpm --filter @bunny-talks/api prisma:validate
 pnpm --filter @bunny-talks/api prisma:migrate
 ```
 
 `pnpm db:up` vérifie les URL, la configuration Compose résolue et l’identité du conteneur et du volume sélectionnés. Il attend le healthcheck, inspecte à nouveau la destination et teste les trois authentifications TCP. `docker compose config --quiet` vérifie la syntaxe mais ne détecte ni les valeurs d'exemple ni la cohérence des mots de passe avec les URL. Une commande Compose directe contourne cette prévalidation. Les variables déjà présentes dans le shell ont priorité. Les valeurs validées par Node sont transmises identiquement à la résolution et au démarrage Compose ; la comparaison tient compte du doublement des caractères `$` dans le JSON produit par Compose.
 
-Le superviseur, `db:up` et les vérifications Docker de la migration de qualification utilisent le socket WSL `unix:///var/run/docker.sock`. Les commandes directes refusent un `DOCKER_HOST` différent ou un `DOCKER_CONTEXT` autre que `default`. Le superviseur construit son environnement Docker filtré. [Priorité des variables Docker](https://docs.docker.com/reference/cli/docker/#environment-variables)
+`db:up`, les migrations gardées et la campagne PostgreSQL utilisent le socket WSL `unix:///var/run/docker.sock` et un environnement filtré. Ces commandes refusent un `DOCKER_HOST` différent ou un `DOCKER_CONTEXT` autre que `default`. [Priorité des variables Docker](https://docs.docker.com/reference/cli/docker/#environment-variables)
 
 Pour consulter l’état du projet Compose depuis la racine sans modifier les ressources, fournir explicitement le même fichier d’environnement, le même fichier Compose et le même nom de projet :
 
@@ -60,11 +60,12 @@ CREATE DATABASE ne peut pas être inclus dans une transaction classique : un éc
 `prisma:migrate` applique uniquement les migrations existantes via `migrate deploy`, après contrôle de la destination locale exacte : hôte `localhost`, `127.0.0.1` ou `[::1]`, port explicitement `15432`, base `bunny_talks`, rôle `bunny_dev`, sans paramètres ni fragment. La connexion serveur doit confirmer PostgreSQL 18.7, l'identité et les permissions attendues. Un port absent ou différent est refusé avant migration. Le CLI ouvre ses propres connexions : la séparation PostgreSQL reste indispensable. Ne pas utiliser `migrate reset` ou `migrate dev` sur des données à préserver. Relire les SQL en attente et sauvegarder avant une évolution : `migrate deploy` peut appliquer un SQL destructif. Les workflows non locaux doivent définir leur propre procédure revue et appeler explicitement Prisma ; le script local refuse les destinations distantes.
 
 ```sh
-pnpm --filter @bunny-talks/api test:persistence
-pnpm --filter @bunny-talks/api test:http
+pnpm workspace:prepare
+bash scripts/workspace.sh read pnpm --filter @bunny-talks/api test:persistence
+bash scripts/workspace.sh read pnpm --filter @bunny-talks/api test:http
 ```
 
-Les tests exigent une URL locale sans paramètres visant `bunny_talks_test`, avec `bunny_test`. Le contrôle serveur vérifie identité de session et rôle, version 18.7, absence de privilèges et d'appartenance et impossibilité de se connecter à dev. Le hook `onConnect` de pg est attendu avant de prêter chaque nouvelle connexion physique à Prisma ; ce contrôle ne garantit pas l'immuabilité des droits ou de l'état de session après ouverture. Aucun test ne doit changer de rôle ou de destination. Les schémas aléatoires restent les seules ressources nettoyées.
+Les deux suites utilisent les sorties préparées sous verrou partagé. Les tests exigent une URL locale sans paramètres visant `bunny_talks_test`, avec `bunny_test`. Le contrôle serveur vérifie identité de session et rôle, version 18.7, absence de privilèges et d'appartenance et impossibilité de se connecter à dev. Le hook `onConnect` de pg est attendu avant de prêter chaque nouvelle connexion physique à Prisma ; ce contrôle ne garantit pas l'immuabilité des droits ou de l'état de session après ouverture. Aucun test ne doit changer de rôle ou de destination. Les schémas aléatoires restent les seules ressources nettoyées.
 
 Après application des migrations initiales, pour qualifier SQL dans un conteneur explicitement jetable marqué `bunny45a=temporary`, avec exactement un volume inscriptible préfixé `bunny45a-`, monté sur `/var/lib/postgresql` sans montage superposé :
 
@@ -81,13 +82,13 @@ docker pull postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a
 pnpm check postgres
 ```
 
-Depuis la racine du dépôt sous WSL, prévoir l’image locale PostgreSQL 18.7 au digest indiqué, l’accès au socket Docker local avec le contexte par défaut, un store pnpm déjà alimenté et le moteur de schéma Prisma correspondant au lockfile et à la plateforme. Prévoir environ 470 Mio sur le disque Linux pour la copie préparée, plus l’espace de compilation et du volume jetable. Le pilote installe hors ligne en mode `copy` dans un répertoire privé, avec ses propres liens, client Prisma et sorties compilées. Il génère les identifiants factices, vérifie le projet, le volume, la publication locale et les droits, puis exécute les migrations, le qualificateur SQL, la persistance, HTTP et les contrôles finaux.
+Pour une campagne locale exceptionnelle, préparer un checkout isolé, sans fichier `.env` local, avec `pnpm install --frozen-lockfile --ignore-scripts` et le moteur Prisma correspondant à la plateforme. Employer le socket Docker local avec le contexte par défaut et l’image au digest indiqué. La préparation, les migrations et les tests utilisent ce checkout selon la même recette qu’en CI. Le pilote génère les identifiants factices, vérifie le projet, le volume, la publication locale et les droits, puis exécute les migrations, le qualificateur SQL, la persistance, HTTP et les contrôles finaux.
 
 Les migrations et contrôles sur la cible jetable transmettent leurs sorties et erreurs au terminal. Les sous-processus de la campagne reçoivent uniquement l’environnement requis par leur phase.
 
-Le processus PostgreSQL dans le conteneur doit pouvoir parcourir le dossier public `local-init` et lire ses scripts via le montage en lecture seule. La campagne acceptée utilise l’UID 999 et des répertoires de scripts en `0755`. Un `umask 077` hérité peut créer ces répertoires en `0700` pour l’utilisateur WSL et empêcher le démarrage. Depuis un shell plus restrictif, limiter l’ajustement à la commande avec `(umask 022; pnpm check postgres)`. Le lanceur protège la copie privée en `0700` et le fichier d’identifiants de campagne en `0600`. Les fichiers d’environnement permanents conservent leurs permissions. [Constat et vérification](../audits/mobile-structural-audit.md#échecs-conservés-et-corrections)
+Le processus PostgreSQL dans le conteneur doit pouvoir parcourir le dossier public `local-init` et lire ses scripts via le montage en lecture seule. La campagne acceptée utilise l’UID 999 et des répertoires de scripts en `0755`. Vérifier ces permissions lors de la préparation du checkout. Le lanceur crée son répertoire temporaire en `0700` et son fichier d’identifiants en `0600`. Les fichiers d’environnement permanents conservent leurs permissions. [Constat et vérification](../audits/README.md#revues-archivées)
 
-En fin d’exécution ou après `Ctrl+C`, le lanceur attend l’arrêt de ses processus et retire les ressources dont l’identité est encore vérifiée. Si Docker ne confirme pas une mutation ou si l’identité a changé, conserver le répertoire privé et examiner le diagnostic avant tout retrait ciblé. Les profils permanents sur 15432 et 15433 conservent leurs propres gardes. [Vérifications opérationnelles](../audits/mobile-structural-audit.md#implémentation-et-vérifications-postgresql)
+Chaque phase SQL ou Vitest s’exécute dans son propre groupe Linux, avec une échéance de quatre minutes. La vérification de version Prisma en arrière-plan est désactivée pour la génération et les migrations de la campagne. Sur interruption, échéance ou sortie du lanceur laissant des membres actifs, le pilote termine le groupe avant le nettoyage Docker. Le contrôle porte sur les membres de ce groupe. Si sa disparition est incertaine, si Docker ne confirme pas une mutation ou si l’identité a changé, le pilote conserve les ressources et le diagnostic pour inspection. Un arrêt forcé du pilote lui-même peut aussi laisser les ressources jetables en place. Les profils permanents sur 15432 et 15433 conservent leurs propres gardes. [Vérifications opérationnelles historiques](../audits/README.md#revues-archivées)
 
 ### Qualification Compose jetable
 

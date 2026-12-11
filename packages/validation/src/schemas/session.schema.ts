@@ -51,7 +51,7 @@ export const sessionCandidatesSchema = z
   );
 
 export const installationSchema = z.strictObject({ installation: installationTokenSchema });
-export const sessionRotationProofSchema = installationSchema.extend({
+const sessionRotationProofSchema = installationSchema.extend({
   refresh: refreshTokenSchema,
   generation,
 });

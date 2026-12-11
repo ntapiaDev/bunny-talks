@@ -192,27 +192,12 @@ importers:
       '@bunny-talks/open-e2ee-14-4':
         specifier: npm:@open-e2ee/signal-protocol-sdk@14.4.0
         version: '@open-e2ee/signal-protocol-sdk@14.4.0(better-sqlite3-multiple-ciphers@13.0.3)(expo-constants@57.0.24(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3)))(expo-secure-store@57.0.4(expo@57.0.25))(expo-sqlite@57.0.3(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(expo@57.0.25)(react-native@0.86.3(@babel/core@7.29.13)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)'
-      '@noble/ciphers':
-        specifier: 2.4.0
-        version: 2.4.0
-      '@noble/hashes':
-        specifier: 2.4.0
-        version: 2.4.0
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
       better-sqlite3-multiple-ciphers:
         specifier: 13.0.3
         version: 13.0.3
-      canonicalize:
-        specifier: 5.0.0
-        version: 5.0.0
-      json-canonicalize:
-        specifier: 3.0.1
-        version: 3.0.1
-      jsonc-parser:
-        specifier: 3.3.1
-        version: 3.3.1
 
   packages/validation:
     dependencies:
@@ -2631,10 +2616,6 @@ packages:
     resolution: {integrity: sha512-/sM3dO2FOzXjKQhJuo0Q173wf2KOo8t4I8vHy6lF9poUp7bKT0/NHE8fPX23PwfhnykfqnC2xRxOnVw5XuGIaA==}
     engines: {node: '>=6'}
     hasBin: true
-
-  json-canonicalize@3.0.1:
-    resolution: {integrity: sha512-xEzkTucfHhDooWOSMOvrlll9oTk6/mXZIerF2DFWA2chHZsnc2zrmAKjVOyDbSYHr0e3Djx9F89nZ3U2Bn+lSw==}
-    engines: {node: '>=8.5'}
 
   json-schema-traverse@0.4.1:
     resolution: {integrity: sha512-xbbCH5dCYU5T8LcEhhuh7HJ88HXuW3qsI3Y0zOZFKfZEHcpWiHU/Jxzk629Brsab/mMiHQti9wMP+845RPe3Vg==}
@@ -6710,8 +6691,6 @@ snapshots:
   jsc-safe-url@0.2.4: {}
 
   jsesc@3.1.0: {}
-
-  json-canonicalize@3.0.1: {}
 
   json-schema-traverse@0.4.1: {}
 

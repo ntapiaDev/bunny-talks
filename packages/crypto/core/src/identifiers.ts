@@ -40,13 +40,3 @@ export function createDeviceId(value: string): DeviceId {
 export function createIdentityId(value: string): IdentityId {
   return createIdentifier(value, 'IdentityId');
 }
-
-/** Creates a validated cryptographic key identifier. */
-export function createKeyId(value: string): KeyId {
-  return createIdentifier(value, 'KeyId');
-}
-
-/** Creates a validated encrypted archive identifier. */
-export function createArchiveId(value: string): ArchiveId {
-  return createIdentifier(value, 'ArchiveId');
-}

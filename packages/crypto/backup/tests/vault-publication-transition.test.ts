@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  classifyVaultOperationReplay,
-  evaluateInitialVaultPublication,
-  evaluatePasswordVaultTransition,
-} from '../src/index.js';
+import { evaluateInitialVaultPublication, evaluatePasswordVaultTransition } from '../src/index.js';
 import vector from './fixtures/account-vault-v1.json' with { type: 'json' };
 const bytes = (s: string) => new TextEncoder().encode(s);
 const cas = { storageRevision: '1', credentialRevision: '1' };
@@ -152,38 +148,5 @@ describe('vault publication transitions', () => {
     expect(
       evaluatePasswordVaultTransition(exhausted, exhausted, vector.context, cas, cas),
     ).toMatchObject({ code: 'INVALID_TRANSITION' });
-  });
-  it('distinguishes missing, replay, rejection and different request without returning secrets', () => {
-    const identity = {
-      account: 'a',
-      operationId: 'id',
-      kind: 'initial-publication' as const,
-      expectedStorageRevision: null,
-      expectedCredentialRevision: '1',
-      fingerprint: 'protected',
-    };
-    expect(classifyVaultOperationReplay(identity, null)).toBe('unknown');
-    expect(
-      classifyVaultOperationReplay(
-        { ...identity, expectedCredentialRevision: '2' },
-        { identity, status: 'committed' },
-      ),
-    ).toBe('mismatch');
-    expect(classifyVaultOperationReplay(identity, { identity, status: 'committed' })).toBe(
-      'committed',
-    );
-    expect(
-      classifyVaultOperationReplay(identity, {
-        identity,
-        status: 'rejected',
-        code: 'VERSION_CONFLICT',
-      }),
-    ).toBe('rejected');
-    expect(
-      classifyVaultOperationReplay(
-        { ...identity, fingerprint: 'other' },
-        { identity, status: 'committed' },
-      ),
-    ).toBe('mismatch');
   });
 });

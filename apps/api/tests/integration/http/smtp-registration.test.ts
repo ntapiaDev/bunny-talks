@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import type { AddressInfo, Socket } from 'node:net';
@@ -9,6 +10,7 @@ import process from 'node:process';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { SMTPServer } from 'smtp-server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { credentialDescriptorSchema } from '@bunny-talks/validation';
 import { loadLocalEnv } from '../../../scripts/local-env.mjs';
 import {
   PostgresEmailRegistration,
@@ -17,7 +19,7 @@ import {
 import { PostgresRegistrationLimits } from '../../../src/auth/registration/postgres-registration-limits.js';
 import { SmtpRegistrationEmail } from '../../../src/auth/registration/smtp-registration-email.js';
 import { generateOpaqueToken } from '../../../src/auth/sessions/session-token.js';
-import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
+import { expectTracedRequests, safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { createTestDatabase } from '../../support/postgres-test-database.js';
 import {
   preparedRegistration,
@@ -72,12 +74,13 @@ describe('real SMTP adapter protocol over verified TLS', () => {
       rejectData?: boolean;
       hangData?: boolean;
       disableStartTls?: boolean;
-      rejectRecipient?: boolean;
+      recipientRefusedCode?: number;
       timeoutMs?: number;
     } = {},
   ) {
     const received: { from: string; to: string[]; data: string }[] = [];
     let authentications = 0;
+    const commands = { recipients: 0, data: 0 };
     const server = new SMTPServer({
       secure,
       key,
@@ -95,13 +98,17 @@ describe('real SMTP adapter protocol over verified TLS', () => {
         );
       },
       onRcptTo(_address, _session, callback) {
+        commands.recipients++;
         callback(
-          options.rejectRecipient
-            ? Object.assign(new Error('Fixture rejection'), { responseCode: 550 })
+          options.recipientRefusedCode
+            ? Object.assign(new Error('Fixture rejection'), {
+                responseCode: options.recipientRefusedCode,
+              })
             : undefined,
         );
       },
       onData(stream, session, callback) {
+        commands.data++;
         let data = '';
         stream.setEncoding('utf8');
         stream.on('data', (chunk: string) => {
@@ -137,11 +144,13 @@ describe('real SMTP adapter protocol over verified TLS', () => {
       close: () => new Promise<void>((resolve) => server.close(() => resolve())),
       port,
       authentications: () => authentications,
+      commands,
     };
   }
   it('distinguishes rejection before DATA from an uncertain submission in real SMTP and PostgreSQL', async () => {
     const db = await createTestDatabase();
-    const rejected = await fixture(true, { rejectRecipient: true });
+    const refusal = { recipientRefusedCode: 450 };
+    const rejected = await fixture(true, refusal);
     const interrupted = await fixture(true, { hangData: true, timeoutMs: 1000 });
     try {
       const client = db.createClient();
@@ -164,26 +173,44 @@ describe('real SMTP adapter protocol over verified TLS', () => {
       await expect(first.requestVerification(registrationRequest(refused))).rejects.toBeInstanceOf(
         SmtpNotSubmittedError,
       );
+      await first.requestVerification(registrationRequest(refused)); // Explicit retry during cooldown.
       await expect(
         second.requestVerification(registrationRequest(uncertain, installation)),
       ).rejects.toThrow('DELIVERY_UNAVAILABLE');
-      expect(rejected.received).toHaveLength(0);
-      expect(interrupted.received).toHaveLength(1);
       await second.requestVerification(registrationRequest(uncertain, installation));
+      expect(rejected.commands).toEqual({ recipients: 1, data: 0 });
+      expect(rejected.received).toHaveLength(0);
+      expect(interrupted.commands).toEqual({ recipients: 1, data: 1 });
       expect(interrupted.received).toHaveLength(1);
-      const states = await client.emailRegistration.findMany({
-        orderBy: { canonical: 'asc' },
-        select: { submissionState: true },
-      });
-      expect(states.map(({ submissionState }) => submissionState)).toEqual([
-        'not_submitted',
-        'uncertain',
-      ]);
       expect(
-        await client.registrationBudget.count({
-          where: { expiresAt: { gt: new Date(Date.now() + 1800000) } },
+        await client.emailRegistration.findMany({
+          orderBy: { canonical: 'asc' },
+          select: { canonical: true, submissionState: true },
         }),
-      ).toBe(3);
+      ).toEqual([
+        { canonical: refused, submissionState: 'not_submitted' },
+        { canonical: uncertain, submissionState: 'uncertain' },
+      ]);
+      expect(await client.account.count()).toBe(0);
+      for (const address of [refused, uncertain]) {
+        for (const scope of ['email-cooldown', 'email-attempt-hour', 'email-hour']) {
+          const key = createHmac('sha256', config.hmacKey)
+            .update(`${scope}\0${address}`)
+            .digest('hex');
+          const budget = await client.registrationBudget.findUnique({ where: { key } });
+          if (scope === 'email-hour' && address === refused) expect(budget).toBeNull();
+          else expect(budget?.hits).toBe(1);
+        }
+      }
+      refusal.recipientRefusedCode = 550;
+      await expect(
+        rejected.adapter.submitVerification({
+          to: refused,
+          token: generateOpaqueToken('e1').token,
+          expiresAt: new Date(Date.now() + 60000),
+        }),
+      ).rejects.toBeInstanceOf(SmtpNotSubmittedError);
+      expect(rejected.commands).toEqual({ recipients: 2, data: 0 });
       const token = interrupted.received[0]!.data.replace(/=\r\n/g, '').match(
         /e1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/,
       )?.[0];
@@ -348,76 +375,95 @@ describe('real SMTP adapter protocol over verified TLS', () => {
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       },
     );
-    let output = '';
+    let stdout = '';
+    let stderr = '';
     child.stdout!.on('data', (chunk) => {
-      output += String(chunk);
+      stdout += String(chunk);
     });
     child.stderr!.on('data', (chunk) => {
-      output += String(chunk);
+      stderr += String(chunk);
     });
+    const closed = once(child, 'close');
     try {
       const [message] = await once(child, 'message', { signal: AbortSignal.timeout(10000) });
       const base = (message as { url: string }).url;
       const email = 'Compiled+SMTP@example.com';
       const installation = registrationInstallation();
-      const response = await fetch(`${base}/v1/auth/registration/request`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(registrationRequest(email, installation)),
-      });
+      const post = (action: string, body: unknown) =>
+        fetch(`${base}/v1/auth/registration/${action}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      const response = await post('request', registrationRequest(email, installation));
       expect(response.status).toBe(202);
       expect(await response.json()).toEqual({ status: 'accepted' });
       expect(f.received).toHaveLength(1);
-      const invalid = await fetch(`${base}/v1/auth/registration/prepare`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email,
-          token: 'invalid',
-          installation: installation.installation,
-        }),
+      const tokenIn = (message: { data: string }) =>
+        message.data.replace(/=\r\n/g, '').match(/e1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/)?.[0];
+      const token = tokenIn(f.received[0]!);
+      if (!token) throw new Error('Verification token missing in SMTP message');
+      const proof = { email, token, installation: installation.installation };
+      const input = await preparedRegistration(
+        {
+          async prepare(proof) {
+            const prepared = await post('prepare', proof);
+            expect(prepared.status).toBe(200);
+            return credentialDescriptorSchema.parse(await prepared.json());
+          },
+        },
+        proof,
+      );
+      const completed = await post('complete', input);
+      expect(completed.status).toBe(200);
+      expect(await completed.json()).toEqual({ status: 'account-created' });
+      const persisted = await db.createClient().emailRegistration.findUniqueOrThrow({
+        where: { operationId: input.operationId },
+        include: { account: { include: { credential: true } } },
       });
-      expect(invalid.status).toBe(400);
-      expect(await invalid.json()).toEqual({ error: { code: 'INVALID_VERIFICATION' } });
+      expect(persisted).toMatchObject({
+        canonical: email.toLowerCase(),
+        submissionState: 'accepted',
+        completedAt: expect.any(Date),
+      });
+      const verifier = persisted.account?.credential?.verifier;
+      if (!verifier?.startsWith('$argon2id$')) throw new Error('Credential verifier missing');
       delivery.rejectData = true;
-      const uncertain = await fetch(`${base}/v1/auth/registration/request`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(registrationRequest('Uncertain+SMTP@example.com')),
-      });
+      const uncertain = await post('request', registrationRequest('Uncertain+SMTP@example.com'));
       expect(uncertain.status).toBe(202);
       expect(await uncertain.json()).toEqual({ status: 'accepted' });
       expect(f.received).toHaveLength(2);
-      const exit = once(child, 'exit', { signal: AbortSignal.timeout(10000) });
+      const uncertainToken = tokenIn(f.received[1]!);
+      if (!uncertainToken) throw new Error('Verification token missing after DATA');
       child.send('stop');
-      const [code] = await exit;
+      const [code] = await closed;
       expect(code).toBe(0);
-      const tokens = f.received.map(
-        (message) =>
-          message.data.replace(/=\r\n/g, '').match(/e1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/)?.[0],
-      );
-      expect(tokens.every(Boolean)).toBe(true);
-      const rows = safeDiagnosticOutput(output, [
-        'Compiled+SMTP@example.com',
+      const rows = safeDiagnosticOutput(stdout + stderr, [
+        email,
+        email.toLowerCase(),
         'Uncertain+SMTP@example.com',
+        'uncertain+smtp@example.com',
         'fixture-only',
         installation.installation,
+        installation.installationCommitment,
+        input.credentialSecret,
+        verifier,
         'DATA rejected fixture',
         'c'.repeat(64),
-        ...tokens.map((token) => token!),
+        token,
+        uncertainToken,
       ]);
-      const failed = rows.find((row) => row.event === 'smtp.error');
-      expect(failed).toMatchObject({
-        phase: 'submission',
-        reason: 'uncertain',
-        route: 'registration',
-      });
+      expectTracedRequests(rows, 'registration', [202, 200, 200, 202]);
+      const acknowledgement = rows.findLast(
+        (row) => row.event === 'http.request' && row.route === 'registration',
+      );
       expect(rows).toContainEqual(
         expect.objectContaining({
-          event: 'http.request',
-          status: 202,
-          result: 'success',
-          requestId: failed?.requestId,
+          event: 'smtp.error',
+          phase: 'submission',
+          reason: 'uncertain',
+          route: 'registration',
+          requestId: acknowledgement?.requestId,
         }),
       );
     } finally {

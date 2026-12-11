@@ -23,7 +23,7 @@ import { PostgresBootstrapLimits } from '../../../src/vault/bootstrap/postgres-b
 import { PostgresInitialDeviceBootstrap } from '../../../src/vault/bootstrap/postgres-initial-device-bootstrap.js';
 import { publicationDigest } from '../../../src/vault/publication-digest.js';
 import { bootstrapMaxBodyBytes } from '../../../src/vault/vault.module.js';
-import { safeDiagnosticOutput } from '../../support/diagnostic-output.js';
+import { expectTracedRequests, safeDiagnosticOutput } from '../../support/diagnostic-output.js';
 import { expectKnownLengthResponse } from '../../support/known-length-response.js';
 import {
   fixtureCredential,
@@ -53,10 +53,6 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
   let client: PrismaClient;
   let app: NestExpressApplication;
   let base: string;
-  const logs: string[] = [];
-  const secrets: string[] = [];
-  let stdout: ReturnType<typeof vi.spyOn>;
-  let stderr: ReturnType<typeof vi.spyOn>;
 
   async function application(bootstrap = bootstrapTestConfig()) {
     const instance = await createHttpApplication({
@@ -76,20 +72,6 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     }
   }
   beforeAll(async () => {
-    const out = process.stdout.write.bind(process.stdout);
-    const err = process.stderr.write.bind(process.stderr);
-    stdout = vi
-      .spyOn(process.stdout, 'write')
-      .mockImplementation((...args: Parameters<typeof process.stdout.write>) => {
-        logs.push(String(args[0]));
-        return out(...args);
-      });
-    stderr = vi
-      .spyOn(process.stderr, 'write')
-      .mockImplementation((...args: Parameters<typeof process.stderr.write>) => {
-        logs.push(String(args[0]));
-        return err(...args);
-      });
     db = await createTestDatabase();
     client = db.createClient();
     app = await application();
@@ -103,13 +85,8 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     await client.loginLease.deleteMany();
   });
   afterAll(async () => {
-    try {
-      await app?.close();
-      await db?.dispose();
-    } finally {
-      stdout?.mockRestore();
-      stderr?.mockRestore();
-    }
+    await app?.close().finally(() => db?.dispose());
+    if (!app) await db?.dispose();
   });
   async function post(body: unknown, token?: string, suffix = '', origin = base) {
     return fetch(`${origin}${path}${suffix}`, {
@@ -144,7 +121,6 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     expect(response.status).toBe(201);
     const result = sessionIssueReceiptSchema.parse(await response.json());
     expect(result.session.deviceState).toBe('pending');
-    secrets.push(prepared.installation, prepared.candidates.refresh, prepared.candidates.access);
     return { ...result, ...prepared, sessionToken: prepared.candidates.access };
   }
   async function fixture(size = 32) {
@@ -156,7 +132,6 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
       session.session.sessionId,
       size,
     );
-    secrets.push(body.credentialSecret, body.request.publicationBase64Url);
     return { account, ...session, body };
   }
   const receipt = (body: Input) => ({
@@ -274,12 +249,6 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     const original = sessionIssueReceiptSchema.parse(await credentials.json());
     const sessionId = original.session.sessionId;
     const body = await clientBootstrapInput(account, input.installation, sessionId, 32);
-    secrets.push(
-      input.installation,
-      input.candidates.access,
-      input.candidates.refresh,
-      body.credentialSecret,
-    );
     const before = await client.session.findUniqueOrThrow({ where: { id: sessionId } });
     const committed = await result(await post(body, input.candidates.access), 200, {
       status: 'committed',
@@ -291,7 +260,6 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
       data: { expiresAt: new Date(Date.now() + 30_000) },
     });
     const candidates = createCandidates();
-    secrets.push(candidates.access, candidates.refresh);
     const rotation = await fetch(`${base}/v1/session/renew`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -954,16 +922,17 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let output = '';
+    let stdout = '';
+    let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
+      stdout += chunk.toString();
     });
     child.stderr.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
+      stderr += chunk.toString();
     });
-    const exited = once(child, 'exit');
-    const origin = `http://127.0.0.1:${port}`;
+    const exited = once(child, 'close');
     try {
+      const origin = `http://127.0.0.1:${port}`;
       let ready = false;
       for (let i = 0; i < 150 && child.exitCode === null; i++) {
         try {
@@ -976,7 +945,7 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
         }
         await delay(20);
       }
-      expect(ready).toBe(true);
+      expect(ready, 'Compiled bootstrap listener did not become ready').toBe(true);
       await result(await post(f.body, f.sessionToken, '', origin), 200, { status: 'committed' });
       await result(await post(receipt(f.body), f.sessionToken, '/receipt', origin), 200, {
         status: 'committed',
@@ -988,15 +957,21 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
           throw new Error('ESM bootstrap server did not stop');
         }),
       ]);
-      expect(
-        safeDiagnosticOutput(output, [...secrets, f.sessionToken, 'd'.repeat(64), 'e'.repeat(64)]),
-      ).toContainEqual(
-        expect.objectContaining({
-          event: 'http.request_started',
-          level: 'TRACE',
-          route: 'bootstrap',
-        }),
-      );
+      const { verifier } = await client.passwordCredential.findUniqueOrThrow({
+        where: { accountId: f.account.accountId },
+      });
+      expect(verifier).toMatch(/^\$argon2id\$/);
+      const rows = safeDiagnosticOutput(stdout + stderr, [
+        f.body.credentialSecret,
+        f.body.request.publicationBase64Url,
+        f.body.installation,
+        f.sessionToken,
+        f.sessionToken.slice(-43),
+        verifier,
+        'd'.repeat(64),
+        'e'.repeat(64),
+      ]);
+      expectTracedRequests(rows, 'bootstrap', [200, 200]);
       await expect(fetch(`${origin}/health/live`)).rejects.toThrow();
     } finally {
       if (child.exitCode === null && child.signalCode === null) {
@@ -1005,15 +980,6 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
       }
     }
   }, 15000);
-  it('emits no password, bearer, ciphertext, PHC or HMAC keys in application output', async () => {
-    const verifiers = await client.passwordCredential.findMany({ select: { verifier: true } });
-    const captured = logs.join('');
-    expect(
-      [...secrets, ...verifiers.map((v) => v.verifier), 'd'.repeat(64), 'e'.repeat(64)].every(
-        (secret) => !captured.includes(secret),
-      ),
-    ).toBe(true);
-  });
   it('disconnects its sole pool exactly once with no remaining backend connections', async () => {
     const isolated = await application();
     const owner = isolated.get(Database);

@@ -5,13 +5,6 @@ const standard = appJson.expo as ExpoConfig;
 
 export default function getAppConfig(): ExpoConfig {
   const profile = process.env.BUNNY_CRYPTO_QUALIFICATION;
-  if (
-    process.env.BUNNY_CRYPTO_HISTORICAL_REQUALIFICATION !== undefined ||
-    process.env.BUNNY_CRYPTO_HISTORICAL_ENTRY !== undefined
-  ) {
-    throw new Error('The historical crypto qualification profile has been retired');
-  }
-
   const publicProfile = process.env.EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION;
   const iosInitialization = process.env.BUNNY_IOS_INITIALIZATION;
   if (
@@ -46,7 +39,6 @@ export default function getAppConfig(): ExpoConfig {
   }
   return {
     ...standard,
-    android: { ...standard.android, package: 'fr.bunnytalks.mobile.cryptoqualification' },
     ios: { ...standard.ios, bundleIdentifier: 'fr.bunnytalks.mobile.cryptoqualification' },
   };
 }

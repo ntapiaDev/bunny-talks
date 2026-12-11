@@ -125,18 +125,11 @@ Paramètres d’URL reconnus : `schema`, `sslmode`, `sslrootcert`, `sslcert`, `s
 Depuis la racine du dépôt :
 
 ```sh
-pnpm --filter @bunny-talks/api prisma:validate
-pnpm --filter @bunny-talks/api prisma:generate
-pnpm --filter @bunny-talks/api... build
-pnpm --filter @bunny-talks/api dev
-# Exécution du build déjà préparé :
-pnpm --filter @bunny-talks/api start
-# Suites avec TEST_DATABASE_URL injectée vers la base dédiée locale :
-pnpm --filter @bunny-talks/api test:http
-pnpm --filter @bunny-talks/api test:persistence
+pnpm workspace:prepare
+pnpm dev:api
 ```
 
-`dev` compile l’API puis démarre le même serveur que `start`, sans rechargement automatique : relancer après modification. Les packages partagés doivent être construits préalablement comme ci-dessus. Les migrations sont déployées séparément, selon les procédures existantes ; le démarrage n’effectue aucune migration et ne crée aucun compte. Les tests unitaires restent dans `pnpm test`, sans PostgreSQL. `test:http` construit l’API pour tester aussi son point d’entrée compilé. Les fixtures PostgreSQL conservent le refus des bases autres que `bunny_talks_test` locales, l’exigence 18.7 et les schémas aléatoires supprimables uniquement par leur propriétaire de test.
+Après modification des sources compilées, arrêter l’API avant de préparer à nouveau les sorties. Le démarrage laisse la migration et la création des comptes aux procédures dédiées. Les tests unitaires restent dans `pnpm test`, sans PostgreSQL. `pnpm check postgres` exerce également le point d’entrée compilé. Les fixtures conservent le refus des bases autres que `bunny_talks_test` locales, l’exigence 18.7 et les schémas aléatoires supprimables uniquement par leur propriétaire de test. [Développement local](local-development.md) · [Campagne PostgreSQL](postgresql-prisma-foundation.md#campagne-automatisée-postgresql)
 
 Le serveur local est en **HTTP clair**, sans TLS automatique. Le déploiement public prévu exige un reverse proxy avec terminaison HTTPS/TLS, accès direct au backend fermé, certificat valide, suppression/réécriture contrôlée des en-têtes de transfert, limites de requêtes et politique de journalisation sans secrets. Un saut HTTP local ne convient que dans un périmètre réseau effectivement protégé ; chiffrer les sauts traversant une frontière non fiable. `trust proxy` est explicitement `false` : `X-Forwarded-*` n’autorise aucun changement de confiance. Une future configuration devra nommer les proxys/adresses de confiance de manière restrictive et être testée suivant les [règles Express](https://expressjs.com/en/guide/behind-proxies/). Aucun chemin TLS public n’est validé ici.
 

@@ -22,7 +22,7 @@ const publication = z
       (value.length % 4 === 0 ||
         (value.length % 4 === 2 ? 'AQgw' : 'AEIMQUYcgkosw048').includes(value.at(-1)!)),
   );
-export const vaultCasSchema = z.strictObject({
+const vaultCasSchema = z.strictObject({
   storageRevision: databaseRevisionSchema,
   credentialRevision: databaseRevisionSchema,
 });

@@ -9,14 +9,6 @@ const config = getDefaultConfig(__dirname);
 // Use the ESM entry provided by the same installed package instead.
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (
-    platform === 'android' &&
-    process.env.BUNNY_CRYPTO_QUALIFICATION === 'initialization' &&
-    context.originModulePath === `${__dirname}/qualification/crypto/entry.tsx` &&
-    moduleName === './composition/App'
-  ) {
-    return context.resolveRequest(context, './composition/InitializationApp', platform);
-  }
-  if (
     (platform === 'android' || platform === 'ios') &&
     process.env.BUNNY_CRYPTO_QUALIFICATION === 'initialization' &&
     moduleName.startsWith('.') &&

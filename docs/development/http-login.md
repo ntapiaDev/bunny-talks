@@ -144,7 +144,7 @@ Alternatives écartées : appel direct de `createAfterAuthentication` après com
 
 ## Futur mobile et exposition publique
 
-Le client mobile doit utiliser HTTPS, un stockage natif sécurisé des tokens et une UX tenant compte des réponses perdues, quotas et appareils abandonnés. Une candidate expérimentale a depuis exercé la connexion et l’amorçage initial sur Android dans le [périmètre 3C3](native-argon2-qualification.md#validation-métier-de-la-candidate-consolidée--003-et-004). Perdre une session sur le même téléphone ne prouve pas une nouvelle possession de son ancien appareil : le protocole indépendant de reconnexion reste à concevoir.
+Le client mobile doit utiliser HTTPS, un stockage natif sécurisé des tokens et une UX tenant compte des réponses perdues, quotas et appareils abandonnés. Une candidate expérimentale a depuis exercé la connexion et l’amorçage initial sur Android dans le [périmètre 3C3](native-argon2-qualification.md). Perdre une session sur le même téléphone ne prouve pas une nouvelle possession de son ancien appareil : le protocole indépendant de reconnexion reste à concevoir.
 
 À l’étape 4.4C2B, l’amorçage 4.4B restait interne. Son [exposition HTTP en 4.4C3](http-initial-device-bootstrap.md) reprend les préconditions du premier appareil : session valide, mot de passe revérifié et publication initiale atomique, sans ancienne association d’amorçage réussie. Les appareils supplémentaires nécessitent leur parcours renforcé distinct avec approbation e-mail. `pending` ne donne accès qu’aux opérations explicitement permises ; `authorizedAt` ne prouve pas la possession E2EE.
 

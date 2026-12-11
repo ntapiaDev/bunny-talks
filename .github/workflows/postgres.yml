@@ -2,19 +2,18 @@ name: PostgreSQL integration
 
 on:
   pull_request:
-    branches: [feature/crypto, main]
-    paths-ignore:
-      - 'README.md'
-      - 'docs/**/*.md'
-      - 'apps/mobile/src/**/*.ts'
-      - 'apps/mobile/src/**/*.tsx'
-  push:
-    branches: [feature/crypto, main]
-    paths-ignore:
-      - 'README.md'
-      - 'docs/**/*.md'
-      - 'apps/mobile/src/**/*.ts'
-      - 'apps/mobile/src/**/*.tsx'
+    branches: [main]
+    paths:
+      - 'apps/api/**'
+      - 'packages/**'
+      - 'patches/**'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - 'tsconfig*.json'
+      - 'scripts/**'
+      - 'observability/postgres-observer.sql'
+      - '.github/workflows/postgres.yml'
   workflow_dispatch:
 
 permissions:
@@ -37,9 +36,9 @@ jobs:
         with:
           node-version: '24.22.3'
           cache: pnpm
-      - name: Prepare the locked dependency store and Prisma engine
+      - name: Install locked dependencies and resolve the Prisma engine
         run: |
-          pnpm --filter bunny-talks --filter '@bunny-talks/api...' install --frozen-lockfile --ignore-scripts
+          pnpm install --frozen-lockfile --ignore-scripts
           pnpm --filter @bunny-talks/api exec prisma --version
       - name: Load the pinned PostgreSQL 18.7 image
         run: docker pull postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328

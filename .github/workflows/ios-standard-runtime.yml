@@ -1,4 +1,4 @@
-name: Bunny Talks iOS standard runtime C1
+name: Bunny Talks iOS Release qualification
 
 on:
   workflow_dispatch:
@@ -15,6 +15,13 @@ on:
           - standard
           - crypto-synthetic
           - initialization
+      mode:
+        description: Build the Release or also run the selected observation
+        type: choice
+        default: build
+        options:
+          - build
+          - build-and-observe
 
 permissions:
   contents: read
@@ -35,6 +42,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       REVIEWED_SHA: ${{ inputs.reviewed_sha }}
       RUNTIME_PROFILE: ${{ inputs.profile }}
+      RUNTIME_MODE: ${{ inputs.mode }}
     steps:
       - name: Gate the reviewed revision
         run: test "$REVIEWED_SHA" = "$GITHUB_SHA"
@@ -66,12 +74,12 @@ jobs:
         id: cocoapods
         run: gem install cocoapods --version '1.17.0' --no-document
 
-      - name: Build and observe the selected Release
+      - name: Build the selected Release
         id: campaign
         if: steps.checkout.outputs.commit == github.sha
         env:
           CHECKED_OUT_SHA: ${{ steps.checkout.outputs.commit }}
-        run: exec python3 -IB apps/mobile/scripts/ios/run-ios-standard-runtime.py
+        run: exec python3 -IB apps/mobile/qualification/ios/run-ios-standard-runtime.py
 
       - name: Finalize the qualification report
         if: ${{ always() && steps.checkout.outcome == 'success' && steps.checkout.outputs.commit == github.sha }}
@@ -81,15 +89,24 @@ jobs:
           COCOAPODS_SETUP: ${{ steps.cocoapods.outcome }}
           CAMPAIGN: ${{ steps.campaign.outcome }}
           JOB_STATUS: ${{ job.status }}
-        run: exec python3 -IB apps/mobile/scripts/ios/run-ios-standard-runtime.py --finalize
+        run: exec python3 -IB apps/mobile/qualification/ios/run-ios-standard-runtime.py --finalize
 
       - name: Upload sanitized runtime evidence
-        if: always()
+        if: ${{ always() && steps.checkout.outcome == 'success' && steps.checkout.outputs.commit == github.sha }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.profile == 'initialization' && 'ios-initialization-j2' || inputs.profile == 'crypto-synthetic' && 'ios-crypto-synthetic-j2' || 'ios-standard-runtime-c1' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/bunny-ios-c1-proof/report.json
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the inspected Release candidate
+        if: ${{ always() && steps.campaign.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bunny-ios-c1-proof/candidate.tar
+          if-no-files-found: ${{ steps.campaign.outcome == 'success' && 'error' || 'warn' }}
           retention-days: 7
 
       - name: Upload runtime qualification diagnostics
@@ -101,7 +118,7 @@ jobs:
           path: |
             ${{ runner.temp }}/bunny-ios-c1-proof/diagnostics.txt
             ${{ runner.temp }}/bunny-ios-c1-proof/phase-diagnostics.txt
+            ${{ runner.temp }}/bunny-ios-c1-proof/crash.ips
             ${{ runner.temp }}/bunny-ios-c1-proof/release.json
-            ${{ runner.temp }}/bunny-ios-c1-proof/bundle.map
           if-no-files-found: ignore
           retention-days: 1

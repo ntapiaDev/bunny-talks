@@ -1,58 +1,43 @@
 # Environnement local Bunny Talks
 
-Dans un terminal Ubuntu/WSL, partir de la racine du dépôt avec Node 24 à partir de 24.7.0, pnpm 10.34.9 et les dépendances installées. Démarrer Docker Desktop et l’émulateur depuis Windows. Préparer `apps/api/.env` pour le standard ou le fichier privé `$HOME/.config/bunny-talks/qualification/api.env` pour la qualification. La [préparation PostgreSQL](postgresql-prisma-foundation.md) et les [prérequis du profil de qualification](mobile-qualification-prerequisites.md#3c2-b--procédure-opérationnelle-conservée) décrivent la création initiale, la génération Prisma et la migration gardée. Réexécuter la génération après une modification du schéma, puis appliquer les migrations explicitement après vérification de leur destination.
+Dans un terminal Ubuntu/WSL, partir de la racine du dépôt avec Node 24 à partir de 24.7.0, pnpm 10.34.9 et les dépendances installées. Démarrer Docker Desktop et l’émulateur depuis Windows. Préparer `apps/api/.env` pour le standard ou le fichier privé `$HOME/.config/bunny-talks/qualification/api.env` pour la qualification. La [préparation PostgreSQL](postgresql-prisma-foundation.md) et les [prérequis du profil de qualification](mobile-qualification-prerequisites.md#préparation-du-profil-de-qualification) décrivent la création initiale, la génération Prisma et la migration gardée. Réexécuter la génération après une modification du schéma, puis appliquer les migrations explicitement après vérification de leur destination.
 
 WSL et l’émulateur Windows restent le choix privilégié pour Metro, le design, les parcours utilisateur et le débogage interactif. GitHub Actions Linux est une option pour les compilations Android et les qualifications automatisées lourdes. Les machines macOS de Codemagic sont réservées en priorité aux besoins Apple. Les mesures représentatives de performances, mémoire, fluidité et énergie nécessitent des appareils physiques. [Mutualisation Android prévue en J2 bis](../product/roadmap.md#j2-bis--consolidation-technique-simplification-sécurité-résiduelle-et-optimisation-de-loutillage) · [Mesures physiques](technical-watchpoints.md#pv-08--profil-v1-et-mesures-sur-appareils-physiques)
 
 ## Démarrer et arrêter une session
 
-| Profil        | PostgreSQL sur loopback                                                                         | Application                                                | Services associés                                                          |
-| ------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Standard      | Projet `bunny-talks`, volume `bunny-talks_bunny_postgres_data`, port 15432                      | API HTTP loopback de `apps/api/.env`, port 3000 par défaut | Metro 8082 en mode dev client hors ligne                                   |
-| Qualification | Projet `bunny-talks-3c2-qualification`, volume `bunny-talks-3c2-qualification-data`, port 15433 | NestJS sur `https://127.0.0.1:30443` avec le fichier privé | SMTP TLS sur 2465 et boîte en mémoire sur `http://127.0.0.1:8025/messages` |
+Préparer les sorties depuis la racine avec `pnpm workspace:prepare` après installation des dépendances gelées. Démarrer PostgreSQL avec `pnpm db:up`. Exécuter les migrations nécessaires selon le [guide PostgreSQL](postgresql-prisma-foundation.md). Lancer `pnpm dev:api` et `pnpm dev:metro` dans deux terminaux. Chaque commande reste au premier plan et s’arrête par `Ctrl+C`. L’arrêt laisse PostgreSQL et ses données sous la responsabilité de Docker.
 
-```sh
-pnpm dev:up
-pnpm dev:status
-pnpm dev:down
+| Profil        | PostgreSQL                                                                                      | Services au premier plan                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Standard      | Projet `bunny-talks`, volume `bunny-talks_bunny_postgres_data`, port 15432                      | `pnpm dev:api` sur 127.0.0.1:3000 par défaut et `pnpm dev:metro` sur 127.0.0.1:8082                       |
+| Qualification | Projet `bunny-talks-3c2-qualification`, volume `bunny-talks-3c2-qualification-data`, port 15433 | `pnpm dev:smtp` sur 2465 et 8025, `pnpm dev:api --qualification` sur HTTPS 30443, Metro ponctuel sur 8083 |
 
-pnpm dev:up --qualification
-pnpm dev:status --qualification
-pnpm dev:down --qualification
-```
-
-Laisser `dev:up` au premier plan. Utiliser un autre terminal pour consulter l’état ou demander l’arrêt, ou faire `Ctrl-C` dans le terminal de supervision. Chaque commande cible le profil et le dépôt dont elle est lancée. Les deux profils peuvent tourner ensemble. Le superviseur lance ses processus avec un environnement filtré, vérifie la destination PostgreSQL avec `db:up` et attend les écouteurs qu’il a créés ainsi que leurs sondes applicatives. Un second démarrage du même profil retrouve le superviseur existant. Si un processus lancé à la main occupe un port, arrêter ce processus depuis son propre terminal avant de réessayer.
-
-Le démarrage vérifie les sorties du client Prisma et utilise le même relevé de fraîcheur que `pnpm check`. Si le client est périmé, exécuter `pnpm check` avant de redémarrer le profil. Le profil standard prépare aussi les packages consommés par Metro. Le profil HTTPS de qualification se limite à l’API et à ses dépendances. Le superviseur compile les sorties manquantes ou périmées lorsque les services qui les utilisent sont arrêtés. Les ports Metro 8082 et 8083 sont réservés, même quand les deux Metro sont arrêtés.
-
-Le garde lance chaque commande ponctuelle dans son propre groupe de processus et sa propre session Linux. Même après la disparition du superviseur, il conserve le verrou jusqu’à ce que le groupe de la commande ne contienne plus de processus vivant. Une nouvelle session attend que le verrou se libère. Un descendant qui quitte ce groupe ou cette session sort du périmètre du garde. Docker reste responsable des opérations reçues par son daemon et de la gestion des conteneurs et volumes PostgreSQL.
-
-`dev:down` et `Ctrl-C` arrêtent les services gérés par le superviseur. La boîte SMTP est vidée à l’arrêt. Les migrations, les tests, les installations et les builds mobiles sont des commandes distinctes.
-
-Ouvrir la boîte SMTP locale dans le navigateur à l’adresse `http://127.0.0.1:8025/messages`. Le corps des e-mails de vérification est affiché en texte brut décodé. Copier la ligne du jeton telle quelle. Actualiser la page après une nouvelle demande. La boîte reste en mémoire et suit le cycle du service de qualification.
+Sur le profil qualification, lire la boîte SMTP en mémoire à l’adresse <http://127.0.0.1:8025/messages>. Les deux profils utilisent des fichiers privés et des ports distincts. Vérifier le service qui intéresse le diagnostic à partir de ses sorties, de `/health/live`, de `/status` pour Metro ou de `docker compose ps` pour Compose. Un port occupé doit être libéré par le propriétaire du service. [Préparation du profil de qualification](mobile-qualification-prerequisites.md#préparation-du-profil-de-qualification)
 
 ## Vérifications quotidiennes et Metro Initialization
 
-```sh
-pnpm check
-pnpm dev:metro:initialization
-```
+`pnpm dev:api`, `pnpm dev:metro` et `pnpm check` utilisent les sorties préparées sous verrou partagé. `pnpm workspace:prepare`, `pnpm check all` et `pnpm check postgres` écrivent sous verrou exclusif. Ils invalident le témoin de préparation avant toute écriture. Après interruption ou modification d’un package, des dépendances, du schéma Prisma ou des sources API compilées, arrêter les lecteurs concernés et terminer `pnpm workspace:prepare` avant de redémarrer. Garder `.tmp/workspace.lock` en place tant qu’une commande peut le détenir.
 
-`pnpm check` vérifie que le plan de préparation couvre les workspaces déclarés par pnpm, prépare les sorties Prisma et les packages nécessaires, puis exécute TypeScript, ESLint et Prettier. Le relevé partagé compare le contenu des entrées, y compris les manifests amont, et des sorties. Si un service utilise un `dist` à remplacer, arrêter le service indiqué et attendre la fin de son processus avant de relancer `pnpm check`. Les vérifications peuvent tourner avec les services actifs lorsque les sorties sont fraîches. Les migrations et les sélections Vitest restent des opérations séparées.
+Les commandes internes `build`, `prisma:generate`, `start` et les suites pnpm filtrées ne prennent pas le verrou elles-mêmes. Utiliser la préparation publique pour écrire dans le checkout courant. Les suites `test:http` et `test:persistence` utilisent les sorties existantes. Pour les lancer ponctuellement sous verrou partagé, suivre la [procédure PostgreSQL](postgresql-prisma-foundation.md#migrations-et-tests).
 
-`pnpm dev:metro:initialization` ouvre le Metro de qualification en boucle locale sur 8083, au premier plan. Une configuration contradictoire, un port occupé ou une session encore en cours d’arrêt provoque un refus. Utiliser `Ctrl-C` pour l’arrêter. Les sorties restent protégées jusqu’à la fin du processus Metro, même si son port est déjà fermé. Le superviseur standard reste responsable de Metro 8082.
+`pnpm dev:metro --initialization` ouvre Expo sur 8083 en boucle locale avec le profil Initialization HTTPS. Fast Refresh s’applique aux sources mobiles sur le client compatible. Les modifications ordinaires des sources mobiles ne nécessitent aucune préparation des packages. Arrêter Metro par `Ctrl+C` avant de reconstruire les sorties partagées.
 
 ## Validation générale et PostgreSQL
 
-Les suites ciblées servent à vérifier les changements du quotidien. Les workflows Quality et PostgreSQL portent les campagnes générales quand leurs résultats couvrent la preuve attendue. Les conditions d’un passage exhaustif local figurent dans les [règles de vérification](../../AGENTS.md#tests-preuves-et-performances).
+Privilégier les suites ciblées au quotidien et les workflows hébergés pour les campagnes exhaustives. Pour un passage exceptionnel local, le développeur prépare un checkout propre et distinct, avec `pnpm install --frozen-lockfile --ignore-scripts`, les prérequis du workflow correspondant et aucun fichier `.env` local. Résoudre le moteur Prisma dans ce checkout avec `pnpm --filter @bunny-talks/api exec prisma --version` avant la campagne. `pnpm check all` et `pnpm check postgres` exécutent les mêmes phases en local et dans les workflows. Elles compilent dans le checkout préparé.
 
-`pnpm check all` installe le monorepo hors ligne dans une copie privée sur le disque Linux WSL. Prévoir un store pnpm déjà alimenté, le moteur Prisma compatible et environ 1 Gio pour la copie préparée, plus les sorties et fichiers temporaires du passage. La commande génère Prisma, compile les packages, lance les contrôles statiques et les suites du monorepo, puis compile et vérifie l’API ESM. Elle s’arrête au premier échec et indique les étapes omises.
-
-`pnpm check postgres` exécute séparément les suites de persistance et HTTP sur un PostgreSQL jetable, avec sa propre copie et ses propres sorties compilées. Attendre la fin de chaque commande avant d’entamer la suivante. Pour une campagne 6B, consigner le même état des sources pour les deux commandes et les recettes spécialisées. [Prérequis PostgreSQL](postgresql-prisma-foundation.md#campagne-automatisée-postgresql) · [Matrice 6B](../audits/mobile-structural-audit.md#matrice-proposée-pour-le-lot-6b)
+`pnpm check all` couvre les types, le lint, le format, les suites de workspace, l’API ESM, la configuration Compose de l’observabilité, les suites Python d’outillage et les vecteurs cryptographiques indépendants. Prévoir Docker Compose, Python 3, `python3-cryptography` et `libsodium23`. `pnpm check postgres` garde son PostgreSQL jetable, le précontrôle SQL et les suites de persistance et HTTP. [Préparation et garde PostgreSQL](postgresql-prisma-foundation.md#campagne-automatisée-postgresql)
 
 ## Supervision du profil standard
 
-`pnpm dev:up`, `pnpm dev:status` et `pnpm dev:down` pilotent aussi la supervision standard après son initialisation. Grafana est disponible sur <http://127.0.0.1:13001>. `pnpm dev:up --no-observability` coupe cette option pour la session. Le profil `--qualification` garde son API HTTPS, son PostgreSQL et son SMTP sans collecte par le projet standard. Le montage automatique WSL conserve les données entre les arrêts. [Montage durable](j1-b-quality-observability.md#préparer-le-montage-persistant-sous-wsl) · [Initialisation et tableaux de bord](j1-b-quality-observability.md#démarrer-et-vérifier)
+Démarrer les quatre services d’observabilité explicitement avec `pnpm dev:observe up` puis lancer l’API standard avec `pnpm dev:api --observe` pour activer son flux. `pnpm dev:observe ps` affiche les conteneurs. `pnpm dev:observe stop` arrête les conteneurs identifiés et conserve leurs données. [Montage durable, initialisation et tableaux de bord](j1-b-quality-observability.md#démarrer-et-vérifier)
+
+### Vérification courte de la session standard
+
+1. Avec les sorties prêtes et PostgreSQL standard disponible, lancer l’API et Metro dans leurs terminaux. Vérifier `/health/live` sur le port de l’API et `http://127.0.0.1:8082/status` pour Metro. Depuis la racine, `flock -xn .tmp/workspace.lock true` doit échouer quand l’un ou l’autre tourne et réussir après l’arrêt des deux, en l’absence d’une autre commande détentrice.
+2. Sur un client de développement déjà compatible, ouvrir le bundle de Metro. Lors d’une modification visuelle ordinaire et réversible, constater la mise à jour sans redémarrage de l’application. Revenir à l’état initial après l’observation.
+3. Si la pile est déjà provisionnée, vérifier ses quatre services avec `pnpm dev:observe ps`, puis ouvrir les quatre tableaux de bord. Avec `pnpm dev:api --observe`, observer des métriques fraîches après deux collectes et un log corrélé pour une requête locale sans données personnelles. Garder les services préexistants en place.
 
 ## CA durable et renouvellement
 
@@ -60,127 +45,113 @@ Avec le fichier privé de qualification déjà configuré, lancer une première 
 
 ```sh
 pnpm dev:tls init
-pnpm android:build initialization-https
+# Depuis le checkout de compilation préparé décrit ci-dessous
+pnpm android:build "$ANDROID_BUILD_CHECKOUT" initialization-https
 
 pnpm dev:tls renew
-pnpm dev:down --qualification
-pnpm dev:up --qualification
+# Arrêter l’API HTTPS et le SMTP dans leurs terminaux avant de les relancer.
+pnpm dev:smtp
+# Dans un autre terminal
+pnpm dev:api --qualification
 ```
 
 Le renouvellement vérifie la CA et sa clé, génère la paire serveur dans un nouveau répertoire privé et remplace atomiquement les trois références TLS d’`api.env`. Les identifiants PostgreSQL, valeurs HMAC et clés de reçu restent dans ce fichier. Le redémarrage charge la nouvelle paire. L’APK reste utilisable avec la même CA. Si la CA ou sa clé est perdue, invalide ou expirée, restaurer la paire ou décider explicitement de sa rotation. Une rotation demande un nouvel APK, son inspection et la revalidation des essais TLS avant tout parcours métier.
 
-La [fixture HTTPS historique](native-https-foundation.md#préparer-la-fixture-et-requalifier-android) conserve sa recette à sept jours. Pour les seuls essais négatifs qui doivent utiliser la CA durable, préparer une fixture dans un répertoire neuf sous `/tmp` et la lancer séparément. La fixture utilise une CA inconnue indépendante et un SAN incorrect signé par la CA durable.
-
-```sh
-BUNNY_FIXTURE_WORK="$(mktemp -d /tmp/bunny-tls-fixture.XXXXXXXX)"
-pnpm dev:tls negative "$BUNNY_FIXTURE_WORK/certs"
-cd apps/mobile
-BUNNY_HTTPS_STANDARD_JSON=1 FIXTURE_HOST=127.0.0.1 FIXTURE_PORT=29443 \
-  node --experimental-strip-types qualification/https/server.ts "$BUNNY_FIXTURE_WORK/certs"
-```
-
-Consigner les résultats assainis et supprimer le répertoire temporaire après les essais. Les certificats de la fixture ne servent qu’aux essais pour lesquels ils ont été émis.
-
 ## Construire un APK Android
 
-Le développeur contrôle l’arrêt de l’émulateur et des services avant compilation. Pour chaque build Android local qu’il souhaite confier à l’agent, donner une autorisation explicite pour ce build. Les modifications de configuration Windows, WSL, Gradle et Docker relèvent du développeur. La cause des plantages WSL signalés pendant des builds locaux reste indéterminée.
+Réutiliser le client Debug déjà installé tant que ses entrées natives restent compatibles. Pour une qualification embarquée, rapprocher le SHA producteur, le rapport de build et les empreintes construites et installées. Examiner les changements touchant le profil, sa CA, les réglages natifs et les sources mobiles et packages partagés. Une modification exclusivement iOS ou hôte ne demande pas de reconstruire l’APK si ces entrées restent compatibles. Vérifier la compatibilité fonctionnelle au moyen du scénario et du récepteur retenus. Pour chaque build local, le développeur autorise la compilation et contrôle l’arrêt des services et de l’émulateur. Exécuter un seul build local à la fois, depuis un terminal Ubuntu indépendant de VS Code. Utiliser JDK 17, SDK 36, Build Tools 36.0.0 et les NDK 27.0.12077973 et 27.1.12297006.
 
-Depuis un terminal Ubuntu indépendant de VS Code, avec le SDK Android 36, Build Tools 36.0.0 et le JDK 17. Conserver les NDK `27.0.12077973` (Expo SQLite) et `27.1.12297006` (React Native).
+Le développeur prépare un checkout de compilation distinct sur disque Linux, en WSL ou en CI Linux, sans fichiers `.env` locaux. Installer des dépendances privées à la première préparation. Répéter l’installation gelée si les dépendances ou les patches changent. Le pilote compare le lockfile installé à celui du checkout et refuse un checkout préparé pour le développement ou verrouillé par une session en cours.
 
 ```sh
-pnpm android:build standard
-pnpm android:build standard-release
-pnpm android:build synthetic
-pnpm android:build initialization
-pnpm android:build initialization-https
-pnpm android:build initialization-https --ca /chemin/absolu/ca-publique.pem
+cd "$ANDROID_BUILD_CHECKOUT"   # chemin absolu du checkout dédié
+pnpm install --frozen-lockfile --ignore-scripts \
+  --config.enable-global-virtual-store=false --config.package-import-method=clone-or-copy
 ```
 
-Gradle utilise deux workers par défaut et un daemon à usage unique si son lancement est nécessaire. Sur cet environnement WSL, privilégier `BUNNY_ANDROID_WORKERS=1 pnpm android:build initialization-https` lorsque les ressources sont contraintes. Le script affiche les sorties Expo et Gradle en direct. Le stage privé exclut l’injection d’`.env`. Le pilote inspecte le manifeste, les ressources, le ZIP et la signature avec les Build Tools. Pour HTTPS, il contrôle aussi Hermes, l’export `--dev false`, la politique réseau compilée et la CA publique incorporée. Il affiche le SHA-256 et les chemins de l’APK et du relevé. Les builds laissent l’installation et le lancement des services à l’utilisateur.
+Avant chaque build, le développeur écarte le précédent projet généré `apps/mobile/android` du checkout dédié après avoir vérifié son contenu et conservé les diagnostics nécessaires. Le pilote exige l’absence de ce répertoire. Expo Prebuild régénère le projet, puis Gradle et le codegen recréent leurs sorties locales dans ce projet. Si Expo Prebuild a modifié un manifeste, vérifier sa concordance avec la révision choisie et le lockfile avant le réemploi.
 
-Le pilote crée son répertoire de travail privé sous `$HOME/.cache/bunny-talks/android` sur le disque Linux WSL et le retire en fin d’exécution. Le staging prépare les dépendances compilées du mobile avec le plan Metro et vérifie leur fraîcheur de part et d’autre de la copie sous la garde existante. Il vérifie l’espace disponible après la préparation. Prévoir aussi de l’espace pour les sorties Gradle. Les dépendances sont copiées et les projets générés `apps/mobile/android` et `apps/mobile/ios` sont exclus. En mode autonome, `stage-android.sh` utilise le même emplacement par défaut et accepte un `TMPDIR` privé sur disque Linux. Le script rend le chemin du stage à l’appelant, qui en assure le nettoyage après usage.
+```sh
+BUNNY_ANDROID_WORKERS=1 pnpm android:build "$ANDROID_BUILD_CHECKOUT" standard
+```
 
-Le relevé `$HOME/.cache/bunny-talks/android/<profil>.apk.json` désigne l’APK inspecté par son nom relatif et son SHA-256. Le pilote alterne deux emplacements par profil et publie le relevé par renommage après l’APK correspondant. L’ancien relevé reste utilisable jusqu’au remplacement. Le chemin historique `<profil>.apk` reste disponible comme lien physique mis à jour en dernier. Après une interruption, se fier au relevé et à son SHA-256 pour identifier la candidate courante. Après un build réussi, deux APK au plus occupent de l’espace par profil, soit environ 150 Mio pour deux APK de 75 Mio. Le lien historique partage l’inode de la candidate courante et ne consomme pas une troisième copie. Pendant la publication, une copie de travail s’ajoute à ces deux emplacements. Ceux-ci sont réutilisés et ne constituent pas une archive. Conserver séparément les candidates de référence qui doivent survivre à la rotation.
+Sous le verrou du checkout, le pilote retire les anciens `dist` des cinq packages du graphe mobile, puis les recompile avant Expo Prebuild et Gradle. Garder `.tmp/workspace.lock` en place. Gradle utilise deux workers par défaut et `--no-daemon`. Garder un worker lorsque les ressources WSL sont contraintes.
 
-Le mode natif Debug pilote notamment le débogage Android. La compilation JavaScript décide de `__DEV__`. Le profil explicite `initialization` sélectionne l’entrée `qualification/crypto/entry.tsx` via Gradle et active le parcours hôte Android avec l’origine exacte de qualification même si `__DEV__` vaut `false`. L’entrée produit est `index.ts`. Pour la qualification Android, démarrer l’APK HTTPS avec son bundle embarqué. Pour un contrôle visuel des sources, suivre l’[essai Metro du banc Initialization](mobile-qualification-prerequisites.md#essai-visuel-metro-avec-lapk-existant). Le Development Build standard utilise Metro via ADB reverse sur 8082. L’APK standard `fr.bunnytalks.mobile` et le diagnostic `fr.bunnytalks.mobile.cryptoinitialization` s’installent et s’utilisent indépendamment, avec des espaces de stockage Android distincts. Les deux builds Initialization partagent l’identifiant du diagnostic.
+Après succès, conserver les candidates utiles avec leur relevé, le SDK, les clés de signature et la CA de référence, le store pnpm et le cache Gradle. Réutiliser l’installation privée tant que ses entrées restent compatibles. Gradle et le codegen peuvent aussi écrire dans les dépendances natives de ce checkout. Si une interruption laisse ces sorties dans un état incertain, conserver la première erreur et repartir d’une installation privée propre après avoir identifié les ressources concernées. Après une coupure WSL, vérifier que les processus du build sont arrêtés avant d’écarter le projet généré et un éventuel répertoire temporaire `.build.*` identifié sous le cache Android. Les candidates déjà publiées restent disponibles.
 
-Pour une intervention ADB manuelle, relever le serial de la session, vérifier l’état `device`, puis demander le nom avec `adb -s <serial> emu avd name`. Pour le diagnostic, vérifier le nom `Bunny_Talks_Qualification_API_37`, l’API 37 et l’ABI x86_64. Un serial tel que `emulator-5554` peut être réutilisé après redémarrage ou attribué à `Pixel_8`. Lors d’une qualification, extraire l’APK installé et comparer son SHA-256 à celui affiché par le build.
+| Profil                 | Usage                                                                                                                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `standard`             | Développement quotidien, application produit Debug x86_64 et JavaScript servi par Metro.                                                                                                                           |
+| `standard-release`     | Produit Release x86_64 avec Hermes embarqué pour inspection et preuve applicable à ce binaire.                                                                                                                     |
+| `initialization-https` | Candidate E, Debug x86_64, paquet de qualification distinct, Hermes embarqué et CA publique limitée à l’origine du banc. `--ca /chemin/absolu/ca-publique.pem` sélectionne une autre CA publique de qualification. |
+
+Le témoin intercontextes Argon2 conserve l’option `initialization-https --argon2-contexts` et les deux APK inspectés. [Preuve intercontextes](native-argon2-qualification.md#qualification-android-intercontextes-après-revue-de-dfff89a)
+
+Le chemin publié est `$HOME/.cache/bunny-talks/android/<profil>-<sha256>/app.apk`. `report.json` accompagne le même APK et indique le paquet, la variante, l’ABI, le signataire et les empreintes utiles. Pour le banc Argon2, le nom du dossier contient aussi le SHA-256 de `test.apk`. Conserver le relevé avec le binaire et rattacher la révision source au dossier de preuve. Après revue, conserver les candidates utiles et les preuves rares. Retirer manuellement les publications reproductibles devenues obsolètes après identification et accord du développeur.
 
 ## Installer et lancer depuis PowerShell Windows
 
-Le poste conserve deux AVD. `Pixel_8` sert au développement et à l’application produit. `Bunny_Talks_Qualification_API_37` sert aux qualifications techniques et de sécurité. Ce dernier est enregistré sous ce nom et stocké dans le dossier `Pixel_8_2.avd`.
-
-Après autorisation de la préparation locale, exécuter ce bloc dans Windows PowerShell 5.1. Il installe `bunny-android.ps1` et `profiles.json` dans `%LOCALAPPDATA%\Bunny Talks\Android CLI`. Les valeurs ci-dessous correspondent au poste de qualification. Adapter la distribution et le chemin Linux au premier usage si nécessaire. Pour conserver un AVD par défaut, choisir explicitement son nom dans `Avd`. La valeur `''` laisse le choix à chaque commande ciblée.
+Utiliser le script directement depuis le checkout de développement WSL par `\\wsl$\...`. Sous Windows PowerShell 5.1, le chemin `\\wsl.localhost\...` a été refusé par `RemoteSigned` sur le poste de référence. Les anciennes copies `%LOCALAPPDATA%\Bunny Talks\Android CLI` et leur entrée PATH relèvent du développeur. [Politique PowerShell et chemins UNC](https://learn.microsoft.com/fr-fr/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
 
 ```powershell
-& {
-    $ErrorActionPreference = 'Stop'
-    $ToolRoot = Join-Path $env:LOCALAPPDATA 'Bunny Talks\Android CLI'
-    $SettingsPath = Join-Path $ToolRoot 'settings.json'
-    $Settings = if (Test-Path -LiteralPath $SettingsPath) {
-        Get-Content -LiteralPath $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    } else {
-        @{ WslDistribution = 'Ubuntu'; WslRepository = '/home/nicolas/bunny-talks'; Avd = 'Bunny_Talks_Qualification_API_37' }
-    }
-    $Source = @(& wsl.exe --distribution $Settings.WslDistribution --exec wslpath -w "$($Settings.WslRepository)/apps/mobile")
-    if ($LASTEXITCODE -ne 0 -or $Source.Count -ne 1) { throw 'WSL source path unavailable.' }
-    $Entry = Join-Path $ToolRoot 'bin\bunny-android.ps1'
-    $Profiles = 'qualification\android\profiles.json'
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Entry), (Join-Path $ToolRoot 'qualification\android') | Out-Null
-    Copy-Item -LiteralPath (Join-Path $Source[0] 'scripts\android.ps1') -Destination $Entry
-    Copy-Item -LiteralPath (Join-Path $Source[0] $Profiles) -Destination (Join-Path $ToolRoot $Profiles)
-    if (!(Test-Path -LiteralPath $SettingsPath)) {
-        $Settings | ConvertTo-Json | Set-Content -LiteralPath $SettingsPath -Encoding UTF8
-    }
-    & $Entry help
-    if ($LASTEXITCODE -ne 0) { throw 'Windows Android tool verification failed.' }
-    Split-Path -Parent $Entry
-}
+$Repo = '\\wsl$\Ubuntu\home\nicolas\bunny-talks' # adapter au checkout de développement
+$Installer = Join-Path $Repo 'apps\mobile\qualification\android\android.ps1'
+$Adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+$Server = @('-H', '127.0.0.1', '-P', '5037')
+& $Adb @Server devices -l
+$Serial = 'emulator-5554' # relever le serial réel
+& $Adb @Server -s $Serial emu avd name
+$Transport = '1' # relever transport_id pour le même serial
 ```
 
-Une fois l’ajout au PATH utilisateur autorisé, ajouter manuellement le chemin `bin` affiché via **Variables d’environnement → Variables utilisateur → Path**. Ouvrir une nouvelle session PowerShell 5.1 depuis Windows, puis vérifier `Get-Command bunny-android` et `bunny-android help`. Le bloc de copie laisse le PATH, le profil PowerShell et la politique d’exécution sous le contrôle du développeur.
-
-À chaque invocation, `bunny-android` compare les SHA-256 du script et de `profiles.json` à ceux des sources WSL. En cas d’écart ou de source inaccessible, la commande s’arrête avant ADB. Pour actualiser les deux fichiers, réexécuter le bloc de copie dans une session où l’outil est au repos. Le bloc relit `settings.json`, conserve les préférences et vérifie la copie avec `help`.
+Sur `Pixel_8`, choisir l’APK standard inspecté et son SHA-256 de référence. `$Apk` et `$BuildInfo` désignent l’APK et son relevé d’inspection par leurs chemins Windows ou UNC. `$CandidateSha` donne l’empreinte retenue après inspection. Exécuter l’installation uniquement lorsque nécessaire et autorisée. Pour une mise à jour autorisée, ajouter `-Replace`.
 
 ```powershell
-bunny-android status -Ports -Avd ''
-bunny-android status -Ports
-bunny-android status -Profile initialization-https
-bunny-android sample -Profile initialization-https -Kind Frames
+$Installed = & $Installer -AdbPath $Adb -Serial $Serial -Avd Pixel_8 -Profile standard -Apk $Apk -BuildInfo $BuildInfo -ExpectedSha256 $CandidateSha
+if ($LASTEXITCODE -ne 0) { throw 'Vérifier l’état installé avant de poursuivre.' }
+$Transport = $Installed.Transport
 ```
 
-`-Avd`, `-WslDistribution` et `-WslRepository` remplacent les préférences pour la commande en cours. `-Avd ''` demande l’inventaire général malgré un AVD mémorisé. `-BuildInfo` sélectionne directement un relevé Windows ou UNC, espaces compris.
+Le script vérifie le profil dans le relevé, le transport, le nom de l’AVD, l’ABI et le SHA-256 avant envoi. Le paquet attendu est transmis à Android, qui vérifie la signature et la compatibilité du signataire en mise à jour. Le relevé V1 d’une candidate historique peut être utilisé avec les octets attestés. Le script extrait l’APK installé et compare ses octets. En cas d’échec ou de délai pendant l’installation, vérifier l’état installé avant une nouvelle tentative.
 
-Le profil par défaut pour `install`, `run` et `sample` est `standard`. Avec `-Profile` ou `-BuildInfo`, `status` lit le relevé, vérifie l’APK publié et indique `Installed`, `InstalledSha256`, `BuildSha256` et `MatchesBuild`. Il rapporte une absence confirmée ou une divergence sans modifier l’AVD. Une réponse ADB incertaine provoque un échec. `status -Qualification` conserve la vérification stricte par extraction et comparaison avec l’empreinte indépendante.
+Lancer `pnpm dev:metro` dans le checkout quotidien. Dans PowerShell, confirmer le nom de l’AVD et son transport avant la série, puis vérifier les redirections. Créer celle de Metro si elle est absente. Ouvrir le client de développement et choisir le serveur `http://127.0.0.1:8082` dans Expo. Les changements JS/TS ordinaires passent par Fast Refresh.
 
-Le script choisit la correspondance ADB unique et revérifie l’identité avant mutation. `-Serial` peut restreindre le choix, et `-AdbPath` permet de choisir l’exécutable du SDK Windows. `-Replace` rend une mise à jour explicite. En qualification, un remplacement exige aussi l’empreinte précédente dans `-PreviousSha256`. L’installation vérifie les octets transmis et ceux de l’APK extrait après installation.
+```powershell
+$Package = 'fr.bunnytalks.mobile'
+& $Adb @Server -t $Transport reverse --list
+& $Adb @Server -t $Transport reverse --no-rebind tcp:8082 tcp:8082  # si absente
+& $Adb @Server -t $Transport shell am start -W -n "$Package/.MainActivity"
+$AppPid = & $Adb @Server -t $Transport shell pidof $Package
+& $Adb @Server -t $Transport logcat -d --pid=$AppPid
+& $Adb @Server -t $Transport shell dumpsys meminfo $AppPid
+& $Adb @Server -t $Transport shell dumpsys gfxinfo $Package
+```
 
-Les appels natifs courts, dont la résolution WSL et les sondes ADB, disposent de 12 secondes chacun. Le lancement Android dispose de 45 secondes, chaque installation et extraction de 3 minutes. À échéance, seul le client Windows de l’appel est arrêté si possible. Pour une mutation, vérifier l’état réel avant toute nouvelle tentative. `status -Ports` montre les écoutes Windows puis, si un AVD est sélectionné, distingue `Reachable`, un refus ou délai TCP observé (`Unreachable`) et `Unknown`. Une réponse ADB ou Toybox indéterminée arrête la série. Ce contrôle porte sur TCP.
+Pour comparer l’APK en place après une installation incertaine, relever le chemin avec `adb shell pm path <paquet>`, puis le SHA-256 du seul `base.apk` avec `adb shell toybox sha256sum <chemin>` sur le transport vérifié.
 
-`-Mode Metro` utilise la redirection fixe `tcp:8082 → tcp:8082` pour le standard ou `tcp:8083 → tcp:8083` pour Initialization HTTPS. Le script vérifie l’AVD et son transport, crée la règle absente ou réutilise la règle identique, refuse les conflits et préserve les mappings tiers. Ces redirections restent réutilisables après l’arrêt de Metro. Pour un retrait autorisé en clôture de campagne ou lors d’un nettoyage, revérifier l’AVD, son transport et la sortie `adb reverse --list`. Si `CreatedReverse` et l’inventaire confirment la propriété de la règle, utiliser `adb -t <transport> reverse --remove tcp:<port>` avec 8082 ou 8083, puis relire l’inventaire. Laisser en place toute règle de propriété incertaine.
-
-Les lanceurs WSL vérifient que Metro écoute sur `127.0.0.1`. Côté Android, la redirection `tcp:<port>` sans adresse peut écouter sur toutes les interfaces de l’AVD selon AOSP. Le serveur ADB rejoint ensuite le port sur sa propre boucle locale. Le nom de l’AVD et l’identifiant du transport sélectionnent la cible ADB. Ils ne filtrent pas les clients capables d’atteindre cet écouteur Android. La joignabilité effective depuis un autre appareil dépend du réseau de l’émulateur. [Écoute AOSP](https://android.googlesource.com/platform/packages/modules/adb/+/f4965b77c694689c08855076eaf983c8e88646f9/socket_spec.cpp#343) · [Connexion AOSP](https://android.googlesource.com/platform/packages/modules/adb/+/f4965b77c694689c08855076eaf983c8e88646f9/socket_spec.cpp#190)
-
-Cette limite est acceptée sur l’AVD de développement dédié sans données réelles. Elle sera réexaminée avant une utilisation sur un appareil physique ou un réseau non maîtrisé. [Clôture WSL](../audits/mobile-structural-audit.md#clôture-définitive-de-létape-wsl)
-
-En mode `Launcher`, Android doit confirmer `MainActivity`. Pour `initialization-https`, l’activité exacte `expo.modules.devlauncher.launcher.DevLauncherActivity` du même paquet confirme l’ouverture du lanceur Expo. Si l’outil indique **Load embedded bundle**, sélectionner cette action sur l’AVD et confirmer visuellement le chargement avant les mesures métier. En mode Metro, Android doit confirmer une activité du paquet attendu. `-Restart` exige dans les deux modes une absence de PID confirmée sans erreur ADB après l’arrêt, puis un PID distinct. Les APK historiques sans relevé gardent leur procédure manuelle. [Metro Initialization](mobile-qualification-prerequisites.md#essai-visuel-metro-avec-lapk-existant)
+Une redirection existante vers un autre port doit rester en place jusqu’à décision de son propriétaire. Pour libérer une règle détenue, revérifier l’AVD, le transport et `reverse --list`, puis utiliser `reverse --remove tcp:8082` sur le même transport. L’écoute ADB reverse peut être ouverte sur toutes les interfaces de l’AVD. Cette limite est acceptée sur l’AVD de développement dédié sans données réelles. [Écoute AOSP](https://android.googlesource.com/platform/packages/modules/adb/+/f4965b77c694689c08855076eaf983c8e88646f9/socket_spec.cpp#343) · [Clôture WSL](milestone-history.md#j2-bis--acceptations)
 
 ### Qualification Windows sur un AVD dédié
 
-1. Exécuter `bunny-android help`, puis `bunny-android status -Ports -Avd ''` avec ADB actif pour contrôler la découverte du SDK et d’ADB. Sur la cible dédiée inscrite dans les préférences, `bunny-android status -Ports -Api 37 -Abi x86_64` relève le nom, le serial, le transport, l’API, l’ABI et les résultats TCP. Ajouter `-Avd` pour sélectionner une autre cible autorisée.
-2. Identifier la candidate V1 et son empreinte de référence indépendante. `bunny-android status -Profile initialization-https` identifie aussi l’empreinte du paquet déjà présent. Si aucun relevé V1 n’existe, l’essai de qualification attend un build expressément autorisé.
-3. Exécuter l’installation stricte ci-dessous uniquement après autorisation. Sur une cible où le paquet est déjà présent, ajouter `-Replace` uniquement si la mise à jour est autorisée. Fournir l’empreinte précédente via `-PreviousSha256`. Le `status` suivant exerce le calcul SHA-256 Android sans extraction. Les commandes ci-dessous utilisent la candidate du 3 décembre 2026 et l’AVD mémorisé.
+Identifier `Bunny_Talks_Qualification_API_37` avec le serial et le transport réels. Android partage le binaire du paquet entre les utilisateurs de l’AVD. Vérifier que la portée de l’installation est autorisée, puis contrôler la provenance et le signataire de la candidate avec un SHA-256 indépendant. Pour une mise à jour autorisée, ajouter `-Replace -PreviousSha256 $PreviousSha` avec l’empreinte attestée de l’APK en place.
 
 ```powershell
-$Proof = @{ Profile = 'initialization-https'; Qualification = $true; Api = 37; ExpectedSha256 = '379a71a968f97d018ec464d9d5ec059b82a1161318b52a78f87a81b4fae28d37' }
-bunny-android install @Proof
-bunny-android status -Profile initialization-https
-bunny-android run @Proof
-bunny-android sample @Proof -Kind Memory
-bunny-android sample -Profile initialization-https -Kind Frames
+$Installed = & $Installer -AdbPath $Adb -Serial $Serial -Avd Bunny_Talks_Qualification_API_37 -Api 37 `
+    -Profile initialization-https -Qualification -Apk $Apk -BuildInfo $BuildInfo -ExpectedSha256 $CandidateSha
+if ($LASTEXITCODE -ne 0) { throw 'Vérifier l’état installé avant de poursuivre.' }
+$Transport = $Installed.Transport
+$Package = 'fr.bunnytalks.mobile.cryptoinitialization'
+& $Adb @Server -t $Transport shell am start -W -n "$Package/.MainActivity"
 ```
 
-Vérifier l’activité, le PID et les compteurs relevés. Confirmer dans l’application le bundle Hermes effectivement chargé. Pour le parcours Metro autorisé, vérifier que le reverse prévu est créé ou réutilisé sans toucher aux autres mappings, puis confirmer le chargement visuel. Les compteurs graphiques sont cumulés et un changement de PID invalide le relevé. Un éventuel redémarrage exige l’autorisation, le témoin et le moment d’arrêt prévus par le scénario. Les confirmations cryptographiques restent manuelles.
+Choisir **Load embedded bundle** si le lanceur Expo s’ouvre. Relever le PID et les mesures avec les commandes ADB ci-dessus. Relire le PID après chaque relevé si sa stabilité fait partie du scénario. Pour un redémarrage autorisé, vérifier le point d’arrêt, exécuter `adb -t <transport> shell am force-stop <paquet>` sur la cible confirmée, confirmer son arrêt puis relever le nouveau PID. Les observations métier utilisent le bundle embarqué. [Matrice native](mobile-qualification-prerequisites.md#matrice-minimale-proposée-pour-e)
+
+Pour le seul contrôle visuel Initialization, lancer `pnpm dev:metro --initialization` et utiliser une redirection 8083 préparée de la même façon que 8082. Ouvrir l’entrée de diagnostic avec l’URL complète du bundle via le lien Expo Development Client.
+
+```powershell
+$Bundle = 'http://127.0.0.1:8083/apps/mobile/qualification/android/initialization-entry.bundle?platform=android&dev=true&minify=false&app=fr.bunnytalks.mobile.cryptoinitialization'
+& $Adb @Server -t $Transport shell am start -W -a android.intent.action.VIEW -d "exp+bunny-talks://expo-development-client/?url=$([uri]::EscapeDataString($Bundle))" $Package
+```
 
 ## Développer sur un simulateur iOS
 
@@ -194,7 +165,15 @@ pnpm --filter @bunny-talks/mobile exec expo run:ios
 
 Pour les changements TypeScript ou JavaScript, conserver le binaire du simulateur et relancer Metro avec `pnpm --filter @bunny-talks/mobile start` au besoin. Réutiliser le projet iOS généré, les Pods et les sorties Xcode dans le même espace de développement quand leurs entrées restent compatibles. Régénérer le projet selon les changements de configuration Expo, de plugins ou de dépendances natives. Xcode permet de relancer le débogage depuis le workspace généré. Conserver les journaux natifs des échecs. Ce parcours de développement reste à exercer sur un Mac. [Réutilisation du projet natif avec Expo](https://docs.expo.dev/develop/development-builds/introduction/)
 
-Pour obtenir une preuve fonctionnelle, suivre l’autorisation Apple après vérification de Quality sur le SHA revu. Choisir le profil `standard` pour le démarrage ou `crypto-synthetic` pour les phases synthétiques de coffre, de reprise et de transport HIBP avec le même build Release. Réserver la qualification instrumentée à une propriété native qui exige des repères dédiés et une cible jetable. [Autorisation et préflight Apple](native-https-foundation.md#préparer-et-déclencher-une-campagne-apple-approuvée) · [Campagnes iOS et périmètre des preuves](native-argon2-qualification.md#qualification-ios-approfondie-réussie)
+Pour une qualification autorisée sur le SHA revu, vérifier Quality ou les preuves locales équivalentes applicables. Choisir `initialization` pour le parcours métier synthétique ou `crypto-synthetic` pour le passage HIBP ciblé. Le profil `standard` inspecte la Release avec une option de lancement ponctuel. Réserver la qualification instrumentée à une propriété native qui exige des repères dédiés et une cible jetable. [Autorisation et préflight Apple](native-https-foundation.md#préparer-et-déclencher-une-campagne-apple-approuvée) · [Campagnes iOS et périmètre des preuves](native-argon2-qualification.md#qualification-ios-approfondie-réussie)
+
+## CI et hygiène d’une intervention
+
+Lorsque les workflows sont actifs, Quality se déclenche sur les PR vers `main` et manuellement. PostgreSQL s’exécute manuellement et sur ces PR lorsque ses filtres de chemins s’appliquent. Un résultat PostgreSQL requis pour la preuve doit être obtenu sur une cible jetable. Les builds natifs suivent les recettes et autorisations de qualification. [Quality](../../.github/workflows/quality.yml) · [PostgreSQL](../../.github/workflows/postgres.yml) · [Recette Apple](native-https-foundation.md)
+
+Les deux workflows hébergés installent les dépendances une fois avec le lockfile gelé. Les mêmes commandes de campagne s’appliquent dans un checkout local isolé. [Validation générale](#validation-générale-et-postgresql)
+
+Créer une ressource temporaire dans un espace privé dédié. Utiliser par exemple `mktemp -d` avec un `trap` de sortie en shell, ou `TemporaryDirectory` avec `finally` en Python. Avant de retirer une ressource, arrêter les processus détenus, préserver les diagnostics nécessaires en cas d’échec et vérifier le chemin et son propriétaire. Si leur identité ou leur arrêt demeure incertain, conserver la ressource et relever le blocage.
 
 ## Reproduire une preuve
 

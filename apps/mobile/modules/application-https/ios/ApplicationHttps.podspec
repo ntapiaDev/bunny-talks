@@ -12,30 +12,16 @@ Pod::Spec.new do |s|
   s.source_files = 'ApplicationHttpsModule.swift', 'UrlSessionHttpsTransport.swift'
   s.frameworks = 'Foundation'
 
-  require 'json'
-  mobile = File.expand_path('../../..', __dir__)
-  bundle = JSON.parse(File.read(File.join(mobile, 'app.json'))).dig('expo', 'ios', 'bundleIdentifier')
-  entry = JSON.parse(File.read(File.join(mobile, 'package.json')))['main']
-  qualification_bundle = bundle == 'fr.bunnytalks.mobile.httpsqualification.urlsession'
-  qualification_entry = entry == 'qualification/https/standard-json-entry.tsx'
-  if qualification_bundle != qualification_entry
-    raise 'URLSession qualification requires its dedicated app identity and entry point.'
-  end
-  if qualification_bundle
-    s.pod_target_xcconfig = {
-      'SWIFT_ACTIVE_COMPILATION_CONDITIONS' => '$(inherited) BUNNY_HTTPS_URLSESSION_QUALIFICATION'
-    }
-  end
   if ENV['BUNNY_CRYPTO_QUALIFICATION'] == 'synthetic'
+    mobile = File.expand_path('../../..', __dir__)
     project = File.read(File.join(mobile, 'ios', 'BunnyTalks.xcodeproj', 'project.pbxproj'))
     bundles = project.scan(/^\s*PRODUCT_BUNDLE_IDENTIFIER = "?([\w.]+)"?;/).flatten.uniq
-    unless bundles == ['fr.bunnytalks.mobile.cryptoqualification'] && !qualification_bundle
+    unless bundles == ['fr.bunnytalks.mobile.cryptoqualification']
       raise 'Password range qualification requires the synthetic crypto project.'
     end
     s.pod_target_xcconfig = {
       'SWIFT_ACTIVE_COMPILATION_CONDITIONS' => '$(inherited) BUNNY_IOS_PASSWORD_RANGE_FIXTURE'
     }
-    s.frameworks = 'Foundation', 'Security'
   end
   s.dependency 'ExpoModulesCore'
 end

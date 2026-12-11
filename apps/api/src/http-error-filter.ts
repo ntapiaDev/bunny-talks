@@ -32,11 +32,7 @@ export function classifyHttpError(error: unknown): { status: number; code: strin
   if (error instanceof VaultRepositoryError) {
     if (error.code === 'INVALID_INPUT' || error.code === 'INVALID_PUBLICATION')
       return { status: 400, code: 'BAD_REQUEST' };
-    return {
-      status: 503,
-      code:
-        error.code === 'TRANSACTION_OUTCOME_UNKNOWN' ? 'OUTCOME_UNKNOWN' : 'SERVICE_UNAVAILABLE',
-    };
+    return { status: 503, code: 'SERVICE_UNAVAILABLE' };
   }
   if (error instanceof AuthenticationError) {
     const status =

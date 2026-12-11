@@ -47,7 +47,7 @@ Tous les champs ci-dessous sont obligatoires ; les noms anglais sont les noms su
 
 ## Opérations cryptographiques
 
-Noble 2.4.0 fournit les primitives JavaScript, dont Argon2id par défaut. Les fonctions qui dérivent une clé à partir du mot de passe acceptent aussi un fournisseur Argon2id injecté pour le même profil. Le [rapport Android](../development/native-argon2-qualification.md#intégration-expérimentale-dans-les-api-du-coffre) précise le périmètre expérimental du fournisseur natif. Les primitives ne sont pas réimplémentées.
+Noble 2.4.0 fournit les primitives JavaScript, dont Argon2id par défaut. Les fonctions qui dérivent une clé à partir du mot de passe acceptent aussi un fournisseur Argon2id injecté pour le même profil. Le [rapport Android](../development/native-argon2-qualification.md) précise le périmètre expérimental du fournisseur natif. Les primitives ne sont pas réimplémentées.
 
 Pour le mot de passe, calculer Argon2id version 0x13 sur ses octets UTF-8, avec 65 536 Kio, trois passes, quatre voies, sel de 16 octets et sortie de 32 octets. Puis dériver la clé AEAD par HKDF-SHA-256 avec cette sortie, le même sel public, `info = UTF8(header.domain)` et une sortie de 32 octets. Pour la récupération, appliquer directement HKDF-SHA-256 à la clé aléatoire de 32 octets avec son sel et son domaine distinct. HKDF n'ajoute aucune entropie et ne remplace pas Argon2id pour un mot de passe.
 
@@ -73,6 +73,6 @@ Hermes, Metro, iOS, Android physique, mémoire, batterie et interruptions resten
 
 ## Preuves exécutables
 
-Le test historique Argon2id utilise le vecteur RFC 9106 §5.3 à 32 Kio. Le test des nouvelles dérivations compare aussi le profil exact à 64 Mio avec l'API native `node:crypto.argon2`, puis HKDF natif. Les primitives HKDF et XChaCha conservent leurs vecteurs indépendants existants dans `crypto-engine`.
+Le test historique Argon2id utilise le vecteur RFC 9106 §5.3 à 32 Kio. Le test des nouvelles dérivations compare aussi le profil exact à 64 Mio avec l'API native `node:crypto.argon2`, puis HKDF natif. La qualification courante de HKDF et XChaCha passe par les enveloppes V1 et leurs vecteurs indépendants. Les [vecteurs du format direct historique](recovery-vault-direct-v1.md) restent disponibles pour un rejeu ciblé.
 
 `tests/fixtures/key-envelope-recovery.json` est une enveloppe publique déterministe complète produite indépendamment avec Python cryptography et libsodium système. `python3 packages/crypto/backup/tests/fixtures/verify-key-envelope.py` vérifie sa régénération exacte ; `--write` régénère le fichier. Ces outils ne sont pas des dépendances de production et ne sont pas requis silencieusement par Vitest. Vitest compare les octets dans les deux sens. Les scénarios couvrent contextes, domaines, altérations, encodages, paramètres interdits avant KDF, erreurs et buffers ; ils ne remplacent pas un audit cryptographique indépendant.

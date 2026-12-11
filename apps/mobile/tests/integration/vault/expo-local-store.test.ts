@@ -20,6 +20,7 @@ const fixture = vi.hoisted(() => ({
   keys: new Map<string, string>(),
   opened: new Set<string>(),
   connections: new Set<{ close(): void }>(),
+  exclude: vi.fn(),
   openSdk: vi.fn(),
   readKey: vi.fn(),
   writeKey: vi.fn(),
@@ -33,6 +34,10 @@ const fixture = vi.hoisted(() => ({
   afterClose: vi.fn(),
 }));
 const coordination = 'bunny-local-crypto-reservations.db';
+
+vi.mock('../../../src/shared/storage/installation-backup', () => ({
+  excludeInstallationPathFromBackup: fixture.exclude,
+}));
 
 vi.mock('expo-file-system', () => {
   class File {
@@ -195,6 +200,7 @@ describe('Expo store opening against a real SQLite coordination file', () => {
     fixture.directory = join(fixture.parent, 'SQLite');
     mkdirSync(fixture.directory);
     fixture.keys.clear();
+    fixture.exclude.mockReset();
     fixture.opened.clear();
     fixture.silentListing = false;
     fixture.listDirectory.mockReset().mockImplementation(async (uri: string) => {
@@ -241,6 +247,25 @@ describe('Expo store opening against a real SQLite coordination file', () => {
       fixture.connections.clear();
       await rm(fixture.parent, { recursive: true, force: true });
     }
+  });
+
+  it('requires exclusion before the first SQLite open and reapplies it during discovery', async () => {
+    const coordinationPath = join(fixture.directory, coordination);
+    fixture.exclude.mockImplementationOnce(() => {
+      throw new Error('Exclusion unavailable');
+    });
+    await expect(openFreshStore(context)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+    expect(existsSync(coordinationPath)).toBe(false);
+    expect(fixture.writeKey).not.toHaveBeenCalled();
+    fixture.exclude.mockImplementationOnce(() => expect(existsSync(coordinationPath)).toBe(false));
+    await (await openFreshStore(context)).close();
+    const uri = pathToFileURL(fixture.directory).href;
+    expect(fixture.exclude).toHaveBeenLastCalledWith(uri, true);
+    await expect(
+      discoverLocalStoreReservation(context.account, context.device),
+    ).resolves.toMatchObject({ status: 'reserved' });
+    expect(fixture.exclude).toHaveBeenLastCalledWith(uri);
+    expect(fixture.exclude).toHaveBeenCalledTimes(3);
   });
 
   it('reports a lost coordination close response on discovery', async () => {
@@ -477,12 +502,7 @@ describe('Expo store opening against a real SQLite coordination file', () => {
     fixture.afterCommit.mockImplementationOnce(() => {
       throw new Error('Synthetic lost reservation commit response');
     });
-    const observer = vi.fn();
-    await expect(openFreshStore(context, observer)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
-    expect(observer.mock.calls).toEqual([
-      ['allocation', 'attempt'],
-      ['allocation', 'uncertain'],
-    ]);
+    await expect(openFreshStore(context)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
     expect(reservation()).toMatchObject({ name: paths.name, vault_id: context.vaultId });
     expect(fixture.openSdk).not.toHaveBeenCalled();
     expect(fixture.writeKey).not.toHaveBeenCalled();
@@ -544,8 +564,7 @@ describe('Expo store opening against a real SQLite coordination file', () => {
         fixture.readKey.mockRejectedValueOnce(new Error('Synthetic SecureStore read failure'));
       if (residual === 'empty listing') fixture.silentListing = true;
     });
-    const observer = vi.fn();
-    await expect(openFreshStore(context, observer)).rejects.toMatchObject({
+    await expect(openFreshStore(context)).rejects.toMatchObject({
       code:
         residual === 'key' || residual === 'pending key'
           ? 'KEY'
@@ -554,7 +573,6 @@ describe('Expo store opening against a real SQLite coordination file', () => {
             : 'FILE',
     });
     expect(fixture.sqlWrite).not.toHaveBeenCalled();
-    expect(observer).not.toHaveBeenCalled();
     expect(reservation()).toBeUndefined();
     expect(fixture.openSdk).not.toHaveBeenCalled();
     expect(fixture.writeKey).not.toHaveBeenCalled();

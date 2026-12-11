@@ -68,7 +68,7 @@ L'ouverture vérifie structure, limites, versions, contexte et paramètres des d
 
 Depuis J2-B, `createAccountVault` exige le descripteur du credential V1. Son sel alimente Argon2id et l’enveloppe mot de passe. La création dérive uniquement la clé d’enveloppement. L’ouverture liée à l’activation partage une dérivation Argon2id entre l’ouverture et le secret d’authentification. Après un reset, l’ouverture locale ordinaire utilise le sel authentifié de l’enveloppe conservée, et la clé de récupération demeure indépendante.
 
-La consolidation du coffre V1 est acceptée dans le périmètre des fondations indépendantes de J2-B. Les restrictions opérationnelles et les qualifications restent régies par le plan J2. [Périmètre accepté](../development/j2-crypto-foundations.md#corrections-ciblées-avant-acceptation-des-fondations)
+La consolidation du coffre V1 est acceptée dans le périmètre des fondations indépendantes de J2-B. Les restrictions opérationnelles et les qualifications restent régies par le plan J2. [Périmètre accepté](../development/j2-crypto-foundations.md#critères-dacceptation-de-j2-b-et-preuves)
 
 Tous les compteurs sont des entiers sûrs positifs, jusqu'à 9 007 199 254 740 991. Les versions de format, contenu et manifest sont exactement 1. Les enveloppes conservent leur version indépendante.
 

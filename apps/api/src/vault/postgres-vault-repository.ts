@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import type {
   InitialVaultPublication,
   OrdinaryPasswordChange,
+  VaultCryptoRevisions,
   VaultOperationError,
   VaultOperationIdentity,
   VaultOperationResult,
-  VaultReadState,
 } from '@bunny-talks/contracts';
 import {
   evaluateInitialVaultPublication,
@@ -19,17 +19,14 @@ import {
   publicationDigestSchema,
   vaultCryptoRevisionsSchema,
   vaultOperationResultSchema,
-  vaultReadStateSchema,
 } from '@bunny-talks/validation';
 import type {
   PasswordCredential,
   Prisma,
-  PrismaClient,
   VaultOperation,
   VaultPublication,
   VaultState,
 } from '../../generated/prisma/client.js';
-import { recordDatabaseFailure } from '../shared/observability/diagnostics.js';
 import type { PreparedPasswordChange } from './prepared-password-change.js';
 import { publicationDigest } from './publication-digest.js';
 import { VaultRepositoryError } from './vault-repository-error.js';
@@ -40,26 +37,13 @@ import {
   requireFingerprintKey,
 } from './vault-request-fingerprint.js';
 
-interface VaultTransactionOptions {
-  readonly maxWaitMs: number;
-  readonly timeoutMs: number;
-  readonly lockTimeoutMs: number;
-  readonly statementTimeoutMs: number;
-}
-
-const defaults: VaultTransactionOptions = {
-  maxWaitMs: 2_000,
-  timeoutMs: 5_000,
-  lockTimeoutMs: 1_000,
-  statementTimeoutMs: 3_000,
-};
 type PublicIdentity = Omit<VaultOperationIdentity, 'fingerprint'>;
 type TerminalResult = Exclude<VaultOperationResult, { status: 'unknown' }>;
 type Candidate = {
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly digest: string;
   readonly passwordSalt: string;
-  readonly revisions: VaultReadState['revisions'];
+  readonly revisions: VaultCryptoRevisions;
 };
 type Mutation = {
   readonly identity: PublicIdentity;
@@ -158,7 +142,7 @@ function validateStoredPublication(
   account: string,
   vaultId: string,
   credentialRevision: bigint,
-): VaultReadState['revisions'] {
+): void {
   const parsed = validateAccountVault(publication.bytes, { account, vaultId });
   if (
     !parsed.ok ||
@@ -173,25 +157,11 @@ function validateStoredPublication(
     )
   )
     throw new VaultRepositoryError('CORRUPT_STORAGE');
-  return parsed.revisions;
 }
 
 /** Internal persistence only. Every caller must enforce authentication and authorization. */
 export class PostgresVaultRepository {
-  private readonly options: VaultTransactionOptions;
-
-  public constructor(
-    private readonly client: PrismaClient,
-    private readonly keys: VaultFingerprintKeys,
-    options: Partial<VaultTransactionOptions> = {},
-  ) {
-    this.options = { ...defaults, ...options };
-    if (
-      Object.values(this.options).some((value) => !Number.isSafeInteger(value) || value < 1) ||
-      this.options.lockTimeoutMs >= this.options.statementTimeoutMs ||
-      this.options.statementTimeoutMs >= this.options.timeoutMs
-    )
-      throw new VaultRepositoryError('INVALID_INPUT');
+  public constructor(private readonly keys: VaultFingerprintKeys) {
     requireFingerprintKey(keys, keys.activeKeyId);
   }
 
@@ -244,57 +214,6 @@ export class PostgresVaultRepository {
   ) {
     const state = await this.readPublicationState(tx, input.identity.account);
     return state !== null && this.passwordChangeFailure(input, state, credential) === undefined;
-  }
-
-  public async readActive(account: string): Promise<VaultReadState | null> {
-    this.validateLookup(account);
-    // The lock keeps the active publication and credential revision in the same snapshot.
-    return this.withAccountLock(account, async (tx) => {
-      const state = await tx.vaultState.findUnique({
-        where: { accountId: account },
-        include: { activePublication: true, account: { include: { credential: true } } },
-      });
-      if (!state) return null;
-      const credential = state.account.credential;
-      const p = state.activePublication;
-      if (!credential) throw new VaultRepositoryError('CORRUPT_STORAGE');
-      const revisions = validateStoredPublication(p, account, state.vaultId, credential.revision);
-      const result = vaultReadStateSchema.safeParse({
-        transportVersion: 1,
-        account,
-        vaultId: state.vaultId,
-        cryptographicFormatVersion: p.cryptographicFormatVersion,
-        publicationBase64Url: Buffer.from(p.bytes).toString('base64url'),
-        publicationDigest: publicationDigest(p.bytes),
-        cas: {
-          storageRevision: state.storageRevision.toString(),
-          credentialRevision: credential.revision.toString(),
-        },
-        revisions,
-        envelopeCredentialRevision: p.envelopeCredentialRevision.toString(),
-      });
-      if (!result.success) throw new VaultRepositoryError('CORRUPT_STORAGE');
-      return result.data;
-    });
-  }
-
-  public async getOperation(account: string, operationId: string): Promise<VaultOperationResult> {
-    this.validateLookup(account);
-    if (!initialVaultPublicationSchema.shape.operationId.safeParse(operationId).success)
-      throw new VaultRepositoryError('INVALID_INPUT');
-    return this.withAccountLock(account, async (tx) => {
-      const receipt = await tx.vaultOperation.findUnique({
-        where: { accountId_operationId: { accountId: account, operationId } },
-      });
-      if (!receipt) return { transportVersion: 1, status: 'unknown' };
-      requireFingerprintKey(this.keys, receipt.fingerprintKeyId);
-      return storedResult(receipt);
-    });
-  }
-
-  private validateLookup(account: string): void {
-    if (!initialVaultPublicationSchema.shape.account.safeParse(account).success)
-      throw new VaultRepositoryError('INVALID_INPUT');
   }
 
   /** Caller must hold Account FOR UPDATE in this transaction. No nested transaction. */
@@ -466,33 +385,5 @@ export class PostgresVaultRepository {
       },
     );
     return evaluation.ok ? undefined : evaluation.code;
-  }
-
-  private async withAccountLock<T>(
-    account: string,
-    work: (tx: Prisma.TransactionClient) => Promise<T>,
-  ): Promise<T> {
-    try {
-      return await this.client.$transaction(
-        async (tx) => {
-          await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${this.options.lockTimeoutMs}ms`}, true), set_config('statement_timeout', ${`${this.options.statementTimeoutMs}ms`}, true)`;
-          const rows = await tx.$queryRaw<
-            { id: string }[]
-          >`SELECT "id" FROM "Account" WHERE "id" = ${account} FOR UPDATE`;
-          if (rows.length !== 1) throw new VaultRepositoryError('ACCOUNT_NOT_FOUND');
-          return work(tx);
-        },
-        {
-          isolationLevel: 'ReadCommitted',
-          maxWait: this.options.maxWaitMs,
-          timeout: this.options.timeoutMs,
-        },
-      );
-    } catch (error) {
-      if (error instanceof VaultRepositoryError) throw error;
-      recordDatabaseFailure(error);
-      // No automatic retry: even a commit/transport failure can leave a durable receipt.
-      throw new VaultRepositoryError('TRANSACTION_OUTCOME_UNKNOWN');
-    }
   }
 }
