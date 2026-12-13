@@ -1,0 +1,20 @@
+{
+  "abi": "x86_64",
+  "profiles": {
+    "standard": {
+      "package": "fr.bunnytalks.mobile",
+      "variant": "debug",
+      "https": false
+    },
+    "standard-release": {
+      "package": "fr.bunnytalks.mobile",
+      "variant": "release",
+      "https": false
+    },
+    "initialization-https": {
+      "package": "fr.bunnytalks.mobile.cryptoinitialization",
+      "variant": "debug",
+      "https": true
+    }
+  }
+}

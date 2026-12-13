@@ -1,0 +1,270 @@
+# Bunny Talks — Identité visuelle et système graphique
+
+**Version :** 1.0 — 5 décembre 2026  
+**Statut :** orientations de conception et consolidation documentaire définitivement acceptées par le développeur le 5 décembre 2026.
+
+> Créer des liens, partager des moments et construire des choses ensemble.
+
+## 0. Objet et références
+
+Ce document est la référence des décisions graphiques acceptées pour Bunny Talks. Il définit son identité visuelle, les principes de construction de ses interfaces et la méthode d'évolution du système graphique. La réalisation et la qualification interviendront avec les parcours concernés.
+
+Le [cahier des charges fonctionnel](project-overview.md) fixe les règles métier et le périmètre de lancement. La [référence d'expérience utilisateur](user-experience.md) décrit les parcours, la navigation et les interactions. Le [pilotage courant](../development/current-milestone.md) décrit l'état des réalisations et qualifications. Les conventions d'architecture et de collaboration restent celles de l'[ADR-005](../architecture/decisions/005-monorepo-organization.md), d'[AGENTS.md](../../AGENTS.md) et de [ChatGPT.md](../../ChatGPT.md). La [feuille de route](roadmap.md) fixe l'ordre de réalisation des parcours qui font évoluer le design system.
+
+La décision du thème général signature unique remplace l'exigence antérieure de plusieurs thèmes généraux prédéfinis dès la V1. La personnalisation des relations et des contenus reste prévue au § 2.2. Les autres décisions métier et les conditions de sécurité, de conservation et de publication restent applicables.
+
+## 1. Identité visuelle
+
+### 1.1. Personnalité et positionnement
+
+Bunny Talks est un espace pour créer et entretenir des relations à deux, amicales ou amoureuses. Son identité doit exprimer la chaleur, la confiance, la proximité et le plaisir de correspondre et de partager, sans assimiler le produit à une application de dating, à un réseau social de popularité ou à un jeu pour enfants.
+
+L'ambiance équilibre trois orientations : le cocon intime, la modernité colorée et le raffinement. Elle est attachante, élégante, adulte et suffisamment colorée, sans surcharge visuelle ni minimalisme froid. La dominante associe plusieurs nuances de bleu ; des couleurs complémentaires harmonieuses apportent de la chaleur et différencient certains univers. Des surfaces teintées et des compositions soignées évitent une interface excessivement blanche ou générique. Les formes sont modérément arrondies.
+
+L'identité doit devenir reconnaissable au-delà du nom et du logo de l'application, par la cohérence des couleurs, formes, compositions, typographies, icônes, illustrations et détails graphiques. Cette reconnaissance est un objectif de conception à confronter aux écrans réels, pas une garantie déjà démontrée.
+
+### 1.2. Univers du lapin
+
+Le lapin associe douceur, formes arrondies, expressivité et dessin élégant. Une même identité originale relie trois usages complémentaires :
+
+- Un symbole de marque, notamment une tête de lapin épurée et reconnaissable pour le logo et l'icône de l'application.
+- Une mascotte illustrée, plus expressive, adaptée aux moments importants, à la bienvenue, à la création d'une relation et à certains états vides.
+- Des détails identitaires discrets dans les motifs, illustrations, papiers à lettres ou autres ressources créatives.
+
+Les illustrations originales peuvent mêler aplats, légères textures et relief subtil. Le traitement conserve une cohérence de proportions, d'expression et de style entre les déclinaisons. La mascotte reste discrète au quotidien et ne constitue pas un assistant interactif. Les écrans sensibles privilégient la précision et la sobriété.
+
+Le logo définitif, ses déclinaisons, les illustrations et le langage iconographique seront élaborés et validés progressivement. Les explorations graphiques antérieures donnent une direction d'ambiance ; elles ne constituent pas des maquettes contractuelles ni des ressources définitives.
+
+### 1.3. Richesse graphique selon les usages
+
+Les destinations partagent le même langage graphique, mais leur richesse visuelle s'adapte à leur fonction.
+
+| Famille                              | Intention graphique                                                  |
+| ------------------------------------ | -------------------------------------------------------------------- |
+| Bienvenue et premières expériences   | Accueillantes, illustrées, identitaires                              |
+| Accueil                              | Vivant, personnel, coloré sans masquer les échanges                  |
+| Chat                                 | Compact, confortable, rapide et reposant pour un usage prolongé      |
+| Lettres                              | Intimes, élégantes, éditoriales, valorisant la lecture et l'écriture |
+| Petits mots                          | Spontanés, tendres, créatifs et personnalisables                     |
+| Découvrir                            | Ouvert, curieux, humain, sans codes visuels du dating compulsif      |
+| Espaces                              | Chaleureux, personnels, valorisant l'identité de la relation         |
+| Souvenirs et autres modules          | Visuels ou fonctionnels selon leur usage, cohérents avec l'espace    |
+| Profil et paramètres                 | Clairs, structurés et efficaces                                      |
+| Sécurité, récupération et modération | Sobres, rassurants, factuels et sans ambiguïté                       |
+
+Le contenu et les relations restent au centre. Les illustrations ne doivent pas repousser systématiquement les actions essentielles hors de la zone visible.
+
+## 2. Apparence et personnalisation
+
+### 2.1. Un thème général signature
+
+La V1 repose sur un seul thème général Bunny Talks, particulièrement travaillé et illustré. La création d'une identité forte prime sur la multiplication de variantes chromatiques génériques. L'introduction d'autres thèmes généraux reste une évolution possible après la V1, sans infrastructure anticipée.
+
+Le thème signature propose une déclinaison claire et une déclinaison sombre de qualité équivalente, avec choix manuel ou suivi du système. Le mode sombre est une adaptation artistique, non une inversion automatique du mode clair : les surfaces, contrastes, accents, illustrations et éclairages sont ajustés lorsque nécessaire. Les deux modes conservent la même identité de marque.
+
+Le mode d'apparence initial suit le système. Chaque installation conserve le choix localement, sans synchronisation serveur. L'apparence correspondante s'applique dès le lancement, avant l'authentification.
+
+La configuration graphique reste organisée de façon à permettre l'évolution des nuances, des associations de couleurs et l'ajout ultérieur de configurations compatibles sans modification individuelle des composants qui respectent leur contrat.
+
+### 2.2. Personnalisation des relations et des contenus
+
+Distinguer trois périmètres : l'apparence générale personnelle, l'apparence commune d'une relation et le style des contenus. La décision de privilégier un seul thème général ne supprime ni les ambiances et couvertures des espaces partagés, ni les fonds personnels du Chat, ni les papiers à lettres et possibilités créatives des Petits mots validés dans les références produit et UX.
+
+| Contexte                                     | Apparence de référence                                                              |
+| -------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Navigation principale, Accueil et paramètres | Thème général personnel                                                             |
+| Liste des espaces                            | Thème général, enrichi d'accents propres aux relations                              |
+| Intérieur d'un espace                        | Ambiance commune, sans remplacement de l'identité générale de la navigation         |
+| Chat                                         | Fond personnel ou reprise de l'ambiance commune, selon la préférence applicable     |
+| Lettre                                       | Présentation choisie par son auteur, avec adaptations de lecture accessibles        |
+| Petit mot                                    | Composition originale de son auteur, avec adaptations nécessaires à l'accessibilité |
+| États fonctionnels et sécurité               | Signification et lisibilité préservées, indépendamment de la personnalisation       |
+
+Les préférences individuelles de lisibilité, de mouvement et d'accessibilité priment sur les choix décoratifs. Les règles de droits, de synchronisation et de modification des préférences restent définies dans les références métier et UX. Le design system applique une configuration résolue ; il ne possède ni les préférences persistées ni les règles de collaboration.
+
+Ne pas anticiper un éditeur général de thèmes ou une personnalisation libre de toutes les propriétés de l'interface.
+
+## 3. Architecture du design system
+
+### 3.1. Trois responsabilités
+
+Le design system est propre à Bunny Talks. Il privilégie des noms anglais simples et concrets, une arborescence peu profonde, la cohésion des fichiers, la réutilisation et la facilité de maintenance. Un développeur doit pouvoir retrouver intuitivement le lieu où modifier une propriété graphique commune ou un élément d'interface.
+
+Trois grands ensembles sont retenus :
+
+| Ensemble    | Responsabilité                                                                                           |
+| ----------- | -------------------------------------------------------------------------------------------------------- |
+| `styles`    | Configuration graphique : couleurs, typographie, espacements, dimensions, formes, effets et animations   |
+| `interface` | Éléments d'interface transversaux réutilisables, leurs variantes, états et comportements de présentation |
+| `assets`    | Ressources graphiques communes : logo, mascotte, icônes, illustrations et fichiers de polices            |
+
+Organisation indicative à terme :
+
+```text
+design-system/
+├── styles/
+│   ├── colors.ts
+│   ├── typography.ts
+│   ├── spacing.ts
+│   ├── sizes.ts
+│   ├── shapes.ts
+│   ├── effects.ts
+│   └── animations.ts
+├── interface/
+│   ├── buttons/
+│   ├── inputs/
+│   ├── display/
+│   ├── layout/
+│   ├── navigation/
+│   └── feedback/
+└── assets/
+    ├── logo/
+    ├── mascot/
+    ├── icons/
+    ├── illustrations/
+    └── fonts/
+```
+
+Les trois responsabilités sont acceptées ; les subdivisions illustrent l'organisation recherchée et ne constituent pas une liste de fichiers ou dossiers à créer à l'avance. L'emplacement physique dans le monorepo et les exports seront déterminés après inspection de l'existant lors de la première réalisation, conformément à l'ADR-005. Aucun nouveau package ni framework graphique n'est imposé.
+
+### 3.2. Conventions de découpage et de nommage
+
+Regrouper dans un même fichier les définitions qui relèvent d'une responsabilité cohérente. Un dossier rassemble plusieurs éléments lorsque leur regroupement améliore la navigation. Ne pas créer de sous-dossier pour une responsabilité qui tient clairement dans un seul fichier, ni séparer les fichiers de quelques lignes pour respecter une classification formelle.
+
+Un composant regroupe ses variantes, états, propriétés typées et styles spécifiques lorsque leur cohésion et leur lisibilité le permettent. Un bouton principal et un bouton secondaire sont, par exemple, des variantes d'un même bouton plutôt que des implémentations indépendantes. Ne pas créer systématiquement des fichiers `.types.ts`, `.styles.ts`, `.constants.ts` ou des barrels par composant.
+
+Une subdivision doit apporter un bénéfice réel de responsabilité, compréhension, réutilisation ou maintenance. Aucune limite arbitraire de lignes ni classification Atomic Design rigide ne justifie seule un découpage. À l'inverse, ne pas maintenir artificiellement un fichier unique lorsque ses responsabilités divergent réellement.
+
+### 3.3. Frontières et réutilisation
+
+Le design system fournit des capacités graphiques et des éléments d'interface indépendants du métier. Il ne dépend pas des domaines fonctionnels, de la navigation métier, de l'authentification, de la cryptographie, de la persistance ou des services réseau. Les dépendances vont des domaines et de la composition applicative vers les éléments graphiques communs, et non l'inverse.
+
+Les éléments spécifiques à un domaine restent près de ce domaine, même lorsqu'ils sont utilisés depuis plusieurs destinations. Une enveloppe de Lettre, une bulle de Chat ou une carte de Petit mot ne deviennent pas des composants génériques du seul fait de leur réutilisation dans l'Accueil. Une barre de navigation commune peut appartenir au design system ; la définition des destinations et leur orchestration appartiennent à l'application.
+
+Mutualiser les comportements et sémantiques réellement communs, pas la seule ressemblance visuelle. Privilégier des composants simples, composables, aux propriétés explicites, sans abstractions préventives.
+
+## 4. Configuration graphique et ressources
+
+### 4.1. Couleurs centralisées
+
+Un fichier `styles/colors.ts` unique regroupe initialement les couleurs de l'interface générale, sans séparation par couleur, nuance ou thème. Il distingue logiquement :
+
+- Les valeurs chromatiques disponibles et leurs nuances.
+- Les rôles sémantiques utilisés dans l'interface (fond, surface, texte, action principale, bordure, sélection, avertissement, etc.).
+- Les configurations chromatiques claire et sombre et, si nécessaire, les futures configurations compatibles.
+
+Les composants et écrans consomment les couleurs selon leur rôle, et non des valeurs chromatiques codées en dur, des noms de nuances ou des conditions liées au nom du thème actif. Les associations sémantiques sont définies dans la configuration : plusieurs rôles peuvent utiliser la même nuance sans être confondus. La couleur d'une bulle de Chat et celle d'un bouton principal doivent pouvoir évoluer indépendamment si leurs usages le nécessitent.
+
+Les configurations sont strictement typées en TypeScript, avec un contrat cohérent entre modes. Modifier une nuance, réassocier un rôle ou ajouter une configuration respectant ce contrat ne doit pas nécessiter de modifier chaque composant. Les contrastes sont vérifiés pour les associations réellement utilisées.
+
+Les couleurs intrinsèques des illustrations, photos, médias et créations des utilisateurs ne sont pas artificiellement converties en variables de l'interface générale. Les ressources et compositions adaptables utilisent les configurations communes lorsque pertinent.
+
+### 4.2. Autres propriétés graphiques
+
+Appliquer la même centralisation aux propriétés récurrentes : familles, tailles et graisses typographiques, interlignes, espacements, dimensions communes, rayons, bordures, ombres, opacités, dégradés, tailles d'icônes et paramètres d'animation.
+
+Regrouper les définitions par nature de propriété, selon les responsabilités indiquées en § 3.1. Conserver près de chaque élément les détails propres à son rendu et à sa disposition. Ne pas transformer chaque valeur locale en variable globale ni construire un fichier de configuration universel décrivant le moindre écran.
+
+Les composants utilisent des styles stables et la configuration active. Éviter les recalculs et allocations inutiles à chaque rendu, sans imposer de mémorisation systématique. Le mécanisme concret de distribution et de mise à jour des styles sera étudié lors de la réalisation.
+
+### 4.3. Ressources graphiques
+
+Conserver des sources graphiques originales et réutilisables, ainsi que les informations nécessaires à leur maintenance et à leurs droits d'utilisation. Privilégier une source vectorielle pour le logo et des icônes cohérentes. Le choix du format des illustrations dépend de leur complexité, du rendu, du poids, du coût de décodage, de la mémoire et de leur fréquence d'utilisation. Ne pas imposer le SVG aux illustrations complexes si un format matriciel optimisé est plus approprié.
+
+Limiter les ressources et variantes de polices nécessaires à l'interface générale. Une police principale soigneusement choisie, éventuellement complétée par une police identitaire, est l'orientation initiale ; les ressources créatives des Lettres et Petits mots restent distinctes. Les familles et variantes exactes ne sont pas arrêtées.
+
+## 5. Mobile First et plateformes
+
+Bunny Talks est avant tout une application mobile, conçue et optimisée pour Android et iOS, avec parité fonctionnelle et mutualisation maximale raisonnable des composants, comportements, ressources et tests. Les particularités natives utiles sont respectées. L'adaptation aux grands écrans et tablettes est progressive.
+
+Une version Web destinée aux utilisateurs reste une évolution future, après la V1. Sa perspective ne doit entraîner aucun compromis sur la qualité, la fluidité, l'autonomie, la sécurité, l'accessibilité ou la simplicité de l'application mobile. L'administration Web reste un besoin distinct défini dans le cahier des charges.
+
+Favoriser la portabilité naturelle des configurations graphiques pures, ressources originales et conventions visuelles lorsqu'elle n'entraîne pas de coût significatif. Les définitions intrinsèquement indépendantes d'un moteur de rendu ne doivent pas acquérir de dépendance inutile à React Native ou à une application. En revanche, les éléments d'interface peuvent exploiter pleinement React Native et les capacités natives d'Android et d'iOS.
+
+Ne pas imposer de bibliothèque universelle de composants, React Native Web, d'adaptateur multiplateforme ou de package anticipé pour le seul bénéfice d'une hypothétique version Web. Les possibilités de partage du rendu seront évaluées lorsque le besoin Web deviendra concret. Une solution native pertinente ne sera pas écartée pour son absence de compatibilité Web ; l'indépendance des formats durables reste une exigence distincte de conservation et de maintenance.
+
+## 6. Ergonomie et accessibilité
+
+### 6.1. Ergonomie mobile
+
+Concevoir les interfaces pour un usage quotidien intensif, notamment à une main et sur de petits téléphones. Les actions fréquentes doivent rester facilement accessibles. Privilégier une densité maîtrisée, une navigation stable, un défilement fluide, des menus contextuels compacts et des confirmations proportionnées aux conséquences.
+
+Les composants s'adaptent au contenu et à la taille disponible plutôt que de dépendre de hauteurs rigides. Respecter les zones système, les marges utiles, le clavier et la continuité de rédaction. Éviter les actions essentielles masquées, les sauts d'affichage inutiles et les défilements imposés par un encombrement décoratif excessif. Les gestes et appuis longs peuvent faciliter les interactions, avec une alternative accessible pour les actions essentielles.
+
+La navigation, les états et les actions métier suivent la référence UX. Les chargements restent discrets et ne bloquent pas les fonctions encore disponibles. L'interface ne confond jamais un état partiel, une erreur de lecture ou un résultat incertain avec une absence vérifiée ou une réussite établie.
+
+### 6.2. Accessibilité intégrée
+
+Les composants communs intègrent dès leur création les besoins d'accessibilité :
+
+- Hiérarchie typographique lisible, prise en compte des tailles de texte système et du réglage complémentaire prévu par l'UX ; adaptations de disposition lorsque le texte grandit.
+- Contrastes de niveau AA des WCAG comme référence de contraste, complétés par les exigences adaptées aux interfaces mobiles ; vérification en clair et sombre, y compris pour les états et surfaces teintées.
+- Zones tactiles confortables, y compris pour les petites icônes ; libellés, rôles, états et ordre de navigation appropriés à VoiceOver et TalkBack.
+- Alternatives accessibles aux gestes essentiels ; aucune information essentielle transmise uniquement par couleur, mouvement, son ou vibration.
+- Respect de la réduction des mouvements et des préférences individuelles de lecture, y compris pour les contenus et espaces personnalisés.
+
+Les illustrations décoratives ne perturbent ni la lecture ni la navigation assistée. Les critères mesurables, tailles tactiles, associations de couleurs et comportements précis sont définis et vérifiés au moment de la réalisation. L'accessibilité ne constitue pas une phase de correction différée.
+
+## 7. Animations et retours haptiques
+
+### 7.1. Mouvement
+
+Distinguer les transitions fonctionnelles, qui aident à comprendre les interactions, et les animations identitaires, qui accompagnent des moments particuliers. Les premières sont courtes, naturelles et cohérentes. Les secondes peuvent notamment accompagner l'ouverture d'une Lettre, la découverte d'un Petit mot, la création d'une relation ou la conservation d'un souvenir.
+
+Le mouvement sert la compréhension ou l'émotion, sans attendre artificiellement avant de rendre un contenu accessible. Les animations non essentielles sont désactivables et respectent les préférences système de réduction du mouvement ; une présentation statique reste utilisable.
+
+Éviter les arrière-plans, particules, dégradés et autres effets décoratifs animés en permanence, les parallaxes systématiques et les animations répétées sans bénéfice. Une animation de chargement utile ou une illustration ponctuellement animée reste possible, avec un coût maîtrisé et sans activité inutile hors de l'écran.
+
+### 7.2. Retours haptiques
+
+Réserver les retours haptiques discrets aux interactions où ils améliorent la compréhension ou le sentiment de qualité : réorganisation, certaines réactions, confirmation d'un envoi ou création d'un espace, par exemple. Ne pas ajouter de vibration systématique à la navigation, aux boutons ordinaires ou à la saisie de texte.
+
+Une confirmation de réussite correspond à un état réellement établi, selon les règles de transmission et de persistance applicables ; elle ne découle pas du seul appui sur une action. Les retours haptiques sont désactivables et respectent autant que possible les préférences du système. Les usages précis et leur intensité seront validés sur les appareils concernés.
+
+## 8. Fluidité, autonomie et coût graphique
+
+La richesse visuelle provient principalement de la composition, des couleurs, des formes et des illustrations, plutôt que d'effets techniques coûteux. Privilégier les dégradés statiques, surfaces colorées, ressources optimisées et réutilisables, styles stables et animations ponctuelles.
+
+Limiter les flous dynamiques, superpositions, ombres complexes, images surdimensionnées, décodages, recalculs, allocations et rendus inutiles. Charger les ressources et médias selon les besoins réels ; ne pas activer les ressources d'un écran ou d'une configuration inutilisée sans justification. Les listes longues bénéficient d'une stratégie de rendu adaptée. Un effet plus coûteux peut être retenu si son bénéfice est réel et son coût acceptable après vérification.
+
+Éviter les dépendances graphiques lourdes et les surcouches sans bénéfice démontré. Les optimisations sont proportionnées aux coûts observés et ne doivent pas affaiblir une garantie de sécurité ou de durabilité. Préserver la simplicité des composants et maîtriser la durée de vie des ressources.
+
+La qualification progressive doit couvrir des usages représentatifs : navigation quotidienne, longues conversations, rédaction, médias, changements d'apparence et écrans riches lorsque disponibles. Vérifier la réactivité, la stabilité, la mémoire et les coûts énergétiques pertinents sur les deux plateformes, notamment sur des appareils physiques modestes. Un rendu fluide sur émulateur ne démontre ni les performances de production ni une faible consommation énergétique. Les méthodes, budgets et seuils seront précisés aux jalons concernés selon le coût, le risque et les mesures disponibles.
+
+## 9. Réalisation progressive et validation
+
+### 9.1. Construire le système avec les écrans réels
+
+La direction artistique et les principes du design system sont définis avant les réalisations ; leurs valeurs, ressources et composants se précisent avec les besoins concrets. Ne pas construire une bibliothèque exhaustive ou toutes les maquettes avant de développer le produit. Centraliser néanmoins les propriétés communes dès les premiers écrans, même si leurs valeurs sont encore provisoires.
+
+Le développement conserve la méthode par parcours complets de bout en bout, définie dans le cahier des charges. Pour chaque parcours pertinent :
+
+1. Étudier les usages, règles métier, contraintes de sécurité, accessibilité et contexte mobile.
+2. Explorer les variantes graphiques nécessaires avec ChatGPT et le développeur, puis valider l'orientation avant réalisation.
+3. Réaliser les écrans avec Codex en réutilisant l'existant et en enrichissant le design system lorsque le besoin est établi.
+4. Examiner le rendu réel, les interactions et les états pertinents : clair et sombre, petit écran, clavier, texte agrandi, lecteurs d'écran, mouvement réduit, contenus longs, données vides ou partielles et erreurs selon le parcours.
+5. Revoir les résultats graphiques, techniques et architecturaux ; corriger les défauts et effectuer les vérifications nécessaires avant acceptation.
+6. Consolider les choix validés et leur documentation, en vérifiant la cohérence des interfaces déjà réalisées lorsque les fondations communes évoluent.
+
+Le développeur valide les orientations et les résultats. ChatGPT assure la conception et la revue critique avec lui ; Codex inspecte, réalise, vérifie et documente dans le périmètre autorisé. Les règles permanentes de collaboration et de clôture restent applicables.
+
+### 9.2. Outils de validation et maintenance
+
+Une galerie interne de développement présentant les véritables composants, leurs variantes, états, modes et adaptations peut être introduite lorsque son bénéfice est établi. Elle reste légère, isolée du produit distribué et ne devient pas un second framework à maintenir. Aucun outil externe particulier n'est imposé.
+
+Étudier au moment pertinent des contrôles automatisés de complétude et de cohérence des configurations, de contrastes des associations utilisées, de comportements des éléments communs et de prévention des couleurs codées en dur hors des responsabilités prévues. Tenir compte des exceptions légitimes liées aux ressources et contenus personnalisés. Compléter les tests par des essais visuels et natifs ; ne pas assimiler une capture ou un test statique à une qualification complète.
+
+Le document est enrichi progressivement lorsque des décisions graphiques sont réellement validées. Préserver une référence unique pour chaque décision et éviter de recopier le catalogue graphique dans les instructions permanentes ou les références métier et UX.
+
+## 10. Décisions restant à préciser lors des réalisations
+
+Les orientations précédentes sont acceptées. Restent volontairement ouverts :
+
+- Le logo final, ses déclinaisons, l'icône d'application, les illustrations, les motifs et le langage iconographique définitifs.
+- Les valeurs chromatiques, typographies, échelles, espacements, dimensions, arrondis, effets, contrastes effectivement qualifiés et autres propriétés graphiques précises.
+- Les maquettes détaillées, variantes, états et catalogue des éléments communs.
+- Les compositions des espaces, ressources créatives et adaptations graphiques précises des modes clair et sombre.
+- Les durées, courbes et modalités d'animation, les usages haptiques précis et les budgets de performance.
+- Les bibliothèques, formats et mécanismes concrets de rendu, distribution des styles, chargement des ressources et validation graphique ; l'emplacement physique exact du design system et ses exports.
+
+Ces points seront traités selon les besoins réels des parcours, sans créer de nouvelle infrastructure par anticipation. Ils ne rouvrent pas les orientations acceptées et ne constituent pas une autorisation de commencer une réalisation, de lever un verrou technique ou de modifier le périmètre métier.

@@ -1,0 +1,178 @@
+name: Bunny Talks iOS Release qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Full SHA explicitly approved for the Apple run
+        required: true
+        type: string
+      profile:
+        description: Runtime qualification profile
+        type: choice
+        default: standard
+        options:
+          - standard
+          - crypto-synthetic
+          - initialization
+      mode:
+        description: Build and observe, build only, or observe a prior candidate
+        type: choice
+        default: build-and-observe
+        options:
+          - build-and-observe
+          - build
+          - observe
+      candidate_run_id:
+        description: Producer workflow run ID (observe only)
+        type: string
+      candidate_sha256:
+        description: SHA-256 of candidate.tar from the producer report (observe only)
+        type: string
+
+concurrency:
+  group: ios-standard-runtime
+  cancel-in-progress: false
+
+jobs:
+  runtime:
+    if: github.repository == 'ntapiaDev/bunny-talks' && github.run_attempt == '1' && github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: ${{ (inputs.mode == 'observe' || inputs.profile == 'initialization') && 35 || inputs.profile == 'crypto-synthetic' && 25 || 50 }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+      RUNTIME_PROFILE: ${{ inputs.profile }}
+      RUNTIME_MODE: ${{ inputs.mode }}
+      CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+      CANDIDATE_SHA256: ${{ inputs.candidate_sha256 }}
+    steps:
+      - name: Gate the reviewed revision
+        run: |
+          if [[ "$REVIEWED_SHA" != "$GITHUB_SHA" ]]; then
+            echo '::error::reviewed-sha-mismatch'
+            exit 1
+          fi
+
+      - name: Check out the reviewed revision
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          set-safe-directory: false
+
+      - name: Check the qualification inputs
+        id: check_inputs
+        env:
+          CHECKED_OUT_SHA: ${{ steps.checkout.outputs.commit }}
+        run: |
+          if [[ "$CHECKED_OUT_SHA" != "$GITHUB_SHA" ]]; then
+            echo '::error::checkout-sha-mismatch'
+            exit 1
+          fi
+          exec python3 -IB apps/mobile/qualification/ios/run-ios-standard-runtime.py --check-inputs
+
+      - name: Select Node 24 arm64
+        id: node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          architecture: arm64
+          package-manager-cache: false
+
+      - name: Select Ruby arm64
+        id: ruby
+        if: inputs.mode != 'observe'
+        uses: ruby/setup-ruby@7f797815d8adceb1c412e7abefdd1ab4abc47a5f # v1.335.0
+        with:
+          ruby-version: '4.0.5'
+          bundler-cache: false
+
+      - name: Provision CocoaPods for the selected Ruby
+        id: cocoapods
+        if: inputs.mode != 'observe'
+        run: gem install cocoapods --version '1.17.0' --no-document
+
+      - name: Prepare the candidate download directory
+        id: download_directory
+        if: inputs.mode == 'observe' && steps.check_inputs.outcome == 'success'
+        run: mkdir -m 700 -- "$RUNNER_TEMP/bunny-ios-c1-download"
+
+      - name: Download the producer candidate
+        id: download
+        if: steps.download_directory.outcome == 'success'
+        timeout-minutes: 3
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.candidate_run_id }}
+          name: ios-candidate-${{ inputs.candidate_run_id }}-1
+          path: ${{ runner.temp }}/bunny-ios-c1-download
+          skip-decompress: true
+
+      - name: Build or reuse the selected Release
+        id: campaign
+        if: steps.check_inputs.outcome == 'success' && (inputs.mode != 'observe' || steps.download.outcome == 'success')
+        env:
+          CHECKED_OUT_SHA: ${{ steps.checkout.outputs.commit }}
+        run: exec python3 -IB apps/mobile/qualification/ios/run-ios-standard-runtime.py
+
+      - name: Remove the candidate download directory
+        id: download_cleanup
+        if: ${{ always() && steps.download_directory.outcome == 'success' }}
+        run: rm -rf -- "$RUNNER_TEMP/bunny-ios-c1-download"
+
+      - name: Finalize the qualification report
+        if: ${{ always() && steps.checkout.outcome == 'success' && steps.checkout.outputs.commit == github.sha }}
+        env:
+          INPUTS_CHECK: ${{ steps.check_inputs.outcome }}
+          NODE: ${{ steps.node.outcome }}
+          RUBY_SETUP: ${{ steps.ruby.outcome }}
+          COCOAPODS_SETUP: ${{ steps.cocoapods.outcome }}
+          DOWNLOAD_DIRECTORY: ${{ steps.download_directory.outcome }}
+          DOWNLOAD: ${{ steps.download.outcome }}
+          DOWNLOAD_CLEANUP: ${{ steps.download_cleanup.outcome }}
+          CAMPAIGN: ${{ steps.campaign.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: exec python3 -IB apps/mobile/qualification/ios/run-ios-standard-runtime.py --finalize
+
+      - name: Upload sanitized runtime evidence
+        if: ${{ always() && steps.checkout.outcome == 'success' && steps.checkout.outputs.commit == github.sha }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.profile == 'initialization' && 'ios-initialization-j2' || inputs.profile == 'crypto-synthetic' && 'ios-crypto-synthetic-j2' || 'ios-standard-runtime-c1' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/bunny-ios-c1-proof/report.json
+            ${{ runner.temp }}/bunny-ios-c1-proof/release.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the inspected Release candidate
+        if: ${{ always() && inputs.mode != 'observe' && (steps.campaign.outcome == 'success' || steps.campaign.outcome == 'failure' || steps.campaign.outcome == 'cancelled') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bunny-ios-c1-proof/candidate.tar
+          if-no-files-found: ${{ steps.campaign.outcome == 'success' && 'error' || 'warn' }}
+          retention-days: 7
+
+      - name: Upload runtime qualification diagnostics
+        if: ${{ always() && steps.checkout.outcome == 'success' && steps.checkout.outputs.commit == github.sha }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.profile == 'initialization' && 'ios-initialization-diagnostics' || inputs.profile == 'crypto-synthetic' && 'ios-crypto-synthetic-diagnostics' || 'ios-standard-runtime-diagnostics' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/bunny-ios-c1-proof/diagnostics.txt
+            ${{ runner.temp }}/bunny-ios-c1-proof/phase-diagnostics.txt
+            ${{ runner.temp }}/bunny-ios-c1-proof/crash.ips
+          if-no-files-found: ignore
+          retention-days: 1

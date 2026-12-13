@@ -1,0 +1,110 @@
+# Jalons clos et décisions de passage
+
+Les rapports liés portent les révisions, conditions et limites. Le [pilotage](current-milestone.md) indique la seule intervention actuellement autorisée.
+
+## Référence produit et technique
+
+Les orientations produit et UX ont été acceptées le 4 décembre 2026 après comparaison de `db853b4` et `1e2f746`. Les orientations graphiques, les références harmonisées et la feuille de route ont été acceptées le 5 décembre. [Produit](../product/project-overview.md) · [UX](../product/user-experience.md) · [Design system](../product/design-system.md)
+
+Les lots structurels 4A, 4B, 5, 6A, 6A bis et 6B ont consolidé la garde du journal, les frontières du monorepo et la validation locale. La clôture documentaire du 3 décembre a suivi la revue de `da4ba0f`. Le nettoyage autorisé a préservé les deux PostgreSQL, les deux AVD utiles, la CA et les candidates de référence. Les gains constatés étaient de 33,81 Gio sur C:, 4,47 Gio dans Ubuntu et 161 Mio sur `/tmp`. [Campagnes et provenance](../audits/README.md#revues-archivées) · [Conservation HTTPS](https-archive-index.md)
+
+## J1 — Authentification et disponibilité
+
+| Lot    | Acceptation et preuve                                                                                                                                                                                                                                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A et B | Contrats acceptés sur `679ab1e`, CI et supervision sur `7991741`. Les échecs de `0ea127d` restent historiques. [Contrats et rapprochement des audits](j1-foundations.md) · [Qualification CI](j1-b-quality-observability.md#qualification-finale)                                                                         |
+| C      | Acceptation sur `8dba56a`. Les reproductions S1, S2 et S11 restent `NOT_RUN`. [Arbitrage et limites](j1-c-availability.md#acceptation-définitive)                                                                                                                                                                         |
+| D      | Acceptation sur `257d178`. Quality `47690167400` et PostgreSQL integration `47690167666` avaient passé. [Sessions et appareils](j1-d-session-lifecycle.md)                                                                                                                                                                |
+| F      | Les parcours Android synthétiques de F.4.3 et les reports acceptés ont permis la clôture. Les preuves Quality équivalentes sont locales et le run `48411661606` garde son échec de formatage. PostgreSQL `48411661554` a passé. [Clôture et rapports](j1-foundations.md#j1-f43--qualification-android-et-préparation-ios) |
+
+### J1-E — Acceptation définitive
+
+Le développeur a accepté Argon2id sur `7a2042722bcccfd8474425c0d005a49063336079` dans le périmètre monoprocessus arbitré, avec les reports de cycle de vie et de mesures physiques. [Qualification native](native-argon2-qualification.md) · [Consolidation](../audits/README.md#revues-archivées)
+
+## J2 — Identité et viabilité expérimentale
+
+- Fondations logicielles et séparation archive/relais acceptés, puis composition native acceptée sur `3c6cc2bb8d21a6690da8c5ffe29185d7b395d0fc`. La candidate expérimentale retient OpenE2EE 15.1.0 patché. [Fondations J2](j2-crypto-foundations.md)
+- Préparation native acceptée sur `e1d21ce8c77fd2e6f491221991004f899ee51339`. Android D.2 accepté sur `efc207b927095303c2d7fd74ba4184bec943312d`, avec reprise à froid, diagnostics et reçu après perte de réponse. Les refus HTTPS sont côté client pour cette candidate. [Preuves Android](j2-crypto-foundations.md#j2-d22--qualification-native-android)
+- D.3.1 accepté sur `b743a931f598c1b5f678615a0af6ae071bf927cb`. Les observations crypto réussies gardent leur portée. L’oracle HIBP révisé reste `NOT_RUN` en natif et le dixième passage garde son verdict historique `FAIL`. [Arbitrage HIBP](j2-crypto-foundations.md#dixième-passage-codemagic-et-arbitrage-hibp-final)
+- D.3.2 établit le parcours Initialization avec session d’origine et reçu relu sur un autre PID. Build Codemagic `6b1c6728dbc5e1154478eb3c` sur `51e3de9f8eb41aa9b4d4ddfc5270358acf9040a3`. La référence de clôture publiée est `3acc74d9a64dd2b856e5f211a024f12a7fe14ec2`. [Preuve iOS](ios-initialization-https-preparation.md#cinquième-passage-codemagic)
+
+La revue indépendante de D.1 a retrouvé dans cet arbre les six rapports JSON retirés, les deux anciens documents Android/OpenE2EE et les versions antérieures des principaux rapports. Les autres documents retirés ou condensés se consultent à cette révision lorsqu’ils y figurent. [Documentation à la clôture de J2](https://github.com/ntapiaDev/bunny-talks/tree/3acc74d9a64dd2b856e5f211a024f12a7fe14ec2/docs)
+
+## J2 bis — Acceptations
+
+L’ancien J3 bis, centré sur l’outillage, est devenu J2 bis avant J3, avec un périmètre élargi au code, à l’architecture, à la sécurité résiduelle et à la documentation, tandis que les travaux nécessitant les premiers écrans ou des mesures représentatives du produit ont rejoint J3.
+
+- A accepté sur `9228f9faa3d9e71cd911dead21b89905d7454db4`.
+- B accepté sur `c2728f602639e1fdbc09d4bd6ab2fc4ddf9447a6`.
+- C accepté sur `27ee23c5f6cc3ee9d7ae021ff031b5cc93c267c7`, puis D.1 seul autorisé. [Revues archivées](../audits/README.md#revues-archivées)
+- D.1 accepté sur `059d7b8644f3df0d5890653a8a4753f0c02113e3`. Le développeur a ensuite autorisé un complément B/C avant D.2.
+- Le lot WSL, workspaces et CI est définitivement accepté sur `21f0892758ab3c9d32d70c77455478c79cb42f6b` après revue indépendante favorable. La validation WSL a confirmé API et Metro sous verrou partagé, quatre tableaux Grafana, Prometheus, un journal corrélé Loki et Fast Refresh sous le même PID. Le contrôle PostgreSQL ciblé a confirmé la lecture avec le rôle jetable et le nettoyage après interruption, avec conservation des deux instances persistantes. [Procédure d’observation](local-development.md#vérification-courte-de-la-session-standard)
+- Lot Android accepté sur `945566593e9da91f1e99165d2521a4ef957db708`. Apple I1 accepté sur `6add42ceee539d5c2c8c4aeb55765d94dc4be791` et I2 sur `9d18ed680d90cc39033d63521dacc931b2ce24c8`. [Recettes courantes](native-https-foundation.md)
+- Consolidation structurelle I3 définitivement acceptée sur `9605a678f9d51b166117fb456deb25a29cc0f725` après revue indépendante favorable.
+
+### Complément transversal B/C
+
+La revue de `253ee5874b9ab2245472c7fee2aa24c244a9eec7` est défavorable. B, C et D.1 gardent leurs acceptations respectives. Le lot WSL/CI remplace la préparation et l’exécution Linux décrites dans le complément. Le lot Android remplace la recette et les contrôles d’installation décrits alors. I1 et I2 remplacent la chaîne Apple et sa politique de réemploi. Les validations HTTP et d’entrée directe, les refus d’états partiels, les frontières de transaction et la reprise par reçu sont présents dans le socle courant. Le transport natif conserve ses bornes et son contrôle d’origine. Avant E, la portabilité du lock CocoaPods, la preuve de réemploi hébergé et le rejeu HIBP éventuel restaient ouverts. [Guide local](local-development.md) · [Contrat d’amorçage](http-initial-device-bootstrap.md) · [Matrice E](mobile-qualification-prerequisites.md#matrice-minimale-proposée-pour-e)
+
+### E1 — Qualification Linux hébergée
+
+Le développeur accepte définitivement E1 après revue indépendante favorable. Les deux campagnes sur Ubuntu 24.04 ont exercé la fusion simulée `61694f6e2207fc8cb0092beef4c412d620cd241c`. Son arbre `27f1d2c32a9bad8adf9c675b63d26fe683b66108` est identique à celui de la révision retenue `7cdadd20ca628384130dacee90ee667d9e757fb3`.
+
+- **Quality `PASS`.** 1 063 tests Vitest, dont 350 API, 510 mobiles et 2 ESM, et 70 tests Python Apple. TypeScript, ESLint, Prettier, configuration Compose et vecteurs cryptographiques indépendants réussis. [Run 49001238691](https://github.com/ntapiaDev/bunny-talks/actions/runs/49001238691)
+- **PostgreSQL integration `PASS`.** 165 tests de persistance et 152 tests HTTP, 16 migrations appliquées, précontrôles et qualifications SQL réussis, contrôles finaux et retrait des ressources jetables confirmés. [Run 49001238743](https://github.com/ntapiaDev/bunny-talks/actions/runs/49001238743)
+- Les runs antérieurs conservent leur verdict `FAIL`. E1 valide les corrections d’installation pnpm et de publication GNU coreutils dans le périmètre des suites Linux. [Quality 48997785656](https://github.com/ntapiaDev/bunny-talks/actions/runs/48997785656) · [PostgreSQL 48997785628](https://github.com/ntapiaDev/bunny-talks/actions/runs/48997785628)
+
+### E2 — Qualification Android
+
+Le développeur accepte définitivement E2 après revue indépendante favorable sur `754d07c40a1607f83c237cd9a93e35522b4798a8`. La comparaison des arbres revue indépendamment confirme que le rapport E2 est le seul ajout depuis la révision productrice `b6cea9c324d7df4b97e80c459c136d1871006f60`. [Rapport original et empreintes](evidence/android-e2/report.json)
+
+- **Compilations, inspections et installations `PASS`.** Les deux APK hébergés ont été inspectés et retrouvés à l’identique après installation sur l’AVD API 37 `x86_64`. Les manifestes et les XML effectivement livrés excluent `SecureStore` dans `sharedpref` pour la sauvegarde classique, la sauvegarde cloud et le transfert entre appareils. [Standard Release](https://github.com/ntapiaDev/bunny-talks/actions/runs/49005060385) · [Initialization HTTPS](https://github.com/ntapiaDev/bunny-talks/actions/runs/49006684189)
+- **Observations natives `PASS`.** Standard Release est isolé des entrées de qualification et démarre avec Hermes embarqué sans Metro. Initialization HTTPS confirme le confinement, l’activation unique, le reçu serveur après perte de réponse et changement de PID, la relecture locale et les trois refus en état partiel. Les témoins réseau `alternate` et `plaintext` étaient respectivement à 2 et 1 avant les sondes applicatives, puis sans connexion supplémentaire. Le SQL et l’arbre SQLite restent identiques pendant les refus. [Rapport original](evidence/android-e2/report.json)
+- **Limites `NOT_RUN`.** Restaurations réelles par canal, appareils physiques, HIBP Android indépendant et futurs parcours métier du produit. L’inspection établit les exclusions déclarées dans les XML des deux APK. Les refus couvrent l’arbre SQLite, les lignes SQL sélectionnées et le trafic arrivé au récepteur. Les écritures dans Keystore restent hors preuve. [Limites actives](technical-watchpoints.md#pv-10--stockage-mobile-et-reprise)
+
+### E3 — Qualification Apple
+
+Le développeur accepte définitivement E3 après revue indépendante favorable du run Codemagic `6b1e94a0dbc5e1154479b0c1`, sur `8520a2638c22a27ee1d3390f840178e11ea198cc`. Le verdict et l’orchestration sont `PASS` en 5 min 36 s, avec 17 étapes `PASS`, 6 `NOT_RUN` attendues, aucun `FAIL` ni `INCONCLUSIVE`. [Rapport original d’observation](evidence/ios-e3/report.json)
+
+- **Candidate et réemploi `PASS`.** Le run producteur `6b1dd15edbc5e11544797105`, sur `646c4e8323628bc408eea270ae83f9d5151072f8`, a livré une candidate Initialization Release arm64. Son `candidate.tar` mesure 55 511 040 octets et porte le SHA-256 `5e021dbbdf1cbd48e97182a29a1718841b077faa821ec432a59eb7bc17696445`. Le run d’observation a vérifié le TAR et ses entrées embarquées, réinspecté la candidate avec un `release.json` identique octet pour octet et établi l’identité du contenu installé. La préparation des dépendances de compilation, la génération du projet et la compilation sont `NOT_RUN` avec `verified-candidate-reused`. La republication de l’archive est également `NOT_RUN` dans le run d’observation. [Rapport producteur original](evidence/ios-e3/producer-report.json) · [Inspection commune originale](evidence/ios-e3/release.json)
+- **Observations natives `PASS`.** Sur iPhone 17 simulé, iOS 26.5 (`23F77`), avec données synthétiques, la revue a confirmé la confiance HTTPS et le confinement réseau, l’activation unique, la reprise du reçu sur un autre PID, les exclusions de sauvegarde Foundation du fichier de session et du dossier SQLite, les trois refus d’état partiel avec leurs témoins et le nettoyage.
+- **Essais antérieurs `FAIL`.** Les runs `6b1e8b30dbc5e1154479aca0` (`4c295984d944a08174ff7f5a484ea3beff364bc9`) et `6b1e91d6dbc5e1154479af67` (`e7dd4d86bcde4552a8625ecb5282fb17a0ebb0c5`) ont échoué au contrôle après installation. Le second a établi le passage de six bibliothèques de `0700` à `0644`, à contenu et CDHash identiques. La comparaison installée porte sur les chemins, types, liens et contenus, avec un contrôle distinct de l’exécutabilité de l’entrée réellement lancée. [Arbitrage et vérification](native-https-foundation.md#réemployer-une-candidate-codemagic-entre-deux-exécutions)
+- **Limites.** L’exécution sur iOS 16.4 et les appareils physiques restent `NOT_RUN`. Les restaurations réelles par canal, le TLS déployé, les parcours métier futurs et l’activation au-delà du périmètre synthétique restent hors de cette acceptation. Les verdicts HIBP antérieurs et les blocages métier et cryptographiques restent applicables. [Limites actives](technical-watchpoints.md#blocages-et-restrictions-dactivation)
+
+Les ZIP privés originaux sont archivés par le développeur hors du dépôt. Le SHA-256 du ZIP producteur est `977f9bf835e9ef15a338bf2f9cf3d061158441b9a0913d48bd5d69161e3deb7b`. Celui du ZIP d’observation est `6f93d7728372d6d6f4df3a0228ef54b6cfdbadf1ba32dff391431789e75fd313`. Son `phase-diagnostics.txt` conserve l’avertissement de résolution de l’UID 501 à l’ouverture des six lecteurs `simctl spawn … log stream`, leurs six arrêts SIGTERM et l’interruption attendue de la réponse `bootstrap` après le commit. Le rapport d’observation conserve le témoin de fermeture sans réponse et les deux PID distincts.
+
+### E4 et bilan de J2 bis
+
+Le développeur a définitivement accepté E4 sur `e4f1aeb42afed6114b1ed1d5471028711f453c44` après revue indépendante favorable. Les deux fournisseurs Apple partagent les modes `build-and-observe`, `build` et `observe`. Le réemploi entre deux runs Codemagic est acquis en E3. Celui de GitHub reste `NOT_RUN` jusqu’à son premier usage utile. Le lock CocoaPods caractérise la compilation observée. La portabilité de sa résolution entre compilations reste ouverte. [Recette Apple](native-https-foundation.md)
+
+**Rapprochement des exigences.** Le rapport A conserve le détail des 19 constats Claude et de leur contre-audit. Les vérifications de clôture rattachent leurs suites aux preuves suivantes. [Provenance des audits](../audits/README.md)
+
+| Constats               | Traitement et limite                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| S1, S2, S10, S11, M4   | Budgets locaux et communs distincts, provenance directe ou par proxy privé, coût du parseur mesuré puis concurrence bornée, réservation SMTP après éligibilité et traitement de l’issue inconnue. Preuves HTTP, SMTP et PostgreSQL après correction. Les reproductions historiques S1, S2 et S11 restent `NOT_RUN`. La capacité et la topologie déployées relèvent de PV-12. [Disponibilité](j1-c-availability.md)                                     |
+| S3, S5, S6, S9, M3     | Credential dérivé distinct du secret du coffre, profil PHC unique, plafond des installations en attente et inactivité individuelle. GET lit un état cohérent, les mutations revalident la session et les reçus sous verrou. Le credential reste rejouable. Les parcours multi-appareils et de récupération requièrent J4. [Authentification](../security/authentication-j1.md) · [Sessions](j1-d-session-lifecycle.md)                                 |
+| S4, S7, S8             | Les APK E2 et la candidate E3 établissent les exclusions et refus dans leurs périmètres synthétiques. Les restaurations par canal, HIBP Android indépendant, TLS déployé, matériel physique et iOS 16.4 gardent leurs propres critères. Versions et patches rapprochés du lock à la clôture. [Registre PV-01 à PV-20](technical-watchpoints.md)                                                                                                        |
+| M1, M2, M5, C1, C2, C3 | Diagnostics corrélés et bornés, séparation des profils, lint typé ciblé et vecteurs indépendants. Les preuves Linux E1 couvrent Quality et PostgreSQL. La recette Apple distingue panne d’orchestration et étape non exécutée. Le lot WSL a retiré le superviseur et vérifié la session et le nettoyage jetable. La collecte réelle et l’exploitation publique restent soumises à PV-06 et PV-12. [CI et observabilité](j1-b-quality-observability.md) |
+
+Les compléments propres à J2 bis ont lié le singleton de session à son origine, renforcé les assertions TRACE et SQL contre les sorties vides, vérifié les refus SMTP 450/550 et la perte d’accusé après DATA, réduit les exports, les caractérisations de bibliothèques et les profils inutilisés. Les contrôles d’entrée HTTP et directe, les transactions de publication, la reprise par reçu et les refus d’état partiel ont chacun un consommateur ou un effet distinct. Les lots Android, Apple et WSL/CI ont remplacé les recettes coûteuses du complément B/C. Les observations communes d’Initialization ont été exercées sur les deux plateformes. Les E2E d’interface, le démarrage, la mémoire, le réseau et l’énergie représentatifs attendent les écrans et appareils physiques de J3. [Exigences du jalon](../product/roadmap.md#j2-bis--consolidation-technique-simplification-sécurité-résiduelle-et-optimisation-de-loutillage) · [Complément B/C](#complément-transversal-bc)
+
+**Volume sur l’ensemble de J2 bis.** Comparaison directe des arbres de clôture J2 (`3acc74d`) et E4 (`e4f1aeb`), avant la présente mise à jour documentaire. Même classement que l’inventaire initial de A, avec les tests de l’outillage en catégorie tests. Les ajouts et retraits comptent chaque chemin séparément, déplacements inclus.
+
+| Catégorie                                | Fichiers J2 → E4 |  Lignes J2 → E4 | Ajouts | Retraits |  Solde |
+| ---------------------------------------- | ---------------: | --------------: | -----: | -------: | -----: |
+| Produit et persistance                   |        161 → 165 | 16 144 → 15 893 |    170 |      421 |   −251 |
+| Tests, support et fixtures               |        166 → 153 | 37 592 → 33 257 |  4 964 |    9 299 | −4 335 |
+| Outillage, qualification et exploitation |          94 → 62 |  17 760 → 9 672 |  5 907 |   13 995 | −8 088 |
+| Documentation Markdown                   |          69 → 56 |  14 115 → 7 718 |    710 |    7 107 | −6 397 |
+| Pièces de preuve                         |           22 → 9 |  11 044 → 4 297 |    823 |    7 570 | −6 747 |
+| Lockfile et autres entrées               |          30 → 30 |   9 150 → 9 120 |      8 |       38 |    −30 |
+
+Le dépôt passe de 542 à 475 fichiers. Le volume de l’outillage baisse de 45,5 %. Les instructions de collaboration et les skills passent de 9 506 à 5 020 mots. Les fichiers produit supplémentaires portent notamment l’exclusion de sauvegarde iOS. Le réemploi E3 a évité une compilation et le passage d’observation a duré 5 min 36 s. Les gains disque du 3 décembre précèdent J2 bis. Batterie, RSS prolongé, CPU produit, temps facturé et quotas Codex n’ont pas de mesure avant/après comparable pour ce jalon.
+
+**Portée à la fusion.** E1 porte sur l’arbre de `7cdadd2`. Depuis E1, la recette hébergée Android, l’observateur, l’inspection et les tests Apple ont évolué. Sur la PR finale, relever Quality et PostgreSQL integration sur le SHA de fusion simulée à intégrer. Pour E2, la comparaison depuis `b6cea9c` et les empreintes des APK conservés confirment les candidates acceptées. Pour E3, les 156 entrées de compilation de `646c4e8`, `8520a26` et `e4f1aeb` donnent le même SHA-256 que le `candidate.json` archivé, `24e59c199569b5a64ea4225946818a992cebc875539e00e6d43dd9f4a45be905`. Les ZIP privés, le TAR, les deux rapports et l’inspection commune ont été revérifiés. Ce rapprochement conserve les verdicts historiques. [Preuves E1](#e1--qualification-linux-hébergée) · [Preuves E2](#e2--qualification-android) · [Preuves E3](#e3--qualification-apple)
+
+### Clôture définitive de J2 bis
+
+Le développeur a définitivement accepté la clôture de J2 bis après la revue indépendante favorable de ChatGPT sur `973ba7e26baa56298b3e2ac99e5a712b98126ef7`. Les preuves conservent leurs verdicts et leur portée. Les décisions, risques acceptés, reports et restrictions d’activation restent applicables. [Registre des limites](technical-watchpoints.md) · [Conservation des audits](../audits/README.md)
+
+Pour préparer l’intégration, ChatGPT a vérifié que le seul commit propre à `main` concerne le workflow Android et que le fichier est strictement identique à celui de `feature/crypto`. L’intégration relève du développeur et reste à réaliser selon le [pilotage courant](current-milestone.md).

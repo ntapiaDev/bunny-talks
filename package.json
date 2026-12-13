@@ -4,19 +4,29 @@
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=24.7.0 <25"
   },
   "scripts": {
+    "db:up": "node apps/api/scripts/db-up.mjs",
+    "android:build": "bash apps/mobile/qualification/android/build-android.sh",
+    "dev:tls": "node apps/api/scripts/qualification-tls.mjs",
+    "workspace:prepare": "bash scripts/workspace.sh prepare",
+    "dev:api": "bash scripts/workspace.sh api",
+    "dev:metro": "bash scripts/workspace.sh metro",
+    "dev:smtp": "env -i \"HOME=$HOME\" \"PATH=$PATH\" BUNNY_API_ENV_FILE=\"$HOME/.config/bunny-talks/qualification/api.env\" node apps/api/tests/support/qualification-smtp-sink.mjs",
+    "dev:observe": "node scripts/dev-observability.mjs",
+    "check": "bash scripts/workspace.sh check",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "test": "pnpm -r --if-present test",
+    "test": "vitest run scripts/tests/unit && pnpm -r --if-present test",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.14.0",
+    "eslint-plugin-simple-import-sort": "14.0.0",
     "prettier": "3.9.10",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.2",

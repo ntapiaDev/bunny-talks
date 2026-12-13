@@ -2,3 +2,11 @@ packages:
   - 'apps/*'
   - 'packages/*'
   - 'packages/crypto/*'
+
+patchedDependencies:
+  '@open-e2ee/signal-protocol-sdk@15.1.0': patches/open-e2ee-signal-protocol-sdk@15.1.0.patch
+  '@sonnetstationsolutions/expo-argon2@0.1.1': patches/expo-argon2@0.1.1.patch
+
+overrides:
+  # Remove when the Prisma CLI ships with a fixed Effect version (GHSA-7589-6fvf-x4pw).
+  '@prisma/config@7.10.1>effect': 3.22.1

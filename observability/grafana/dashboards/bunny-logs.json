@@ -1,0 +1,89 @@
+{
+  "uid": "bunny-logs",
+  "title": "Logs",
+  "schemaVersion": 41,
+  "version": 1,
+  "tags": ["bunny-talks"],
+  "timezone": "browser",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "title": "Journal de l’API",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "bunny-loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service=\"${service}\",level=~\"${level:regex}\"} | json | event =~ ${event:json} | requestId =~ ${correlation:json}",
+          "datasource": {
+            "type": "loki",
+            "uid": "bunny-loki"
+          },
+          "legendFormat": ""
+        }
+      ],
+      "description": "Utiliser .* pour tous les événements ou toutes les corrélations.",
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 16
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "custom",
+        "query": "api",
+        "includeAll": false,
+        "current": {
+          "text": "api",
+          "value": "api"
+        }
+      },
+      {
+        "name": "level",
+        "label": "Niveau",
+        "type": "custom",
+        "query": "TRACE,DEBUG,INFO,WARN,ERROR,FATAL",
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "event",
+        "label": "Événement (expression régulière)",
+        "type": "textbox",
+        "query": ".*",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        }
+      },
+      {
+        "name": "correlation",
+        "label": "Corrélation (UUID)",
+        "type": "textbox",
+        "query": ".*",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        }
+      }
+    ]
+  }
+}

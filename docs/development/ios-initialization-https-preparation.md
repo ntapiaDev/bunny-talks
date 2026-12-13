@@ -1,0 +1,19 @@
+# J2-D.3.2 — Qualification métier iOS
+
+La recette active et les observations requises en E sont décrites séparément. Les premières tentatives Codemagic figurent dans ce même fichier à la révision de clôture publiée de J2 `3acc74d9a64dd2b856e5f211a024f12a7fe14ec2`. [Recette Apple](native-https-foundation.md#préparer-et-déclencher-une-campagne-apple-approuvée) · [Matrice E](mobile-qualification-prerequisites.md#matrice-minimale-proposée-pour-e)
+
+## Cinquième passage Codemagic
+
+La revue indépendante de ChatGPT sur les artefacts originaux établit pour le build `6b1c6728dbc5e1154478eb3c` une durée totale de **14 min 05 s**, un rapport complet, une orchestration et un verdict global `PASS`. Les **21 étapes requises sont `PASS`**. Aucun `FAIL` ni `INCONCLUSIVE`. Les deux `NOT_RUN` sont hors périmètre, appareil physique et exécution sous iOS 16.4.
+
+L’intégrité du ZIP a été vérifiée. La révision autorisée, compilée et inspectée concorde avec `51e3de9f8eb41aa9b4d4ddfc5270358acf9040a3`. Les empreintes du binaire, du bundle Hermes, du plist et des références Argon2id concordent. La candidate est la Release ARM64/Hermes du profil `ios-initialization`, sur simulateur iPhone 17 sous iOS 26.5. Le relevé transmis à Codex établit la concordance des empreintes sans fournir les valeurs unitaires. Les originaux restent la référence pour ces valeurs. L’archive de succès ne contient pas la carte Hermes, en accord avec la collecte conditionnelle du pilote. [Déclaration des artefacts](../../codemagic.yaml) · [Pilote](../../apps/mobile/qualification/ios/run-ios-standard-runtime.py)
+
+| Étape            | Observation de la revue indépendante                                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Préparation      | PostgreSQL 18.7 avec 16 migrations, services HTTPS et SMTP disponibles. Témoin visuel négatif, rendu positif, confiance TLS et confinement réseau `PASS`.                                       |
+| Avant activation | Inscription complète, connexion, validation de session et préparation locale réussies. `WAIT` à 21:26:35.094 sur le PID 4240. Les cinq compteurs SQL sont à zéro et aucun commit n’est présent. |
+| Activation       | Un seul POST `/v1/vault/bootstrap`, cinq compteurs durables à 1 et reçu `COMMITTED`. La réponse retenue se ferme sans remise au client.                                                         |
+| Reprise          | Nouveau PID 4279, même session originale. Reçu serveur puis reçu du journal local à 21:26:40.275. Une seule requête de reçu, aucun rejeu, état SQL final inchangé.                              |
+| Nettoyage        | Arrêt de l’API et de PostgreSQL, suppression du simulateur et nettoyage `PASS`. Le premier détachement du DMG renvoie `Resource busy`. La reprise bornée détache le volume sans forçage.        |
+
+La preuve couvre l’inscription synthétique, la connexion et l’amorçage du premier appareil, jusqu’au reçu après perte de la réponse, sur l’origine HTTPS locale `https://localhost:30443` du profil qualifié. L’ouverture du verrou métier suit exactement ce périmètre. La Release distribuée, le trajet TLS déployé, les secrets réels, l’OS minimum et les appareils physiques restent hors de cette preuve. La confirmation pilotée par fichier exerce le contrat d’activation et la liaison à la sauvegarde. La confirmation utilisateur dans les futurs écrans relève de J3. Les résultats des passages précédents gardent leurs verdicts historiques. [Clôture technique de J2](j2-crypto-foundations.md#clôture-technique-de-j2) · [PV-02](technical-watchpoints.md#pv-02--verrou-métier-ios)

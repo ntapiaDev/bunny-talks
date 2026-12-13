@@ -1,0 +1,26 @@
+gradle.beforeProject { project ->
+  if (gradle.parent != null || project.path != ':app') return
+  project.plugins.withId('com.android.application') {
+    project.extensions.getByName('androidComponents').finalizeDsl { android ->
+      // Gradle also loads init scripts in included plugin builds, without the app's properties.
+      if (System.getenv('BUNNY_CRYPTO_QUALIFICATION') != 'initialization' ||
+          !project.findProperty('bunnyInitializationHttpsResources')) {
+        throw new GradleException('Argon2 context instrumentation requires the embedded Initialization HTTPS profile')
+      }
+      def target = 'fr.bunnytalks.mobile.cryptoinitialization'
+      if (android.defaultConfig.applicationId != target || android.testBuildType != 'debug') {
+        throw new GradleException('Argon2 context instrumentation target or build type mismatch')
+      }
+      def stagedAssets = project.findProperty('bunnyArgon2ContextAssets')
+      if (!stagedAssets || !new File(stagedAssets.toString(), 'password-derivation-v1.json').isFile()) {
+        throw new GradleException('Missing staged public derivation vector')
+      }
+      android.defaultConfig.testApplicationId = target + '.test'
+      android.defaultConfig.testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+      def test = android.sourceSets.getByName('androidTest')
+      test.java.srcDir(new File(project.rootDir.parentFile, 'tests/qualification/android'))
+      test.assets.srcDir(stagedAssets)
+    }
+    project.dependencies.add('androidTestImplementation', 'androidx.test:runner:1.7.0')
+  }
+}

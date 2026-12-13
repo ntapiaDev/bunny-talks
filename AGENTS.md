@@ -1,169 +1,73 @@
-# Bunny Talks — Instructions de développement
+# Bunny Talks — Instructions permanentes pour Codex
 
-## Projet
+## Produit, communication et priorités
 
-Bunny Talks est une application sociale conçue d'abord pour le mobile, centrée sur les relations enrichissantes, la correspondance et les espaces partagés.
+Respecter la vision du [README](README.md) : sécurité et durabilité des données, autonomie, fluidité, simplicité, maintenabilité, indépendance technique et qualité UX. Ne sacrifier aucune garantie nécessaire pour accélérer une opération. Échanges, documentation et rapports en français ; code, identifiants, commentaires techniques et Conventional Commits en anglais. Produit FR/EN.
 
-L'application n'est pas une plateforme de rencontres amoureuses.
+## Contexte et documentation
 
-## Langue
+Lire le [pilotage](docs/development/current-milestone.md) pour le périmètre autorisé, puis uniquement les références utiles de l'[index](docs/README.md). Feuille de route et registre des limites pour les jalons et activations ; cahier des charges, UX et design system pour le produit ; architecture, ADR et contrats pour les décisions. Les manifests, configurations et lockfiles font foi pour les versions et commandes. Le code établit l'implémentation, les preuves établissent la qualification ; le pilotage n'est pas une preuve indépendante. Signaler les contradictions, ne pas les résoudre en modifiant silencieusement une décision.
 
-- Rédiger en français les instructions destinées à Codex et la documentation du projet.
-- Rédiger en anglais le code source, les identifiants et les commentaires techniques.
-- Communiquer avec le développeur et rédiger les rapports qui lui sont destinés en français.
-- Rédiger les messages Conventional Commits en anglais.
-- Respecter les conventions existantes du dépôt.
+Charger seulement les skills pertinentes : `auth-security` (compte, sessions, autorisations), `crypto-engineering` (identité, coffre, E2EE), `native-qualification` (builds, transport, stockage et preuves natives), `mobile-frontend` (écrans et UX). Ne pas charger `ChatGPT.md` par défaut : il concerne la supervision.
 
-## Architecture
+## Architecture et implémentation
 
-- Utiliser TypeScript avec une vérification stricte des types.
-- Suivre les principes de la Clean Architecture.
-- Garder la logique du domaine indépendante des frameworks et de l'infrastructure.
-- Utiliser des packages réutilisables au sein du monorepo pnpm.
-- Préférer des solutions simples et maintenables aux abstractions prématurées.
-- Respecter les décisions architecturales et produit documentées.
-- Ne pas modifier silencieusement une décision établie.
+**Supprimer avant de réutiliser, réutiliser avant de simplifier ou factoriser, ajouter en dernier recours.** Identifier le besoin, les consommateurs réels, le propriétaire de l'état, les garanties existantes et le coût de maintenance. Privilégier les mécanismes standards et les dépendances déjà utilisées ; vérifier leur contrat, version et configuration. Ne pas réimplémenter leurs garanties ni ajouter une défense redondante sans risque distinct.
 
-## Technologies
+Pour une évolution structurante ou une simplification importante, séparer conception, réalisation et validation. Présenter avant implémentation les responsabilités supprimables, alternatives standards, changements, garanties et coûts ; attendre l'arbitrage du développeur. Une mission d'analyse seule ne modifie aucun fichier. Une mission de simplification n'ajoute pas de fonctionnalités, d'observations ou de protections hors périmètre : isoler et soumettre ces besoins séparément. Ne pas confondre optimisation d'exécution et simplification de maintenance. Ne pas déplacer du code pour masquer sa complexité. Si la conception ne permet pas de simplifier réellement, le signaler avant implémentation plutôt que d’ajouter des couches. Toute croissance significative doit être expliquée et justifiée ; aucun quota de lignes ni suppression au détriment des garanties. Aucune nouvelle infrastructure ou dépendance sans bénéfice démontré et autorisation applicable.
 
-- Node.js 24 et pnpm 10.34.9.
-- React Native et Expo Development Builds pour le mobile.
-- NestJS, Prisma et PostgreSQL pour le backend.
-- Vitest pour les tests automatisés.
-- Ubuntu WSL comme environnement de développement.
+Appliquer l'[ADR-005](docs/architecture/decisions/005-monorepo-organization.md) : domaines sous `src`, monolithe NestJS modulaire, packages ciblés indépendants des applications, exports étroits, pas d'import entre applications. Clean Architecture pragmatique : règles pures, orchestration, adaptateurs et présentation distincts lorsque la frontière apporte un bénéfice ; couches sans dossiers ni interfaces obligatoires. Adaptateurs près de leur domaine, `shared/<responsabilité>` réservé au réellement transversal. Composition à l'assemblage. Contrôleurs et écrans délèguent aux capacités applicatives ; aucun accès direct privilégié de la présentation aux repositories, au Bearer ou au store brut. Éviter cycles, wrappers, factories et abstractions spéculatives. Vérifier les consommateurs et références (imports, scripts, configurations, workflows et docs) avant retrait. Respecter TypeScript strict, imports de types, résolution NodeNext/Metro et conventions configurées. Mutualiser Android/iOS sans symétrie artificielle. Isoler les entrées de qualification du produit.
 
-## Cryptographie
+Une seule implémentation active par responsabilité. En préproduction, retirer dans le même lot les chemins remplacés, exports, fixtures et tests inutiles après vérification des usages. Préserver les identifiants de formats persistants, domaines cryptographiques, révisions et migrations ; tout format incompatible exige un identifiant distinct. Une compatibilité active doit répondre à un besoin réel, avec portée et condition de retrait. Ne pas effacer de données pour simplifier.
 
-La justesse cryptographique et la sécurité priment sur la vitesse.
+**Mutualisation multiplateforme et organisation du dépôt.** Maintenir une architecture mobile commune à Android et iOS. Mutualiser au maximum les comportements, contrats, compositions, scénarios, fixtures, oracles, tests et processus de développement lorsque leurs responsabilités sont identiques. Identifier immédiatement les fichiers spécifiques à une plateforme par leur emplacement ou leur nom. Organiser l'arborescence selon les responsabilités réelles, avec une séparation claire entre Android, iOS et les éléments communs. Ne pas créer de surcouche multiplateforme lorsque les outils natifs suffisent, ni imposer de symétrie artificielle.
 
-- Ne jamais implémenter de primitives cryptographiques maison.
-- Considérer OpenE2EE 14.4.0 comme un SDK en cours d'évaluation.
-- Ne pas présumer de la compatibilité du SDK sans vérification.
-- Examiner le code source installé et les déclarations TypeScript publiques.
-- Préférer les API publiques documentées aux détails internes d'implémentation.
-- Garder le code spécifique au SDK isolé de crypto-core.
-- Ne jamais exposer de clés privées, de secrets de récupération ou de données sensibles en clair dans les logs.
-- Ne jamais affaiblir les exigences de sécurité pour faire passer un test.
-- Distinguer explicitement les comportements vérifiés des hypothèses.
+**Maîtrise durable de la complexité.** Ne jamais répondre systématiquement à une difficulté par l'ajout d'un contrôle, d'une abstraction ou d'un mécanisme de réparation. Identifier la cause réelle, rechercher une suppression ou une solution standard avant tout ajout. Une correction doit améliorer la fiabilité sans dégrader inutilement la simplicité. Si une mission de simplification nécessite une augmentation significative de complexité, soumettre cette difficulté à arbitrage avant implémentation.
 
-Le modèle de compte visé comprend :
+## Invariants de sécurité et de fiabilité
 
-- Une identité cryptographique durable partagée entre les appareils de confiance.
-- Des sessions et identifiants d'enregistrement propres à chaque appareil.
-- L'association et la révocation sécurisées des appareils.
-- Un historique chiffré accessible aux appareils nouvellement autorisés.
-- Une récupération chiffrée indépendante après la perte de tous les appareils de confiance.
+Respecter le [modèle de menaces](docs/security/threat-model.md), les contrats et [limites actives](docs/development/technical-watchpoints.md). Aucun algorithme cryptographique maison. Préserver l'identité durable, les états propres aux appareils, l'autorisation individuelle, le coffre et les garanties de récupération. Distinguer authentification du compte, autorisation serveur, confiance E2EE et possession des clés. Un reset par e-mail ne déchiffre pas l'ancien historique. Préserver l'indépendance du moteur, des formats propres à Bunny Talks et du relais cible. Ne pas présenter une capacité expérimentale comme disponible en production.
 
-Ces exigences ne sont pas encore validées par rapport au SDK.
+Préserver les frontières d'autorisation, transactions, verrous, révisions, reçus, durabilité et reprise des résultats incertains. Ne jamais assimiler un état partiel ou une lecture impossible à une absence vérifiée, recréer une identité ou relancer implicitement une mutation ambiguë. Toute modification d'une garantie acceptée ou levée d'un blocage exige preuve adaptée et décision explicite.
 
-## Implémentation
+Secrets réels, identifiants sensibles d'infrastructure et données personnelles interdits dans Git, logs partagés, captures, artefacts et échanges IA. Moindre privilège. Diagnostics complets pour données explicitement synthétiques et non sensibles, assainissement ciblé sinon ; respecter la politique restrictive de production. Aucun vrai secret sur un transport ou une origine non qualifiés.
 
-- Toutes les expérimentations doivent produire du code réutilisable orienté production.
-- Éviter les prototypes jetables et les implémentations dupliquées.
-- Effectuer des modifications petites, cohérentes et faciles à examiner.
-- Préserver le travail existant et les modifications non commitées.
-- Ne pas installer de dépendances sans expliquer pourquoi.
-- Ne pas introduire de changements incompatibles sans approbation explicite.
-- Ne pas créer de commits sauf si cela est demandé.
+Conserver le code, la documentation technique et les audits dans le même dépôt privé. Le développeur seul décide des changements de visibilité et de permissions.
 
-## Qualité
+## Tests, preuves et performances
 
-Lorsque cela est pertinent, exécuter :
+Chaque test doit détecter une régression identifiable. Réutiliser les suites et preuves applicables ; choisir le niveau le moins coûteux qui établit réellement la garantie. Supprimer tests tautologiques, redondants, obsolètes ou vérifiant exclusivement des doubles sans comportement utile ; vérifier la couverture restante. Préférer effets observables aux détails privés. Une intégration réelle est nécessaire si le comportement de la base, du runtime ou du fournisseur fait partie de la preuve. Adapter les contrôles d'architecture aux frontières réellement modifiées, vérifier résolution et sorties des packages concernés.
 
-- pnpm typecheck
-- pnpm lint
-- pnpm test
-- pnpm format:check
+Validation ciblée par défaut ; élargir selon le risque. Justifier les campagnes générales, PostgreSQL et natives ; ne pas lancer systématiquement `check all`. Une campagne lourde locale à la fois, préférer la CI si preuve et coût adaptés. Réutiliser une candidate compatible. Préparer les témoins, commandes et prérequis avant un build coûteux. Distinguer garantie bloquante, preuve conditionnelle à un usage et diagnostic informatif. Ne pas masquer un défaut par retry, skip ou délai arbitraire.
 
-Ajouter des tests automatisés pour les nouveaux comportements, y compris les cas d'échec.
-Indiquer les vérifications exécutées et celles qui n'ont pas pu être effectuées.
+Distinguer inspection, doubles, intégration réelle, export, build, installation et exécution. `PASS`, `FAIL`, `NOT_RUN`, `INCONCLUSIVE` : verdicts limités au scénario, version, plateforme, profil et observation ; orchestration distincte. Une preuve obligatoire absente bloque uniquement l'acceptation qui la requiert. Ne jamais annoncer une validation non exécutée. Mesurer les coûts réels à conditions comparables : batterie, CPU, mémoire, réseau, E/S, durée et quotas ; ne pas déduire la performance produit du temps des tests.
 
-## Git
+## Exécution et environnement
 
-- Utiliser les Conventional Commits.
-- Recommander un message de commit approprié à chaque jalon cohérent.
-- Ne jamais commiter de secrets, d'identifiants d'accès ou de données sensibles générées.
-- Ne jamais abandonner ou écraser des modifications existantes sans approbation.
+Exécuter de façon autonome les manipulations autorisées, résoudre les difficultés ordinaires et regrouper les vérifications. Utiliser les outils existants, diagnostics natifs et première cause exploitable avant relance. Séparer compilation et observations ; éviter les installations, copies et builds redondants. CI et supervision simples, collecte bornée et utile (volume, rétention, cardinalité). Distinguer temps facturé, file d’attente et durée effective. Vérifier provenance et avis des dépendances sensibles ; aucune mise à jour automatique.
 
-## Documentation
+Identifier les cibles et ressources détenues. Tests avec mutations sur cibles jetables protégées. Ne pas arrêter un service tiers, modifier l'environnement partagé ou écraser des sorties utilisées pour rendre un test vert. Chaque build Android local requiert l'autorisation explicite du développeur, qui contrôle l'arrêt des services et de l'émulateur ; borner les workers si nécessaire. Les builds hébergés, opérations distantes et changements Windows/WSL/Gradle/Docker relèvent du développeur.
 
-Consulter ces fichiers avant tout changement architectural important :
+**Fondations de compilation réutilisables.** Maintenir des recettes natives simples, stables, reproductibles et indépendantes des scénarios de qualification. Séparer compilation, inspection, publication, installation et observation. Réutiliser les candidates compatibles et ne reconstruire que lorsque les entrées effectivement embarquées ou les garanties de compilation l'exigent. Une correction d'observation externe compatible ne doit pas imposer de recompilation. Privilégier les mécanismes standards de gestion des dépendances, de compilation et de réemploi.
 
-- docs/product/project-overview.md
-- docs/architecture/architecture-overview.md
-- docs/security/encrypted-archive-and-recovery.md
-- docs/security/threat-model.md
+**Diagnostics exploitables.** Préserver avant nettoyage les informations nécessaires pour identifier la première cause réelle d'un échec et diagnostiquer les erreurs applicatives, JavaScript et natives. Utiliser prioritairement les diagnostics standards des outils, les rapports de crash, les symboles et les source maps applicables. Ne pas masquer l'erreur initiale par une erreur secondaire de collecte ou de nettoyage. Ne pas reconstruire une candidate uniquement pour retrouver un diagnostic qui aurait dû être conservé. Protéger les secrets et éviter toute infrastructure de collecte disproportionnée.
 
-Mettre à jour la documentation lorsque l'implémentation modifie un contrat technique établi ou introduit une décision architecturale importante.
+## Autonomie, jalons, Git et restitution
 
-## Rapport
+Trancher les détails ordinaires dans le périmètre autorisé. Soumettre changements majeurs, contrats incompatibles, dépendances sensibles, arbitrages de sécurité et opérations destructives. Ne pas engager un lot ou jalon suivant sans acceptation et autorisation. Un commit par jalon complet sauf décision contraire ; proposer un Conventional Commit anglais à l'ouverture, le conserver pour les corrections. Le développeur seul gère Git : aucune commande Git, même en lecture seule, sans demande explicite ; aucun commit, amendement, push, changement de branche, visibilité, historique ou permissions de sa propre initiative. Historique préservé ; main stable, branches de travail, tags annotés pour les versions significatives, selon décision du développeur.
 
-À la fin de chaque tâche d'implémentation, résumer :
+Les modifications d'AGENTS.md, de ChatGPT.md et des skills sont préparées exclusivement par ChatGPT et validées par le développeur. Codex signale les besoins d'évolution sans modifier ces fichiers.
 
-1. Les changements apportés.
-2. Les fichiers concernés.
-3. Les tests et vérifications réussis ou échoués.
-4. Les risques ou questions restant en suspens.
-5. Le message Conventional Commit suggéré, lorsque cela est approprié.
+Auto-revue avant restitution : erreurs, couverture, complexité ajoutée, doublons et risques. Corriger les défauts liés au périmètre, pas de refonte opportuniste. Commencer par « prêt pour revue », « partiellement vérifié » ou « bloqué ». Résumer décisions, changements, preuves, limites, ressources nettoyées et arbitrages. Pour une évolution significative, distinguer ajouts/suppressions/solde et responsabilités par catégorie (produit, tests, outils, docs), dernière intervention, lot et cumul si pertinent ; ne pas masquer une croissance par des suppressions ailleurs. Ne pas inventer de métrique indisponible. Arrêter au point de revue convenu.
 
-## Autonomie
+## Hygiène et documentation
 
-Prendre en charge l'implémentation technique dans le périmètre des missions approuvées. Explorer le dépôt et les dépendances, concevoir les détails d'implémentation, créer et modifier les fichiers nécessaires, écrire et exécuter les tests, diagnostiquer et corriger les erreurs, effectuer de petites refactorisations justifiées et mettre à jour la documentation pertinente de manière autonome.
+À chaque intervention, identifier et isoler les ressources jetables créées directement ou par les outils exécutés. Nettoyer automatiquement, sans nouvelle autorisation, tous leurs résidus devenus inutiles : dossiers `.codex`, `.aws`, `.tmp`, `.temp` et autres temporaires, scripts, copies, staging, téléchargements, caches jetables et logs intermédiaires, même après échec. Préserver les diagnostics utiles et arrêter les processus détenus avant suppression. Utiliser `finally`, `trap` et les répertoires temporaires standards ; après interruption, reprendre le nettoyage dès que possible et sûr. Vérifier et signaler les résidus conservés, sans créer de gestionnaire supplémentaire ni utiliser Git sans autorisation.
 
-S'arrêter et demander une approbation avant :
+Ne jamais supprimer par simple nom de dossier. Protéger ressources préexistantes, personnelles, partagées ou ambiguës : bases, AVD, volumes, CA, keystores, `.env`, dépendances, caches utiles, archives uniques, `~/.codex`, `~/.aws`. Conserver les sorties `dist/` et autres sorties générées réutilisables, ainsi que le verrou `.tmp/workspace.lock` et le témoin `.tmp/workspace-ready` tant qu'il est valide dans le checkout de développement. Respecter les verrous et la recette de préparation ; nettoyer les sorties obsolètes sous verrou approprié ou dans un checkout jetable identifié. En cas d'incertitude sur l'appartenance, l'usage ou l'arrêt d'une ressource, conserver et signaler. Aucun nettoyage global destructeur.
 
-- Un changement architectural important.
-- Un changement fonctionnel non prévu.
-- Un compromis de sécurité ou un changement des exigences de sécurité.
-- L'introduction d'une dépendance sensible non approuvée.
-- Un changement incompatible d'un contrat public.
-- Une opération qui risque de détruire du travail existant.
+Actualiser les seules références affectées. Une source normative par responsabilité ; ADR pour décision durable, pilotage court, historique pour jalons clos, rapports pour preuves. Préserver décisions et raisons, garanties, provenance, limites et enseignements techniques utiles. Retirer les chronologies et preuves redondantes dont la conservation n'est plus justifiée. Vérifier la disponibilité durable des originaux (un SHA amendé ou artefact CI expirant ne suffit pas). Ne pas supprimer une preuve unique ou donnée non reproductible sans décision. Ne pas accumuler de dette technique injustifiée ni reporter une correction utile simplement pour clôturer.
 
-Ne pas demander d'approbation pour chaque détail technique ordinaire.
+**Utilité de l'arbre actif.** Chaque fichier, dépendance, test, script, profil, configuration et document doit répondre à un besoin actuel ou futur explicitement établi. Un consommateur existant ne suffit pas à justifier un mécanisme si ce consommateur est lui-même devenu inutile. Le temps investi dans une expérimentation passée ne constitue jamais une raison de conserver son implémentation.
 
-## Contrôle Git — Obligatoire
-
-Le développeur humain conserve le contrôle exclusif de la validation et de la publication du code. Ne jamais exécuter les commandes suivantes sans autorisation explicite :
-
-- git add
-- git commit
-- git push
-- git reset
-- git rebase
-- git merge
-- git cherry-pick
-- git clean
-- Toute autre opération Git qui modifie l'historique, l'index ou les références.
-
-Les commandes Git en lecture seule sont autorisées. À chaque jalon cohérent, recommander un message Conventional Commit, mais ne jamais créer le commit soi-même. Ne jamais publier de code ou de données sur un dépôt distant sans autorisation.
-
-## Revue de code obligatoire
-
-Laisser les modifications du jalon non commitées pour permettre leur revue. Présenter :
-
-1. Les fichiers créés et modifiés.
-2. Le comportement implémenté.
-3. Les principales décisions techniques et leurs justifications.
-4. Les alternatives significatives envisagées et les raisons pour lesquelles elles n'ont pas été retenues.
-5. Les tests exécutés et leurs résultats.
-6. Les risques, les limites et les travaux restants.
-7. Les parties du code qui méritent une attention particulière pendant la revue.
-8. Le message de commit recommandé.
-
-Ne jamais affirmer qu'une fonctionnalité est validée si les tests correspondants n'ont pas été exécutés.
-
-## Pédagogie
-
-Expliquer les concepts importants, les choix techniques et les compromis afin que le développeur puisse comprendre et maîtriser le code. Privilégier les implémentations lisibles, explicites et maintenables, et ne pas ajouter de complexité uniquement pour démontrer des techniques avancées. Lorsqu'une décision est remise en question, fournir des arguments techniques, des exemples et, lorsque cela est utile, des tests. Signaler les nouvelles notions importantes sans donner d'explications élémentaires non sollicitées.
-
-## Efficacité et utilisation des ressources
-
-- Réutiliser les informations établies et éviter les recherches redondantes.
-- Cibler les fichiers pertinents avant d'élargir l'exploration et regrouper les travaux liés.
-- Exécuter d'abord les tests ciblés pendant le développement, puis les vérifications globales appropriées avant de présenter un jalon comme terminé.
-- Garder les rapports concis et éviter les propositions architecturales inutiles.
-- Ne jamais sacrifier les vérifications de sécurité pour économiser des ressources.
-
-## Jalons
-
-Travailler par jalons cohérents et faciles à examiner. Chaque jalon doit avoir un objectif clair, des critères d'acceptation, des tests appropriés, un résultat vérifiable et un point de revue avant commit. Poursuivre les tâches techniques nécessaires au sein d'un jalon, mais ne pas commencer automatiquement un nouveau jalon majeur sans approbation.
+**Conservation minimale.** Retirer de l'arbre actif les expérimentations terminées, anciennes implémentations, chemins remplacés, copies de sauvegarde de sources et rapports devenus inutiles. Utiliser l'historique Git pour retrouver les anciens travaux, sans maintenir de copies ni de compatibilités historiques injustifiées. Ne conserver spécifiquement que les preuves à la fois indispensables et non reproductibles, sous leur forme minimale exploitable. Préserver les décisions, garanties, restrictions et enseignements techniques encore applicables. Respecter les autorisations relatives aux suppressions de ressources préexistantes et ne jamais réécrire l'historique.

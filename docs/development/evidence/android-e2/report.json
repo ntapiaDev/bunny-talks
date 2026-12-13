@@ -1,0 +1,162 @@
+{
+  "date": "2026-12-12",
+  "revision": "b6cea9c324d7df4b97e80c459c136d1871006f60",
+  "tree": "2a73e999a6e37920fad7a89a1d54f0a2d0738d44",
+  "target": {
+    "avd": "Bunny_Talks_Qualification_API_37",
+    "api": 37,
+    "abi": "x86_64",
+    "disposableUserData": true
+  },
+  "candidates": {
+    "standard-release": {
+      "version": 2,
+      "profile": "standard-release",
+      "package": "fr.bunnytalks.mobile",
+      "variant": "release",
+      "abi": "x86_64",
+      "sha256": "9268ce55a556bd38208831abd76844241f890072e7e97c0a42a93db15af9299b",
+      "signerSha256": "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c",
+      "hermesSha256": "2715d8b835e1103c42f3909f2e8b7497b1c55053762620e46cc1e5fd33030a94",
+      "caSha256": null,
+      "run": 49005060385,
+      "artifact": 16630047955,
+      "compilation": "PASS",
+      "inspection": "PASS",
+      "installation": "PASS",
+      "installedSha256": "9268ce55a556bd38208831abd76844241f890072e7e97c0a42a93db15af9299b",
+      "backupRules": "PASS",
+      "backupResources": {
+        "fullBackupContent": "res/-K.xml",
+        "dataExtractionRules": "res/Hq.xml"
+      }
+    },
+    "initialization-https": {
+      "version": 2,
+      "profile": "initialization-https",
+      "package": "fr.bunnytalks.mobile.cryptoinitialization",
+      "variant": "debug",
+      "abi": "x86_64",
+      "sha256": "26045542044e3cd3a2505edbb351c4dc147898a91f0962d0b1ee31b8e8217277",
+      "signerSha256": "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c",
+      "hermesSha256": "b64359921774f0344a9835662a2d404b4c7266dc9c189b178f8019a8c212eb8d",
+      "caSha256": "63e559f22d9048a8510500ac386a5ff8621b1ae51a40c74e0399d32b04b5230b",
+      "run": 49006684189,
+      "artifact": 16630448789,
+      "compilation": "PASS",
+      "inspection": "PASS",
+      "installation": "PASS",
+      "installedSha256": "26045542044e3cd3a2505edbb351c4dc147898a91f0962d0b1ee31b8e8217277",
+      "backupRules": "PASS",
+      "backupResources": {
+        "fullBackupContent": "res/xml/secure_store_backup_rules.xml",
+        "dataExtractionRules": "res/xml/secure_store_data_extraction_rules.xml"
+      }
+    }
+  },
+  "standard": {
+    "isolation": "PASS",
+    "startup": "PASS",
+    "pid": 4711,
+    "visibleText": "Bunny Talks",
+    "metroReverse": false,
+    "blockingLogEntries": 0,
+    "hermesBytecodeVersion": 98
+  },
+  "initialization": {
+    "confinement": {
+      "verdict": "PASS",
+      "permittedHealth": true,
+      "forbiddenHttps": "refused",
+      "cleartext": "refused",
+      "witnessConnectionsBefore": {
+        "alternate": 2,
+        "plaintext": 1
+      },
+      "applicationConnections": {
+        "alternate": 0,
+        "plaintext": 0
+      }
+    },
+    "activation": {
+      "verdict": "PASS",
+      "pid": 5324,
+      "closedWithoutResponse": true,
+      "sqlBefore": {
+        "publications": 0,
+        "operations": 0,
+        "bindings": 0,
+        "vaults": 0,
+        "devices": 0,
+        "exact": null
+      },
+      "sqlCommit": {
+        "publications": 1,
+        "operations": 1,
+        "bindings": 1,
+        "vaults": 1,
+        "devices": 1,
+        "exact": {
+          "accountId": "f94c5f1d-c725-4451-91be-03231534ce7c",
+          "operationId": "b9d7da91-dbab-4663-94bd-97f6daa45842",
+          "kind": "initial-publication",
+          "status": "COMMITTED",
+          "expectedStorageRevision": null,
+          "expectedCredentialRevision": "1",
+          "resultStorageRevision": "1",
+          "resultCredentialRevision": "1",
+          "originSessionId": "785646a4-ffee-4e0d-84a0-ce0022011934",
+          "vaultId": "W4nF8zz93Mu4N23ZoAmf4A",
+          "digest": "2S-kSjurRJyidFqmvmf-yBnZA3xmrh-rSRMpHmyPyJg",
+          "bound": true
+        }
+      }
+    },
+    "receipt": {
+      "verdict": "PASS",
+      "pid": 7240,
+      "exactServerReceipt": true,
+      "localJournalReceipt": true,
+      "requests": {
+        "POST /v1/auth/registration/request": 1,
+        "POST /v1/auth/registration/prepare": 1,
+        "POST /v1/auth/registration/complete": 1,
+        "POST /v1/auth/login/descriptor": 1,
+        "POST /v1/auth/login": 1,
+        "GET /v1/session": 4,
+        "POST /v1/vault/bootstrap": 1,
+        "POST /v1/vault/bootstrap/receipt": 1
+      }
+    },
+    "partial": {
+      "verdict": "PASS",
+      "pid": 9530,
+      "refusals": [
+        "LOCAL_CONTEXT_ALREADY_EXISTS",
+        "LOCAL_CONTEXT_NOT_REOPENABLE",
+        "LOCAL_CONTEXT_REQUIRED"
+      ],
+      "sessionGeneration": 1,
+      "sessionSecondsRemainingAfter": 109,
+      "requestDelta": {
+        "GET /v1/session": 4
+      },
+      "sameSqlWitness": true,
+      "sqliteTreeBeforeAndAfter": {
+        "files/SQLite": {
+          "type": "directory"
+        },
+        "files/SQLite/bunny-local-crypto-aa767f06b438b93317e1cea7b68e5a6311fc8caa7a8623885fa04dd1eb9a3bf4.db": {
+          "sha256": "f6a879c6985de219bf2e8ac9fd608a94405b6ac0606d5853509f48e8b529696e",
+          "size": 282624,
+          "type": "file"
+        }
+      }
+    }
+  },
+  "scope": {
+    "backupRestore": "NOT_RUN",
+    "physicalDevice": "NOT_RUN",
+    "independentAndroidHibp": "NOT_RUN"
+  }
+}

@@ -1,0 +1,121 @@
+x-local: &local
+  user: ${BUNNY_OBSERVE_UID:?}:${BUNNY_OBSERVE_GID:?}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 128
+  logging:
+    driver: local
+    options:
+      max-size: '2m'
+      max-file: '2'
+
+services:
+  grafana:
+    <<: *local
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    mem_limit: 512m
+    cpus: 0.75
+    ports:
+      - '127.0.0.1:13001:3000'
+    environment:
+      GF_SERVER_ROOT_URL: http://127.0.0.1:13001
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_SECURITY_DISABLE_GRAVATAR: 'true'
+      GF_SNAPSHOTS_ENABLED: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_LOG_LEVEL: warn
+    secrets: [grafana_password]
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    volumes:
+      - type: bind
+        source: ${BUNNY_OBSERVE_STORAGE:?}/grafana
+        target: /var/lib/grafana
+        bind:
+          create_host_path: false
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/bunny-dashboards:ro
+
+  loki:
+    <<: *local
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    mem_limit: 512m
+    cpus: 0.75
+    command: ['-config.file=/etc/loki/bunny.yaml']
+    volumes:
+      - type: bind
+        source: ${BUNNY_OBSERVE_STORAGE:?}/loki
+        target: /loki
+        bind:
+          create_host_path: false
+      - ./loki.yaml:/etc/loki/bunny.yaml:ro
+
+  prometheus:
+    <<: *local
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: prometheus.Dockerfile
+    mem_limit: 384m
+    cpus: 0.75
+    command:
+      - --config.file=/etc/prometheus/bunny.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=24h
+      - --storage.tsdb.retention.size=96MB
+      - --query.max-concurrency=4
+      - --query.max-samples=500000
+    volumes:
+      - type: bind
+        source: ${BUNNY_OBSERVE_STORAGE:?}/prometheus
+        target: /prometheus
+        bind:
+          create_host_path: false
+      - ./prometheus.yaml:/etc/prometheus/bunny.yaml:ro
+      - ./alerts.yaml:/etc/prometheus/bunny-alerts.yaml:ro
+
+  alloy:
+    <<: *local
+    image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    mem_limit: 512m
+    cpus: 0.75
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    networks: [default, development_db]
+    secrets: [postgres_dsn]
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    volumes:
+      - type: bind
+        source: ${BUNNY_OBSERVE_STORAGE:?}/alloy
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BUNNY_OBSERVE_FEED:?}
+        target: /feed
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - ./postgres-metrics.yaml:/etc/alloy/postgres-metrics.yaml:ro
+
+networks:
+  development_db:
+    name: bunny-talks_default
+    external: true
+
+secrets:
+  grafana_password:
+    file: ${BUNNY_OBSERVE_CONFIG:?}/grafana-password
+  postgres_dsn:
+    file: ${BUNNY_OBSERVE_CONFIG:?}/postgres-dsn

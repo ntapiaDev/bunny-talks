@@ -1,8 +1,8 @@
 # Bunny Talks — Modèle de menaces et exigences de sécurité
 
-**Version : 1.0 — Novembre 2026**
+**Version 1.1 — consolidation J1-A du 5 décembre 2026**
 
-**Statut : modèle initial, à compléter pendant la conception cryptographique**
+**Contrats cibles J1-A acceptés. Réalisation et garanties à qualifier.**
 
 ## 1. Objectif
 
@@ -34,9 +34,9 @@ L'objectif est de définir précisément :
 
 ### 2.1. Confidentialité des communications
 
-Les lettres, conversations instantanées, notes éphémères et médias privés doivent être chiffrés de bout en bout.
+Les lettres, conversations instantanées, Petits mots et médias privés doivent être chiffrés de bout en bout.
 
-Le serveur ne doit pas pouvoir déchiffrer ces contenus.
+Dans le fonctionnement prévu, le serveur ne reçoit pas les clés E2EE en clair et ne doit pas déchiffrer ces contenus. Cette propriété reste soumise aux limites d'un serveur d'authentification activement compromis, décrites en section 6.1.
 
 ### 2.2. Minimisation des données
 
@@ -88,7 +88,7 @@ Ces limites doivent être intégrées à la conception et expliquées aux utilis
 
 - Lettres.
 - Messages.
-- Notes éphémères.
+- Petits mots et copies volontairement conservées.
 - Photos.
 - Vidéos.
 - Médias.
@@ -289,15 +289,23 @@ Menaces :
 
 Protections attendues :
 
-- Stockage sécurisé des mots de passe côté serveur.
-- Protection contre les tentatives répétées.
-- Sessions révocables.
+- Dérivation locale et séparation par HKDF du secret d’authentification et de la clé d’enveloppe. Transmission du seul secret d’authentification sous TLS et stockage d’un vérificateur Argon2id serveur au sel indépendant.
+- Protection contre les tentatives répétées, avec isolation des sources, bornes de travail et d’allocation, protection des destinataires SMTP et voies de reprise.
+- Sessions révocables dont le renouvellement transparent est borné par l’activité admissible de chaque appareil.
 - Gestion des appareils.
 - Alertes de sécurité.
 - Récupération de compte contrôlée.
 - Séparation entre récupération du compte et récupération cryptographique.
 
-Le MFA n'est pas prévu dans la V1, mais l'architecture doit permettre de l'ajouter.
+La double authentification classique obligatoire des comptes ordinaires n'est pas prévue en V1. L'architecture doit permettre de l'ajouter. La double authentification est obligatoire pour les accès administratifs et de modération, y compris sur mobile.
+
+Le secret d’authentification reste réutilisable en cas de capture. Avec son descripteur, il permet des essais hors ligne. Une copie passive des PHC ou d’un coffre chiffré permet aussi des vérifications de conjectures indépendantes. Les descripteurs sont bornés et le profil inconnu est refusé. Un descripteur factice stable et un chemin de vérification comparable réduisent l’énumération de compte. Les observations dans la durée et les changements de profil gardent des limites. OPAQUE est hors V1. [Descripteurs, flux et risques](authentication-j1.md)
+
+**Révoquer tous les autres appareils — décision fonctionnelle :** cette action nécessite le mot de passe, conserve l'appareil demandeur et invalide les sessions et autorisations des autres appareils. Dès que la révocation est effective, le serveur doit refuser les sessions révoquées, même si leurs jetons restent stockés localement. Les connexions simultanées ordinaires restent autorisées. Un changement ordinaire du mot de passe conserve tous les autres appareils connectés et autorisés.
+
+Cette exigence concerne les jetons d'accès et de renouvellement ainsi que les connexions persistantes. Un jeton signé vérifié uniquement jusqu'à son expiration ne suffit pas à garantir un refus immédiat : la conception doit prévoir un contrôle d'état serveur cohérent sur tous les points d'accès. Les connexions déjà ouvertes doivent être fermées ou leurs opérations refusées après révocation. Les appareils hors ligne ne reçoivent pas immédiatement l'événement, mais doivent être refusés à leur prochaine tentative serveur. Il faut définir la frontière de révocation effective, traiter les courses et la propagation entre composants, et tester les canaux persistants ; aucune implémentation n'est encore validée.
+
+La révocation des sessions d'authentification ne garantit ni l'effacement des données locales ni la révocation cryptographique des futurs échanges. Les éléments cryptographiques nécessaires à ces échanges doivent être renouvelés ; le mécanisme reste à concevoir et à tester. Voir [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009.html) pour les considérations de révocation et de propagation des jetons, sans présumer du protocole d'authentification retenu.
 
 ### 6.2. Communications privées
 
@@ -322,7 +330,7 @@ Protections attendues :
 - Vérification de l'identité des appareils.
 - Gestion des changements de clés et des révocations.
 
-Le protocole devra être sélectionné après étude approfondie.
+Le prototype utilise la candidate expérimentale maintenue dans l’ADR-003. Le choix de production dépend des preuves natives, de la restauration de l’archive indépendante, du relais sous maîtrise Bunny Talks et de la revue de sécurité. [ADR-003](../architecture/decisions/003-open-e2ee-evaluation.md)
 
 ### 6.3. Médias
 
@@ -344,24 +352,28 @@ Protections attendues :
 - Accès contrôlé aux fichiers chiffrés.
 - Pas d'URL publique permanente.
 
-### 6.4. Notes éphémères
+### 6.4. Petits mots
 
 Menaces :
 
-- Conservation au-delà de la durée prévue.
-- Restauration d'une note expirée.
+- Conservation au-delà de la durée autorisée.
+- Restauration d'un original expiré ou d'une copie supprimée.
 - Présence involontaire dans les sauvegardes.
 - Exposition dans les notifications ou caches.
+- Déduction d'une lecture masquée par l'échéance, un changement de réglage ou une synchronisation tardive.
 
 Protections attendues :
 
-- Expiration après 24 heures.
-- Exclusion des sauvegardes.
+- Expiration de l'original selon la réciprocité des accusés de lecture et les [échéances fonctionnelles](../product/project-overview.md#74-petits-mots).
+- Conservation en archive et restauration limitées aux copies volontairement conservées dans Souvenirs communs et toujours autorisées.
+- Liaison durable entre l'original et ses copies internes pour appliquer les suppressions pour tous aux copies concernées.
 - Gestion de l'expiration côté serveur et client.
 - Suppression des données temporaires.
 - Gestion adaptée des clés éphémères.
 
 L'expiration ne peut pas empêcher un destinataire de copier le contenu avant sa disparition.
+
+La détermination authentifiée de la première consultation, sa coordination hors ligne et entre appareils, ainsi que l'application des changements d'accusés restent à concevoir et qualifier sans révéler un état de lecture masqué.
 
 ### 6.5. Multi-appareils
 
@@ -377,9 +389,10 @@ Protections attendues :
 
 - Identité cryptographique durable commune aux appareils de confiance du compte.
 - Identifiants d'enregistrement, sessions, préclés et clés locales de stockage propres à chaque appareil lorsque le protocole l'exige.
-- Approbation depuis un appareil existant.
+- Autorisation individuelle authentifiée, y compris sans appareil existant ; son mécanisme reste à valider.
+- Lien e-mail à usage unique et expirant, lié à une demande d'ajout identifiable et protégé contre substitution et rejeu ; aucun accès protégé avant autorisation.
 - Association authentifiée.
-- QR code temporaire ne contenant aucune clé privée.
+- Si l'association facultative par QR code est mise en œuvre : QR temporaire ne contenant aucune clé privée, et échange authentifié.
 - Notification des associations.
 - Révocation.
 - Journalisation des événements de sécurité.
@@ -390,12 +403,16 @@ Une attention particulière doit être portée au risque qu'une clé d'identité
 
 Cette question doit être résolue avant la validation de l'architecture cryptographique.
 
+Un appareil révoqué peut conserver l'identité privée commune, les secrets d'archive ou la clé de récupération. Le refus des sessions par le serveur ne garantit ni l'effacement à distance ni l'impossibilité d'usurpation. Une compromission peut exiger de nouvelles clés indépendantes, une rotation exceptionnelle de l'identité et une nouvelle vérification par les correspondants ; leur orchestration reste à concevoir.
+
+Le [premier amorçage 4.4B](../development/http-initial-device-bootstrap.md) utilise l’e-mail déjà vérifié, une session valide et le mot de passe revérifié. Dans la cible J1, la session et la vérification du secret dérivé sont liées à la preuve de l’installation désignée à l’inscription pour prévenir l’usurpation avant la première publication. La possession de cette preuve ne constitue pas une preuve d’identité E2EE. L’autorisation supplémentaire par e-mail appartient au parcours d’ajout d’un appareil. [Échanges et reprise](authentication-j1.md#3-échanges-et-reprise)
+
 ### 6.6. Sauvegardes et récupération
 
 Menaces :
 
 - Vol du coffre de sauvegarde.
-- Vol de la phrase secrète.
+- Vol du mot de passe ou de la clé de récupération.
 - Attaque par dictionnaire.
 - Corruption de l'archive.
 - Restauration d'une archive falsifiée.
@@ -404,18 +421,20 @@ Menaces :
 
 Protections attendues :
 
-- Phrase secrète distincte du mot de passe du compte.
-- Dérivation avec Argon2id.
-- Sel unique.
-- Clé de chiffrement aléatoire.
+- Même mot de passe pour le compte et le déverrouillage local ; clé de récupération aléatoire indépendante, présentée dès l'inscription et conservée hors du seul appareil.
+- Clé maître aléatoire indépendante et deux enveloppes versionnées : mot de passe dérivé côté client et clé de récupération. Algorithmes et paramètres restent à valider.
+- Descripteurs indépendants par usage et par révision, partage de racine client à descripteur égal, domaines HKDF et sel du vérificateur indépendants. Une clé de récupération forte ne compense pas un mot de passe faible.
 - Chiffrement authentifié.
 - Nonces uniques.
 - Versionnement du format.
 - Vérification de l'intégrité.
 - Restauration contrôlée.
-- Révocation des anciens appareils après perte totale.
+- Révocation à la demande selon l'incident, distincte du changement ordinaire du mot de passe.
+- Dans le parcours de perte totale choisi explicitement, révocation systématique des anciens appareils après réussite de la récupération cryptographique et activation sécurisée du nouvel appareil. [Règle de récupération](encrypted-archive-and-recovery.md#6-récupération-après-perte-de-tous-les-appareils)
 
-Les paramètres exacts devront être définis selon les recommandations actuelles et le SDK retenu.
+Un coffre ou une enveloppe copiés permettent des essais hors ligne indépendants de la limitation de débit serveur. La résistance dépend du mot de passe, du KDF, de ses paramètres et des contrôles d’accès aux enveloppes. Le reset par e-mail invalide sessions et preuves temporaires, conserve le coffre et les appareils de confiance, et ne suffit pas à déchiffrer, republier ou effacer les anciennes données. Le descripteur de l’ancien coffre reste disponible sous les autorisations requises, notamment pour un ancien mot de passe retrouvé. Une ancienne publication authentique n’établit pas sa fraîcheur. [Reset et récupération](authentication-j1.md#4-changement-ordinaire-reset-et-rétablissement-du-coffre)
+
+Les versions et paramètres acceptés pour les enveloppes et le credential sont spécifiés. Le profil de départ doit encore être qualifié sur les cibles natives, indépendamment du choix du SDK de messagerie. [Descripteurs et profils](authentication-j1.md#2-descripteurs-branches-et-vérificateur)
 
 ### 6.7. Notifications
 
@@ -456,6 +475,7 @@ Protections attendues :
 - Contexte limité.
 - Zone de stockage distincte.
 - Accès réservé aux personnes autorisées.
+- Double authentification obligatoire des accès administratifs et de modération, y compris sur mobile.
 - Journal d'audit append-only.
 - Séparation des rôles.
 - Conservation limitée.
@@ -497,7 +517,7 @@ Principes :
 - Les secrets ne sont jamais écrits dans les logs.
 - Les copies temporaires de clés doivent être limitées.
 
-Le modèle exact de cycle de vie des clés sera documenté après sélection du protocole.
+Le modèle exact de cycle de vie des clés reste à définir et à valider avec le moteur évalué, avant tout choix de production.
 
 ## 8. Protection des données au repos
 
@@ -552,6 +572,12 @@ Les protections comprennent notamment :
 
 La validation côté client ne remplace jamais la validation et l'autorisation côté serveur.
 
+### Transport HTTPS mobile
+
+La cible combine URLSession sur iOS et OkHttp sur Android pour les petits JSON non compressés à longueur connue. La pile doit vérifier la confiance TLS et le nom d’hôte, refuser les redirections avant suivi, isoler les Bearers et les identifiants ambiants, borner le corps complet avant le pont et arrêter la tâche à l’échéance ou sur annulation. Les reprises sont encadrées par opération et les effets métier d’une réponse perdue restent à traiter par le parcours concerné. [ADR-004](../architecture/decisions/004-bounded-mobile-api-responses.md)
+
+La revue accepte la matrice URLSession instrumentée, le démarrage de la Release standard et le runtime HTTPS de laboratoire sans macro, chacun sur iPhone 17 Simulator sous iOS 26.5. Le laboratoire couvre notamment les contrôles d’origine et de chemin, de confiance et de nom TLS, DELETE et l’annulation pendant une reprise GET. Le parcours métier standard et le trajet TLS déployé restent à qualifier. La comparaison SwiftDriver exhaustive, le confinement intégral, iOS 16.4 exécuté, les appareils physiques, la mémoire, les performances et l’énergie restent hors preuve. J2-D.3.2 qualifie le trajet métier Initialization sur simulateur avec des identifiants factices. Les limites d’activation de cette preuve sont définies par PV-02. [Verrou iOS](../development/technical-watchpoints.md#pv-02--verrou-métier-ios) · [Périmètres acceptés et limites](../development/native-https-foundation.md#qualification-et-preuves-acceptées)
+
 ## 10. Journalisation et audit
 
 Les journaux ne doivent jamais contenir :
@@ -576,7 +602,7 @@ Les événements de sécurité doivent être enregistrés :
 
 Les journaux doivent être protégés contre les modifications non autorisées.
 
-Les durées de conservation restent à définir.
+Les événements de sécurité et les diagnostics techniques ont des autorisations, des champs et une rétention distincts. La collecte est bornée, assainie et isolée de l’exécution métier. Les durées de conservation et autorisations d’exploitation restent à fixer. [Observabilité et audit J1](../development/j1-foundations.md#observabilité-et-veille)
 
 ## 11. Risques résiduels et limites
 
@@ -596,7 +622,7 @@ Le chiffrement du contenu ne masque pas automatiquement les relations, horaires,
 
 ### Sauvegardes
 
-La perte de la phrase secrète peut rendre une sauvegarde définitivement inaccessible.
+La perte des moyens valides de déverrouillage et des appareils autorisés peut rendre une sauvegarde définitivement inaccessible.
 
 ### Notifications
 
@@ -604,7 +630,7 @@ Les fournisseurs push peuvent observer certaines informations de distribution.
 
 ### Compromission de l'infrastructure
 
-Un serveur compromis peut perturber les communications, modifier des métadonnées ou bloquer des comptes, même s'il ne peut pas déchiffrer les contenus protégés par un E2EE correctement implémenté.
+Un serveur compromis peut perturber les communications, modifier des métadonnées, contourner les droits du serveur ou bloquer des comptes. Dans l’implémentation historique, un serveur actif peut capter le mot de passe original transmis. Dans la cible J1, il peut capter le secret dérivé et le réutiliser, ou tester hors ligne des conjectures avec le descripteur. Un terminal compromis peut capter toutes les saisies, clés et données qu’il traite. Le changement de credential ou réenveloppement ne neutralise pas une ancienne copie ni une clé déjà prise. [Risques et transition](authentication-j1.md#6-risques-transition-et-preuves)
 
 Ces limites doivent être prises en compte dans les garanties annoncées aux utilisateurs.
 
@@ -638,7 +664,7 @@ Avant une mise en production, il faudra notamment vérifier :
 - Sauvegarde après modification.
 - Restauration.
 - Corruption.
-- Mauvaise phrase secrète.
+- Mauvais mot de passe ou mauvaise clé de récupération.
 - Perte totale des appareils.
 - Révocation des anciens appareils.
 
@@ -715,3 +741,19 @@ Elle constitue une propriété de l'ensemble du système :
 Toute décision technique susceptible de modifier les garanties de sécurité doit être évaluée à l'aide de ce modèle de menaces et documentée.
 
 **La confidentialité est une propriété fondamentale de Bunny Talks, pas une option ajoutée après le développement.**
+
+## Correction d'identité propre — OpenE2EE 14.5.0
+
+La migration expérimentale Node vers 14.5.0 ajoute une preuve ciblée : une identité divergente présentée par le relay comme celle d'un appareil du compte ne reçoit ni nouvelle session ni copie de synchronisation dans le scénario testé. Sous 14.4.0, le même scénario permettait le déchiffrement de la copie par l'identité substituée. La comparaison à l'identité durable locale ne démontre pas l'autorisation de l'appareil : un appareil compromis possédant cette identité commune reste une menace. Le remplacement d'une épingle propre périmée restaure la référence locale, sans accepter une nouvelle identité distante. Les groupes et les courses concurrentes restent à qualifier ; voir le [rapport](../development/open-e2ee-14-5-migration.md).
+
+## Limites confirmées par CRYPTO-FIX-001
+
+L’import expérimental vérifie la cohérence d’une identité, mais la provenance, l’atomicité interprocessus et la virginité d’un store sans identité restent à établir. Un timestamp QR non authentifié ne bloque pas un rejeu. Les champs de l’export SDK peuvent inclure le registration ID, tandis que l’autorisation de l’émetteur et de l’appareil destinataire reste une décision indépendante. La fraîcheur du coffre, la source d’aléa et l’exécution Expo/Hermes gardent leur périmètre propre.
+
+CRYPTO-012 confirme que le changement ordinaire de mot de passe conserve les autres appareils connectés et autorisés. L’action explicite de révocation exige le mot de passe, invalide les sessions et autorisations concernées et doit renouveler les éléments nécessaires aux échanges futurs. Les copies déjà déchiffrées peuvent subsister. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent bloquants avant production.
+
+Les tests CRYPTO-FIX-001 ont étendu le typage des tests et vérifié les vecteurs publics directs, le rejet d’un tag modifié, les octets JSON d’échappement, les doublons et la canonicalisation JCS sur les cas inspectés. Les reports d’architecture et de récupération restent les références pour les variantes expérimentales, dont la proposition historique CRYPTO-006 et le coffre direct V1.
+
+## Conditions Android avant production
+
+Le build Debug local standard autorise le cleartext et les sauvegardes Android. Avant une distribution de production, vérifier dans l’artefact Release la politique de transport et les exclusions ou la désactivation de sauvegarde et de transfert des données sensibles. Qualifier les effets de restauration sur l’état local, les clés et les sessions. Les configurations TLS de qualification restent confinées à leurs APK et leurs services locaux. [Observations 3C2-C](../development/native-https-foundation.md#qualification-et-preuves-acceptées).

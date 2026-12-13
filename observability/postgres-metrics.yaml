@@ -1,0 +1,24 @@
+bunny_pg:
+  query: SELECT * FROM bunny_observability.database_metrics()
+  metrics:
+    - connections:
+        usage: GAUGE
+        description: Connections to the development database
+    - commits:
+        usage: COUNTER
+        description: Transactions committed
+    - rollbacks:
+        usage: COUNTER
+        description: Transactions rolled back
+    - tuples_read:
+        usage: COUNTER
+        description: Tuples read
+    - tuples_changed:
+        usage: COUNTER
+        description: Tuples inserted, updated or deleted
+    - database_bytes:
+        usage: GAUGE
+        description: Size of the development database
+    - waiting_locks:
+        usage: GAUGE
+        description: Lock requests awaiting a grant

@@ -1,0 +1,51 @@
+global:
+  scrape_interval: 30s
+  scrape_timeout: 8s
+  evaluation_interval: 30s
+  sample_limit: 1200
+  label_limit: 16
+  body_size_limit: 2MB
+
+rule_files: [/etc/prometheus/bunny-alerts.yaml]
+
+scrape_configs:
+  - job_name: api
+    metrics_path: /api/v0/component/prometheus.exporter.unix.api/metrics
+    static_configs:
+      - targets: ['alloy:12345']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'bunny_api_.*|node_textfile_(mtime_seconds|scrape_error)'
+        action: keep
+  - job_name: infrastructure
+    metrics_path: /api/v0/component/prometheus.exporter.unix.infra/metrics
+    static_configs:
+      - targets: ['alloy:12345']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'node_cpu_seconds_total|node_memory_(MemTotal|MemAvailable)_bytes|node_filesystem_(size|avail)_bytes|node_network_(receive|transmit)_bytes_total'
+        action: keep
+  - job_name: postgres
+    metrics_path: /api/v0/component/prometheus.exporter.postgres.development/metrics
+    static_configs:
+      - targets: ['alloy:12345']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'bunny_pg_.*|pg_up'
+        action: keep
+      - action: labeldrop
+        regex: 'server'
+  - job_name: supervision
+    static_configs:
+      - targets: ['alloy:12345']
+        labels: { service: alloy }
+      - targets: ['grafana:3000']
+        labels: { service: grafana }
+      - targets: ['loki:3100']
+        labels: { service: loki }
+      - targets: ['127.0.0.1:9090']
+        labels: { service: prometheus }
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'process_(cpu_seconds_total|resident_memory_bytes)|loki_write_(dropped_entries_total|batch_retries_total)|loki_process_dropped_lines_total|prometheus_tsdb_storage_blocks_bytes'
+        action: keep

@@ -1,0 +1,272 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Account {
+  authenticationEpoch BigInt @default(1)
+  id                 String              @id @db.VarChar(128)
+  credential         PasswordCredential?
+  vault              VaultState?
+  publications       VaultPublication[]
+  operations         VaultOperation[]
+  devices            Device[]
+  emailIdentity      EmailIdentity?
+  registration       EmailRegistration?
+}
+
+model PasswordCredential {
+  accountId String  @id @db.VarChar(128)
+  verifier  String
+  descriptorVersion Int
+  descriptorProfile String @db.VarChar(32)
+  descriptorSalt Bytes
+  revision  BigInt  @default(1)
+  verifierUpdatedAt DateTime @default(dbgenerated("statement_timestamp()")) @db.Timestamptz(3)
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+model EmailIdentity {
+  accountId String @id @db.VarChar(128)
+  canonical String @unique @db.VarChar(254)
+  display String @db.VarChar(254)
+  verifiedAt DateTime @db.Timestamptz(3)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+model EmailRegistration {
+  id String @id @db.Uuid
+  canonical String @db.VarChar(254)
+  display String @db.VarChar(254)
+  tokenHash Bytes
+  installationCommitment Bytes
+  installationId String? @db.Uuid
+  descriptorSalt Bytes?
+  operationId String? @unique @db.Uuid
+  bootstrapDeviceId String? @db.Uuid
+  bootstrapSessionId String? @db.Uuid
+  bootstrapDevice Device? @relation("RegistrationBootstrapDevice", fields: [accountId, bootstrapDeviceId], references: [accountId, id], onDelete: Restrict, onUpdate: Restrict, map: "Registration_bootstrap_device_fkey")
+  bootstrapSession Session? @relation("RegistrationBootstrapSession", fields: [accountId, bootstrapSessionId, bootstrapDeviceId], references: [accountId, id, deviceId], onDelete: Restrict, onUpdate: Restrict, map: "Registration_bootstrap_session_fkey")
+  createdAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  submissionState String @db.VarChar(16)
+  accountId String? @unique @db.VarChar(128)
+  account Account? @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([expiresAt])
+}
+
+model VaultState {
+  accountId                  String           @id @db.VarChar(128)
+  vaultId                    String           @db.VarChar(22)
+  storageRevision            BigInt
+  activePublicationId        String           @db.Uuid
+  account                    Account          @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  activePublication          VaultPublication @relation(fields: [accountId, vaultId, activePublicationId], references: [accountId, vaultId, id], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([accountId, vaultId])
+}
+
+model VaultPublication {
+  id                         String       @id @db.Uuid
+  accountId                  String       @db.VarChar(128)
+  vaultId                    String       @db.VarChar(22)
+  cryptographicFormatVersion Int
+  generation                 BigInt
+  contentRevision            BigInt
+  passwordRevision           BigInt
+  recoveryRevision           BigInt
+  envelopeCredentialRevision BigInt
+  bytes                      Bytes
+  digest                     Bytes
+  account                    Account      @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  activeFor                  VaultState[]
+  @@unique([accountId, vaultId, id])
+}
+
+model VaultOperation {
+  bootstrap                  InitialBootstrapOperation?
+  accountId                  String  @db.VarChar(128)
+  operationId                String  @db.Uuid
+  kind                       String  @db.VarChar(32)
+  expectedStorageRevision    BigInt?
+  expectedCredentialRevision BigInt
+  fingerprintVersion         Int     @default(1)
+  fingerprintKeyId           String  @db.VarChar(128)
+  fingerprint                Bytes
+  status                     String  @db.VarChar(16)
+  resultStorageRevision      BigInt?
+  resultCredentialRevision   BigInt?
+  publicationDigest          Bytes?
+  rejectionCode              String? @db.VarChar(32)
+  account                    Account @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@id([accountId, operationId])
+}
+
+model Device {
+  installationId String @unique @db.Uuid
+  installationHash Bytes
+  pendingUntil DateTime @db.Timestamptz(3)
+  bootstrapOperations InitialBootstrapOperation[]
+  registrations EmailRegistration[] @relation("RegistrationBootstrapDevice")
+  authorizedAt DateTime? @db.Timestamptz(3)
+  id        String    @id @db.Uuid
+  accountId String    @db.VarChar(128)
+  revokedAt DateTime? @db.Timestamptz(3)
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sessions  Session[]
+  @@unique([accountId, id])
+}
+
+// The receipt remains the sole source of the terminal outcome, including rejections.
+model InitialBootstrapOperation {
+  accountId String @db.VarChar(128)
+  operationId String @db.Uuid
+  deviceId String @db.Uuid
+  originSessionId String @db.Uuid
+  originSession Session @relation(fields: [accountId, originSessionId, deviceId], references: [accountId, id, deviceId], onDelete: Restrict, onUpdate: Restrict, map: "Bootstrap_origin_session_fkey")
+  operation VaultOperation @relation(fields: [accountId, operationId], references: [accountId, operationId], onDelete: Restrict, onUpdate: Restrict, map: "Bootstrap_operation_fkey")
+  device Device @relation(fields: [accountId, deviceId], references: [accountId, id], onDelete: Restrict, onUpdate: Restrict, map: "Bootstrap_device_fkey")
+  @@id([accountId, operationId])
+}
+
+model Session {
+  authenticationEpoch BigInt @default(1)
+  idleTimeoutSeconds Int
+  generation Int
+  accessOperationId String @unique @db.Uuid
+  accessPreparedAt DateTime @db.Timestamptz(3)
+  refreshHash Bytes
+  logoutOperationId String? @unique @db.Uuid
+  issuance SessionIssuance[]
+  registrations EmailRegistration[] @relation("RegistrationBootstrapSession")
+  grants ReauthenticationGrant[]
+  bootstrapOperations InitialBootstrapOperation[]
+  @@unique([accountId, id, deviceId])
+  @@index([deviceId])
+  tokenHash Bytes
+  createdAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  lastSeenAt DateTime @db.Timestamptz(3)
+  id        String    @id @db.Uuid
+  accountId String    @db.VarChar(128)
+  deviceId  String    @db.Uuid
+  revokedAt DateTime? @db.Timestamptz(3)
+  @@index([accountId])
+  device    Device    @relation(fields: [accountId, deviceId], references: [accountId, id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+model ReauthenticationGrant {
+  id String @id @db.Uuid
+  tokenHash Bytes
+  accountId String @db.VarChar(128)
+  sessionId String @db.Uuid
+  deviceId String @db.Uuid
+  operationId String @db.Uuid
+  intentHash Bytes
+  credentialRevision BigInt
+  createdAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  authenticationEpoch BigInt
+  requestHash Bytes
+  credentialHash Bytes
+  preparedVerifier String? @db.VarChar(128)
+  descriptorSalt Bytes
+  reissued Boolean @default(false)
+  session Session @relation(fields: [accountId, sessionId, deviceId], references: [accountId, id, deviceId], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([accountId, operationId])
+}
+
+model RegistrationBudget {
+  key String @id @db.Char(64)
+  startedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  hits Int
+  @@index([expiresAt])
+}
+
+model RegistrationLease {
+  id String @id @db.Uuid
+  kind String @db.VarChar(8)
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+}
+
+model LoginBudget {
+  key String @id @db.Char(64)
+  startedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  hits Int
+  @@index([expiresAt])
+}
+
+model LoginLease {
+  id String @id @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+}
+
+model BootstrapBudget {
+  key String @id @db.Char(64)
+  startedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  hits Int
+  @@index([expiresAt])
+}
+
+model BootstrapLease {
+  id String @id @db.Uuid
+  kind String @default("activation") @db.VarChar(10)
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+}
+
+model ReauthenticationKdfLease {
+  id String @id @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+}
+
+model ReceiptBudget {
+  key String @id @db.Char(64)
+  startedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  hits Int
+  @@index([expiresAt])
+}
+
+model SessionIssuance {
+  id String @id @db.Uuid
+  accountId String @db.VarChar(128)
+  sessionId String @db.Uuid
+  deviceId String @db.Uuid
+  generation Int
+  accessHash Bytes
+  refreshHash Bytes
+  preparedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  session Session @relation(fields: [accountId, sessionId, deviceId], references: [accountId, id, deviceId], onDelete: Restrict, onUpdate: Restrict)
+  @@index([expiresAt])
+  @@unique([sessionId, generation])
+}
+
+model SessionBudget {
+  key String @id @db.Char(64)
+  startedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  hits Int
+  @@index([expiresAt])
+}
+
+model SessionRecoveryBudget {
+  key String @id @db.Char(64)
+  startedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  hits Int
+  @@index([expiresAt])
+}

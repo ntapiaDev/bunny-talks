@@ -1,0 +1,36 @@
+{
+  "name": "@bunny-talks/crypto-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./identity-key-pairs": {
+      "types": "./dist/identity-key-pairs.d.ts",
+      "import": "./dist/identity-key-pairs.js"
+    },
+    "./open-e2ee": {
+      "types": "./dist/open-e2ee.d.ts",
+      "import": "./dist/open-e2ee.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@bunny-talks/crypto-core": "workspace:*",
+    "@noble/curves": "2.4.0",
+    "@open-e2ee/signal-protocol-sdk": "15.1.0",
+    "base64-js": "1.5.1"
+  },
+  "devDependencies": {
+    "@bunny-talks/open-e2ee-14-4": "npm:@open-e2ee/signal-protocol-sdk@14.4.0",
+    "@types/node": "^24.19.2",
+    "better-sqlite3-multiple-ciphers": "13.0.3"
+  }
+}

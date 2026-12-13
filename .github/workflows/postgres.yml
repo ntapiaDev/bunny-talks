@@ -1,0 +1,46 @@
+name: PostgreSQL integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/api/**'
+      - 'packages/**'
+      - 'patches/**'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - 'tsconfig*.json'
+      - 'scripts/**'
+      - 'observability/postgres-observer.sql'
+      - '.github/workflows/postgres.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          cache: pnpm
+      - name: Install locked dependencies and resolve the Prisma engine
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --filter @bunny-talks/api exec prisma --version
+      - name: Load the pinned PostgreSQL 18.7 image
+        run: docker pull postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+      - name: Migrate and test with disposable PostgreSQL
+        run: pnpm check postgres

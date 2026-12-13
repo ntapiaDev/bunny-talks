@@ -1,0 +1,124 @@
+diff --git a/dist/local/store/sqlite/key-storage/sessions.js b/dist/local/store/sqlite/key-storage/sessions.js
+--- a/dist/local/store/sqlite/key-storage/sessions.js
++++ b/dist/local/store/sqlite/key-storage/sessions.js
+@@ -1,7 +1,7 @@
+ /** Double Ratchet session records, one per peer address. */
+ import { ProtocolAddress } from '../../../../types/address.js';
+ import { assertCurrentSessionRecord, CURRENT_SESSION_RECORD_VERSION, SessionRecord, } from '../../../../types/session.js';
+-import { clearSesameState, countSessions, createSession, createSessionFromRecord, deleteSessionById, deserializeSessionRecord, getAllSessionIds as modelGetAllSessionIds, getSessionById, getSessionIdsByUserId, getSessionsByIds, sessionExists, } from '../models/index.js';
++import { clearSesameState, countSessions, createSession, createSessionFromRecord, deleteSessionById, deserializeSessionRecord, serializeSessionRecord, getAllSessionIds as modelGetAllSessionIds, getSessionById, getSessionIdsByUserId, getSessionsByIds, sessionExists, } from '../models/index.js';
+ import { keyStorageError } from './context.js';
+ /**
+  * Version 4: composite identities and explicit identity types are part of the
+@@ -184,7 +184,15 @@
+         await createSessionFromRecord(sessionId, record).save(ctx.db);
+     }
+     else {
+-        await deleteSession(ctx, sessionId);
++        // Decode without the read path's cleanup of invalid records.
++        const row = await ctx.db.first('SELECT record FROM sessions WHERE session_id = ?', [sessionId]);
++        const record = row && deserializeSessionRecord(row.record);
++        if (record?.currentSession) {
++            SessionRecord.archiveCurrentState(record);
++            await ctx.db.run('UPDATE sessions SET record = ?, updated_at = ? WHERE session_id = ?', [
++                serializeSessionRecord(record), Date.now(), sessionId,
++            ]);
++        }
+     }
+ }
+ export async function getSessionsForUser(ctx, userId) {
+diff --git a/dist/local/store/sqlite/store.js b/dist/local/store/sqlite/store.js
+--- a/dist/local/store/sqlite/store.js
++++ b/dist/local/store/sqlite/store.js
+@@ -6,6 +6,7 @@
+  * platform entry opens the database and supplies the executor.
+  */
+ import { isExpiredRemovedDevice, } from '../../../internal/sesame/types.js';
++import { MAX_REGISTRATION_ID, MIN_REGISTRATION_ID } from '../../../types/protocol-constants.js';
+ import { resolveSignalProtocolLogger } from '../../../logger.js';
+ import { SqliteKeyStorage } from './key-storage/index.js';
+ import { writeReceiveWork } from './key-storage/receive-work.js';
+@@ -14,6 +15,42 @@
+ import { withDeviceRecordLocks } from '../../../internal/session/record-locks.js';
+ import { withSession } from '../device-record.js';
+ import { countSkippedSenderKeys, createSenderKey, deleteOldestSkippedSenderKeys, deleteSenderKey, deleteSenderKeysByGroup, deleteSesameDevice, deleteSkippedSenderKey, findGroupBySenderKeyId, getSenderKey, getSenderKeysByGroup, getSesameUserIds, getSesameUserRecord, getSkippedSenderKey, saveSesameDevice, saveSesameUserRecord, storeSkippedSenderKey, } from './models/index.js';
++function assertIdentityRepresentation({ dhKey, signingKey, registrationId }) {
++    if (!Number.isSafeInteger(registrationId) || registrationId < MIN_REGISTRATION_ID ||
++        registrationId > MAX_REGISTRATION_ID) {
++        throw new Error('Invalid local registration ID');
++    }
++    for (const key of [dhKey.publicKey, dhKey.privateKey, signingKey.publicKey, signingKey.privateKey]) {
++        if (typeof key !== 'string' || key.length !== 44 || !/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(key)) {
++            throw new Error('Invalid local identity key encoding');
++        }
++    }
++}
++async function inspectIdentityTuple(db, type) {
++    if (type !== 'aci' && type !== 'pni') throw new TypeError('Invalid identity type');
++    const row = await db.first(`SELECT k.id, k.identity_type, k.public_key, k.dh_public_key, k.dh_private_key,
++              k.signing_public_key, k.signing_private_key, m.value
++       FROM (SELECT 1) AS slot
++       LEFT JOIN identity_keys AS k ON k.id = ?
++       LEFT JOIN metadata AS m ON m.key = ?`, [`primary_${type}`, `registrationId:${type}`]);
++    if (!row) throw new Error('Missing local identity inspection result');
++    if (row.id === null && row.value === null) return { status: 'absent' };
++    if (row.id === null || row.value === null || row.dh_public_key === null ||
++        row.dh_private_key === null || row.signing_public_key === null || row.signing_private_key === null) {
++        return { status: 'partial' };
++    }
++    const registrationId = Number(row.value);
++    if (String(registrationId) !== row.value || row.identity_type !== type || row.public_key !== row.dh_public_key) {
++        throw new Error('Invalid stored local identity');
++    }
++    const identity = {
++        dhKey: { publicKey: row.dh_public_key, privateKey: row.dh_private_key },
++        signingKey: { publicKey: row.signing_public_key, privateKey: row.signing_private_key },
++        registrationId,
++    };
++    assertIdentityRepresentation(identity);
++    return { status: 'complete', identity };
++}
+ const UNPROTECTED = Object.freeze({ atRest: 'none', keyCustody: 'none' });
+ /**
+  * @category Key Storage
+@@ -46,6 +83,24 @@
+     // ============================================================================
+     // Identity Key Management (Own Keys)
+     // ============================================================================
++    inspectLocalIdentity(type = 'aci') {
++        return inspectIdentityTuple(this.db, type);
++    }
++    async initializeLocalIdentityIfAbsent(candidate, type = 'aci') {
++        const { dhKey, signingKey, registrationId } = candidate;
++        const captured = {
++            dhKey: { publicKey: dhKey.publicKey, privateKey: dhKey.privateKey },
++            signingKey: { publicKey: signingKey.publicKey, privateKey: signingKey.privateKey },
++            registrationId,
++        };
++        assertIdentityRepresentation(captured);
++        return this.inTransaction(async (storage, tx) => {
++            const state = await inspectIdentityTuple(tx, type);
++            if (state.status !== 'absent') return state.status;
++            await storage.storeIdentityKey(captured, type);
++            return 'created';
++        });
++    }
+     async storeIdentityKey(keyPair, identityType) {
+         await this.storage.storeIdentityKey(keyPair, identityType);
+     }
+diff --git a/dist/local/store/sqlite/store.d.ts b/dist/local/store/sqlite/store.d.ts
+--- a/dist/local/store/sqlite/store.d.ts
++++ b/dist/local/store/sqlite/store.d.ts
+@@ -40,6 +40,12 @@
+      */
+     private inTransaction;
+     setLogger(providedLogger?: Logger): void;
++    /** Inspect storage and encoding in a single snapshot. Invalid complete tuples and I/O errors reject. */
++    inspectLocalIdentity(type?: IdentityType): Promise<
++        { status: 'absent' } | { status: 'partial' } | { status: 'complete'; identity: IdentityKeyPair }
++    >;
++    /** Capture and validate the representation before writing. The caller must validate pair correspondence. */
++    initializeLocalIdentityIfAbsent(candidate: IdentityKeyPair, type?: IdentityType): Promise<'created' | 'partial' | 'complete'>;
+     storeIdentityKey(keyPair: IdentityKeyPair, identityType?: IdentityType): Promise<void>;
+     getIdentityKey(identityType?: IdentityType): Promise<IdentityKeyPair | null>;
+     deleteIdentityKey(identityType?: IdentityType): Promise<void>;

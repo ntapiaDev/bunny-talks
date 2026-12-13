@@ -1,0 +1,76 @@
+logging {
+  level = "warn"
+  format = "json"
+}
+
+// The private bind mount contains the API's closed JSON projection, not process stdout.
+loki.source.file "api" {
+  targets = [{ __path__ = "/feed/api.log", service = "api" }]
+  forward_to = [loki.process.api.receiver]
+}
+
+loki.process "api" {
+  stage.json {
+    expressions = { level = "level", time = "time" }
+    drop_malformed = true
+  }
+  stage.labels {
+    values = { level = "" }
+  }
+  stage.match {
+    selector = "{service=\"api\",level!~\"TRACE|DEBUG|INFO|WARN|ERROR|FATAL\"}"
+    action = "drop"
+    drop_counter_reason = "unexpected_api_log"
+  }
+  stage.timestamp {
+    source = "time"
+    format = "RFC3339Nano"
+    action_on_failure = "skip"
+  }
+  stage.label_drop {
+    values = ["filename"]
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+    batch_size = "64KiB"
+    batch_wait = "2s"
+    remote_timeout = "2s"
+    max_backoff_retries = 2
+    max_backoff_period = "2s"
+    follow_redirects = false
+  }
+}
+
+prometheus.exporter.unix "api" {
+  set_collectors = ["textfile"]
+  textfile {
+    directory = "/feed"
+  }
+}
+
+prometheus.exporter.unix "infra" {
+  set_collectors = ["cpu", "meminfo", "filesystem", "netdev"]
+  filesystem {
+    mount_points_exclude = "^/[^/].*"
+    fs_types_exclude = "^(tmpfs|proc|sysfs)$"
+  }
+  netdev {
+    device_include = "^eth[0-9]+$"
+  }
+}
+
+local.file "postgres_dsn" {
+  filename = "/run/secrets/postgres_dsn"
+  is_secret = true
+}
+
+prometheus.exporter.postgres "development" {
+  data_source_names = [local.file.postgres_dsn.content]
+  disable_default_metrics = true
+  disable_settings_metrics = true
+  custom_queries_config_path = "/etc/alloy/postgres-metrics.yaml"
+}

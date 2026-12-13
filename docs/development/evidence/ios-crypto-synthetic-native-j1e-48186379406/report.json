@@ -1,0 +1,939 @@
+{
+  "complete": true,
+  "evidence": {
+    "argon2": {
+      "bridgeSha256": "60f40c0d7cb7a14a4e4f338ae66532419c038dc804a0dcc6b7ce38f723431420",
+      "engineSourcesSha256": {
+        "include/argon2.h": "25ed629feca91ca9d361441160c6fbc10318bb0fb3757555b418ed47b705b35b",
+        "src/argon2.c": "e79f214605c3947cde2cf28f931bf4dfdcf551835239b5d44d92c23470c35330",
+        "src/blake2/blake2b.c": "7eb2f3faac14c532fb75f645f518686f3ef0db4c7b9849a1ffc73d262b596281",
+        "src/core.c": "5c0b8ceb8b37820b9d0db73509c58b98647d0f9871cb09bb3a367a2990c204f3",
+        "src/encoding.c": "7b9a0c019abc6fca7e6e0a9abd2f7b22a885f8831827cfbd4bfd4502dd9f7806",
+        "src/ref.c": "9ac347fd8dc737af69bbb93d56ac8b4ab5488152f606880c8d7fc4592e207647",
+        "src/thread.c": "af2ab481fcf5ef00f1b2deb346bda3642797b417fc0ed98bfb7ae80e716f90d1"
+      },
+      "machoUuid": "4FCC67CF-F41B-303E-A382-4A78E7389B04",
+      "manifestLockSha256": "6060c5a6163be06a94a35e39f495cab730c76db28c8a11f6ea78ef903d8f035c",
+      "pods": {
+        "Argon2Swift": {
+          "specChecksum": "295b8bde7ba61434f227f5610b8813c42e866f74",
+          "version": "1.0.4"
+        },
+        "ExpoArgon2": {
+          "specChecksum": "2a03c6fdb5c0bd5a378e66b2e2eedb85bcfda5f9",
+          "version": "0.1.0"
+        }
+      }
+    },
+    "companionResourcesSha256": {
+      "context-probe.js": "5fea068924931cf64a143721b3ae33e5d096d75d61d46581cd4362b576ed8e9d",
+      "password-derivation-v1.json": "ab2dd0818ef3b28a1519d3d18c16e595014718510b31b621c1cbb99015d04fda"
+    },
+    "companionSha256": "18eeba9d239eda8df9a71da6baa1a8bd50a40ecda7ded60bba1a31f5c255895e",
+    "inspectedApp": {
+      "bundleId": "fr.bunnytalks.mobile.cryptoqualification",
+      "executableSha256": "6f6eff2dc22b435783248dec5592630a6023ab50f62656d4e82c7bbd0ba0d486",
+      "hermesBundleSha256": "2fae93b9948f1a61c9bb6858bcd5bfe304b055433db8c35b05ea9caf98ebd65e"
+    },
+    "installedApp": {
+      "bundleId": "fr.bunnytalks.mobile.cryptoqualification",
+      "executableSha256": "6f6eff2dc22b435783248dec5592630a6023ab50f62656d4e82c7bbd0ba0d486",
+      "hermesBundleSha256": "2fae93b9948f1a61c9bb6858bcd5bfe304b055433db8c35b05ea9caf98ebd65e"
+    },
+    "nativeCollection": {},
+    "nativeSources": {
+      "Argon2Swift.h": {
+        "before": "2bcae2f220fbf0fba90b0ec11b2ca98a86f2b84ca3adc3bf7cf487cae86da9b2",
+        "compiled": "34c468bd72564e16a0ca2eac328036c8042016eae62bff0779b4213cd2362486"
+      },
+      "ExpoArgon2Module.swift": {
+        "before": "2372825532a5b5ac31df8af997bb4cda4fdcc86c77ad59282ed53fa8beb7fb7b",
+        "compiled": "60f40c0d7cb7a14a4e4f338ae66532419c038dc804a0dcc6b7ce38f723431420"
+      },
+      "argon2.c": {
+        "before": "b1289ec7134e8502e9113396fdac89402bf2575ee1b35e33fb7410f2fb63bb6d",
+        "compiled": "e79f214605c3947cde2cf28f931bf4dfdcf551835239b5d44d92c23470c35330"
+      },
+      "core.c": {
+        "before": "d6ddc9e28c51d2c3b0d542c0c4678c4d9d788da048e4f557166030d0ef62618b",
+        "compiled": "5c0b8ceb8b37820b9d0db73509c58b98647d0f9871cb09bb3a367a2990c204f3"
+      }
+    },
+    "nativeTraces": {
+      "abandon": {
+        "complete": true,
+        "events": [
+          [
+            2,
+            1,
+            485318502125,
+            0
+          ],
+          [
+            5,
+            1,
+            485318543958,
+            0
+          ],
+          [
+            6,
+            1,
+            485318544333,
+            0
+          ],
+          [
+            7,
+            1,
+            485318559250,
+            67108864
+          ],
+          [
+            8,
+            1,
+            485318637375,
+            0
+          ],
+          [
+            45,
+            0,
+            485352167125,
+            0
+          ],
+          [
+            3,
+            2,
+            485352423208,
+            0
+          ],
+          [
+            46,
+            0,
+            485352424041,
+            0
+          ],
+          [
+            9,
+            1,
+            485379659666,
+            1
+          ],
+          [
+            10,
+            1,
+            485380949500,
+            67108864
+          ],
+          [
+            14,
+            1,
+            485380972458,
+            0
+          ],
+          [
+            11,
+            1,
+            485380984750,
+            0
+          ]
+        ],
+        "pid": 20160,
+        "violation": false
+      },
+      "admission": {
+        "complete": true,
+        "events": [
+          [
+            1,
+            1,
+            482284285166,
+            0
+          ],
+          [
+            2,
+            2,
+            482286399000,
+            0
+          ],
+          [
+            5,
+            2,
+            482286455375,
+            0
+          ],
+          [
+            6,
+            2,
+            482286455791,
+            0
+          ],
+          [
+            7,
+            2,
+            482286465541,
+            67108864
+          ],
+          [
+            8,
+            2,
+            482286551333,
+            0
+          ],
+          [
+            3,
+            3,
+            482319155833,
+            0
+          ],
+          [
+            9,
+            2,
+            482354218208,
+            1
+          ],
+          [
+            10,
+            2,
+            482355775375,
+            67108864
+          ],
+          [
+            14,
+            2,
+            482355803291,
+            0
+          ],
+          [
+            11,
+            2,
+            482355820416,
+            0
+          ],
+          [
+            47,
+            0,
+            482355999958,
+            0
+          ],
+          [
+            2,
+            4,
+            482356191166,
+            0
+          ],
+          [
+            5,
+            4,
+            482356215125,
+            0
+          ],
+          [
+            6,
+            4,
+            482356215291,
+            0
+          ],
+          [
+            7,
+            4,
+            482356220791,
+            67108864
+          ],
+          [
+            8,
+            4,
+            482356293791,
+            0
+          ],
+          [
+            9,
+            4,
+            482401085791,
+            1
+          ],
+          [
+            10,
+            4,
+            482402504375,
+            67108864
+          ],
+          [
+            14,
+            4,
+            482402513958,
+            0
+          ],
+          [
+            11,
+            4,
+            482402521791,
+            0
+          ]
+        ],
+        "pid": 20116,
+        "violation": false
+      },
+      "contexts": {
+        "complete": true,
+        "events": [
+          [
+            22,
+            0,
+            492024037625,
+            0
+          ],
+          [
+            21,
+            0,
+            492024045041,
+            0
+          ],
+          [
+            43,
+            0,
+            492025006333,
+            0
+          ],
+          [
+            23,
+            0,
+            492025044916,
+            0
+          ],
+          [
+            2,
+            1,
+            492028695250,
+            0
+          ],
+          [
+            5,
+            1,
+            492028728791,
+            0
+          ],
+          [
+            6,
+            1,
+            492028729041,
+            0
+          ],
+          [
+            7,
+            1,
+            492028737583,
+            67108864
+          ],
+          [
+            8,
+            1,
+            492028805875,
+            0
+          ],
+          [
+            9,
+            1,
+            492088299541,
+            1
+          ],
+          [
+            10,
+            1,
+            492089526791,
+            67108864
+          ],
+          [
+            14,
+            1,
+            492089557541,
+            0
+          ],
+          [
+            11,
+            1,
+            492089579791,
+            0
+          ],
+          [
+            24,
+            0,
+            492090135541,
+            0
+          ],
+          [
+            25,
+            0,
+            492090180875,
+            0
+          ],
+          [
+            2,
+            2,
+            492091121458,
+            0
+          ],
+          [
+            5,
+            2,
+            492091149375,
+            0
+          ],
+          [
+            6,
+            2,
+            492091149500,
+            0
+          ],
+          [
+            7,
+            2,
+            492091155208,
+            67108864
+          ],
+          [
+            8,
+            2,
+            492091243333,
+            0
+          ],
+          [
+            26,
+            0,
+            492119115625,
+            0
+          ],
+          [
+            3,
+            3,
+            492119377208,
+            0
+          ],
+          [
+            27,
+            0,
+            492121972041,
+            0
+          ],
+          [
+            28,
+            0,
+            492121972666,
+            0
+          ],
+          [
+            29,
+            0,
+            492123659916,
+            0
+          ],
+          [
+            30,
+            0,
+            492124061416,
+            0
+          ],
+          [
+            3,
+            4,
+            492124249041,
+            0
+          ],
+          [
+            31,
+            0,
+            492124556583,
+            0
+          ],
+          [
+            42,
+            0,
+            492131280625,
+            0
+          ],
+          [
+            44,
+            0,
+            492131556625,
+            0
+          ],
+          [
+            9,
+            2,
+            492135166291,
+            1
+          ],
+          [
+            10,
+            2,
+            492136222833,
+            67108864
+          ],
+          [
+            14,
+            2,
+            492136229875,
+            0
+          ],
+          [
+            11,
+            2,
+            492136234916,
+            0
+          ],
+          [
+            32,
+            0,
+            493155918958,
+            0
+          ],
+          [
+            2,
+            5,
+            493156634666,
+            0
+          ],
+          [
+            5,
+            5,
+            493156667458,
+            0
+          ],
+          [
+            6,
+            5,
+            493156667666,
+            0
+          ],
+          [
+            7,
+            5,
+            493156675125,
+            67108864
+          ],
+          [
+            8,
+            5,
+            493156745833,
+            0
+          ],
+          [
+            9,
+            5,
+            493209788125,
+            1
+          ],
+          [
+            10,
+            5,
+            493210963000,
+            67108864
+          ],
+          [
+            14,
+            5,
+            493210973958,
+            0
+          ],
+          [
+            11,
+            5,
+            493210982500,
+            0
+          ],
+          [
+            33,
+            0,
+            493211536500,
+            0
+          ],
+          [
+            36,
+            0,
+            493211632625,
+            0
+          ],
+          [
+            2,
+            6,
+            493212048666,
+            0
+          ],
+          [
+            5,
+            6,
+            493212092416,
+            0
+          ],
+          [
+            6,
+            6,
+            493212092625,
+            0
+          ],
+          [
+            7,
+            6,
+            493212100083,
+            67108864
+          ],
+          [
+            8,
+            6,
+            493212266166,
+            0
+          ],
+          [
+            9,
+            6,
+            493263762000,
+            1
+          ],
+          [
+            10,
+            6,
+            493265963291,
+            67108864
+          ],
+          [
+            14,
+            6,
+            493265975583,
+            0
+          ],
+          [
+            13,
+            6,
+            493265975750,
+            0
+          ],
+          [
+            12,
+            6,
+            493266117625,
+            0
+          ],
+          [
+            37,
+            0,
+            493266686375,
+            0
+          ],
+          [
+            38,
+            0,
+            493266745875,
+            0
+          ],
+          [
+            4,
+            7,
+            493267184583,
+            0
+          ],
+          [
+            39,
+            0,
+            493267627458,
+            0
+          ],
+          [
+            34,
+            0,
+            493268467291,
+            0
+          ],
+          [
+            34,
+            0,
+            493269431750,
+            0
+          ]
+        ],
+        "pid": 20531,
+        "violation": false
+      },
+      "fresh": {
+        "complete": true,
+        "events": [
+          [
+            22,
+            0,
+            499476973708,
+            0
+          ],
+          [
+            40,
+            0,
+            499477519416,
+            0
+          ],
+          [
+            2,
+            1,
+            499481640666,
+            0
+          ],
+          [
+            5,
+            1,
+            499481691041,
+            0
+          ],
+          [
+            6,
+            1,
+            499481691291,
+            0
+          ],
+          [
+            7,
+            1,
+            499481706583,
+            67108864
+          ],
+          [
+            8,
+            1,
+            499481792791,
+            0
+          ],
+          [
+            9,
+            1,
+            499537204791,
+            1
+          ],
+          [
+            10,
+            1,
+            499538534500,
+            67108864
+          ],
+          [
+            14,
+            1,
+            499538563041,
+            0
+          ],
+          [
+            11,
+            1,
+            499538578750,
+            0
+          ],
+          [
+            41,
+            0,
+            499539063875,
+            0
+          ],
+          [
+            34,
+            0,
+            499540105083,
+            0
+          ]
+        ],
+        "pid": 20945,
+        "violation": false
+      }
+    },
+    "phases": {
+      "abandon": {
+        "durationMs": 66,
+        "kdfs": [],
+        "pid": 20160
+      },
+      "admission": {
+        "durationMs": 123,
+        "kdfs": [],
+        "pid": 20116
+      },
+      "reopen": {
+        "durationMs": 109,
+        "kdfs": [
+          1
+        ],
+        "pid": 20088
+      },
+      "vault": {
+        "durationMs": 414,
+        "kdfs": [
+          1,
+          1,
+          0,
+          2,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "pid": 19744
+      }
+    },
+    "podfileLockSha256": "6060c5a6163be06a94a35e39f495cab730c76db28c8a11f6ea78ef903d8f035c",
+    "release": {
+      "architecture": "arm64",
+      "configuration": "Release",
+      "jsEngine": "Hermes",
+      "minimumOS": "16.4",
+      "platform": "IOSSIMULATOR"
+    },
+    "simulator": {
+      "iOS": "26.5",
+      "iOSBuild": "23F77",
+      "model": "iPhone 17"
+    },
+    "simulatorBootExitCode": 0,
+    "simulatorBooted": true,
+    "simulatorBootstatusExitCode": 0,
+    "simulatorCreated": true,
+    "simulatorRemoved": true,
+    "simulatorSelection": "default-hosted-xctest",
+    "simulatorState": "Booted",
+    "toolchain": {
+      "architecture": "arm64",
+      "cocoaPods": "1.17.0",
+      "macOS": "26.7.2",
+      "macOSBuild": "25G332",
+      "node": "24.22.3",
+      "pnpm": "10.34.9",
+      "sdk": "26.5",
+      "sdkBuild": "23F81a",
+      "xcode": "26.6",
+      "xcodeBuild": "17F113"
+    },
+    "xcodeExitCode": 0,
+    "xctest": {
+      "contexts": {
+        "exitCode": 0,
+        "expectedFailures": 0,
+        "failedTests": 0,
+        "passedTests": 1,
+        "pid": 20531,
+        "processExited": true,
+        "skippedTests": 0,
+        "totalTestCount": 1,
+        "verdict": "PASS"
+      },
+      "fresh": {
+        "exitCode": 0,
+        "expectedFailures": 0,
+        "failedTests": 0,
+        "passedTests": 1,
+        "pid": 20945,
+        "processExited": true,
+        "skippedTests": 0,
+        "totalTestCount": 1,
+        "verdict": "PASS"
+      }
+    }
+  },
+  "orchestration": {
+    "verdict": "PASS"
+  },
+  "revision": "35fc17d37a01eda2a85e544edc9b4c0ec739fa69",
+  "run": 48186379406,
+  "schemaVersion": 1,
+  "scope": "ios-crypto-synthetic-native-j1e",
+  "stages": {
+    "abandon": {
+      "verdict": "PASS"
+    },
+    "activeAbandon": {
+      "verdict": "PASS"
+    },
+    "activeBackground": {
+      "verdict": "NOT_RUN"
+    },
+    "activeContext": {
+      "verdict": "PASS"
+    },
+    "admission": {
+      "verdict": "PASS"
+    },
+    "build": {
+      "verdict": "PASS"
+    },
+    "cleanup": {
+      "verdict": "PASS"
+    },
+    "contextXCTest": {
+      "verdict": "PASS"
+    },
+    "dependencies": {
+      "verdict": "PASS"
+    },
+    "httpsRuntime": {
+      "verdict": "NOT_RUN"
+    },
+    "installation": {
+      "verdict": "PASS"
+    },
+    "installedExecutable": {
+      "verdict": "PASS"
+    },
+    "nativeAdmission": {
+      "verdict": "PASS"
+    },
+    "nativeApplicationAdmission": {
+      "verdict": "PASS"
+    },
+    "nativeEvidenceIntegrity": {
+      "verdict": "PASS"
+    },
+    "nativeInvalid": {
+      "verdict": "PASS"
+    },
+    "nativePreparation": {
+      "verdict": "PASS"
+    },
+    "nativeReadmission": {
+      "verdict": "PASS"
+    },
+    "nativeUncertain": {
+      "verdict": "PASS"
+    },
+    "physicalDevice": {
+      "verdict": "NOT_RUN"
+    },
+    "project": {
+      "verdict": "PASS"
+    },
+    "realReleaseFailure": {
+      "verdict": "NOT_RUN"
+    },
+    "reopen": {
+      "verdict": "PASS"
+    },
+    "revision": {
+      "verdict": "PASS"
+    },
+    "runtimeMinimumIOS": {
+      "verdict": "NOT_RUN"
+    },
+    "simulatorAvailability": {
+      "verdict": "PASS"
+    },
+    "simulatorPreparation": {
+      "verdict": "PASS"
+    },
+    "staticInspection": {
+      "verdict": "PASS"
+    },
+    "stop": {
+      "verdict": "PASS"
+    },
+    "toolchain": {
+      "verdict": "PASS"
+    },
+    "vault": {
+      "verdict": "PASS"
+    },
+    "workspaceFreeReturn": {
+      "verdict": "PASS"
+    }
+  },
+  "verdict": "PASS"
+}

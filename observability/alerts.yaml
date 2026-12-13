@@ -1,0 +1,26 @@
+groups:
+  - name: bunny_local
+    rules:
+      - alert: BunnyTargetUnavailable
+        expr: up == 0 or pg_up == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: Une cible locale est indisponible.
+      - alert: BunnyApiMetricsStale
+        expr: absent(node_textfile_mtime_seconds{job="api"}) or (time() - node_textfile_mtime_seconds{job="api"} > 60)
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: Dernière publication des métriques API trop ancienne.
+      - alert: BunnyApiErrors
+        expr: sum(increase(bunny_api_http_request_duration_seconds_count{result="error"}[5m])) >= 5
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: Au moins cinq erreurs API sur cinq minutes.
+      - alert: BunnyDiagnosticDrops
+        expr: increase(bunny_api_diagnostic_drops_total[5m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: La sortie API a abandonné des diagnostics.

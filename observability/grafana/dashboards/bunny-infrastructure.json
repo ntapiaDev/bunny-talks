@@ -1,0 +1,271 @@
+{
+  "uid": "bunny-infrastructure",
+  "title": "Infrastructure",
+  "schemaVersion": 41,
+  "version": 1,
+  "tags": ["bunny-talks"],
+  "timezone": "browser",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "title": "CPU occupé",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "VM Linux"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        }
+      },
+      "description": "Vue procfs de la VM Docker Linux.",
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Mémoire utilisée",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "VM Linux"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Espace disque utilisé",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "node_filesystem_size_bytes{mountpoint=\"/\"} - node_filesystem_avail_bytes{mountpoint=\"/\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Racine du collecteur"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "description": "Vue du système de fichiers du conteneur Alloy.",
+      "id": 3,
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Réseau Alloy",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(node_network_receive_bytes_total[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Réception"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(node_network_transmit_bytes_total[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Émission"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        }
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Disponibilité des cibles",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "{{job}} {{service}}"
+        },
+        {
+          "refId": "B",
+          "expr": "pg_up",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "Connexion PostgreSQL"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "CPU des services",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(process_cpu_seconds_total{job=\"supervision\"}[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "{{service}}"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(bunny_api_cpu_seconds_total[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "API"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "description": "Secondes CPU par seconde.",
+      "id": 6,
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Mémoire résidente des services",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bunny-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_resident_memory_bytes{job=\"supervision\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "{{service}}"
+        },
+        {
+          "refId": "B",
+          "expr": "bunny_api_resident_memory_bytes",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bunny-prometheus"
+          },
+          "legendFormat": "API"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      }
+    }
+  ]
+}
