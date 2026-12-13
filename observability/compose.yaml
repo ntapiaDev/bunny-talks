@@ -13,7 +13,7 @@ x-local: &local
 services:
   grafana:
     <<: *local
-    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    image: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
     mem_limit: 512m
     cpus: 0.75
     ports:
@@ -57,10 +57,7 @@ services:
 
   prometheus:
     <<: *local
-    platform: linux/amd64
-    build:
-      context: .
-      dockerfile: prometheus.Dockerfile
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
     mem_limit: 384m
     cpus: 0.75
     command:
@@ -81,7 +78,7 @@ services:
 
   alloy:
     <<: *local
-    image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    image: grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
     mem_limit: 512m
     cpus: 0.75
     command:

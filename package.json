@@ -2,9 +2,9 @@
   "name": "bunny-talks",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@10.34.9",
+  "packageManager": "pnpm@10.34.10",
   "engines": {
-    "node": ">=24.7.0 <25"
+    "node": ">=24.24.0 <25"
   },
   "scripts": {
     "db:up": "node apps/api/scripts/db-up.mjs",
@@ -25,11 +25,11 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "eslint": "10.14.0",
+    "eslint": "10.17.0",
     "eslint-plugin-simple-import-sort": "14.0.0",
     "prettier": "3.9.10",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.2",
+    "typescript-eslint": "8.75.0",
     "vitest": "5.1.0"
   }
 }

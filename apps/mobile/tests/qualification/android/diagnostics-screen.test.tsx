@@ -93,17 +93,14 @@ vi.mock('react-native', () => ({
   Button: 'Button',
   TextInput: 'TextInput',
   Platform: { OS: 'android' },
-  SafeAreaView: 'SafeAreaView',
   ScrollView: 'ScrollView',
   Text: 'Text',
   View: 'View',
 }));
-vi.mock(
-  'react-native/src/private/specs_DEPRECATED/components/RCTSafeAreaViewNativeComponent',
-  () => ({
-    default: 'NativeSafeAreaView',
-  }),
-);
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaProvider: 'SafeAreaProvider',
+  SafeAreaView: 'SafeAreaView',
+}));
 vi.mock('expo', () => ({ reloadAppAsync: vi.fn(), requireNativeModule: vi.fn() }));
 vi.mock('../../../src/vault/bootstrap/initial-device-application', () => ({
   createInitialDeviceApplication: createApplication,
@@ -145,9 +142,11 @@ afterEach(() => {
 
 describe('diagnostic screen', () => {
   it('blocks a panel change from a stale button while the HTTPS action is reserved', async () => {
-    const initialization = InitializationApp();
-    expect(initialization.type).toBe('NativeSafeAreaView');
-    const [switchPanel, bootstrap] = initialization.props.children;
+    const render = () => {
+      hooks.index = 0;
+      return InitializationApp().props.children.props.children;
+    };
+    const [switchPanel, bootstrap] = render();
     const diagnostic = host.runHttpsDiagnostic(async () => {});
     switchPanel.props.onPress();
     expect(bootstrap.props.isActivePanel()).toBe(true);
@@ -155,8 +154,7 @@ describe('diagnostic screen', () => {
     switchPanel.props.onPress();
     expect(bootstrap.props.isActivePanel()).toBe(false);
 
-    hooks.index = 0;
-    const [switchBack, diagnostics] = InitializationApp().props.children;
+    const [switchBack, diagnostics] = render();
     expect(diagnostics.props.canStart()).toBe(true);
     diagnostics.props.onActivityChange(true);
     switchBack.props.onPress();
@@ -189,6 +187,25 @@ describe('diagnostic screen', () => {
     expect(reloadNativeLifecycle).toHaveBeenCalledTimes(1);
     finish();
     await vi.waitFor(() => expect(render()[1].props.disabled).toBe(false));
+  });
+
+  it('lets the synthetic panel repeat a derivation without context controls', async () => {
+    let finish!: () => void;
+    const probe = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const render = () => {
+      hooks.index = 0;
+      return DiagnosticsScreen({ actions: [], canStart: () => true, observeNativeLifecycle: probe })
+        .props.children.props.children;
+    };
+    for (const count of [1, 2]) {
+      render()[1].props.onPress();
+      expect(probe).toHaveBeenCalledTimes(count);
+      const [, button, controls] = render();
+      expect(button.props.disabled).toBe(true);
+      expect(controls).toBeUndefined();
+      finish();
+      await vi.waitFor(() => expect(render()[1].props.disabled).toBe(false));
+    }
   });
 
   it('disables an Argon2id diagnostic button and prevents concurrent invocations before a rerender', async () => {

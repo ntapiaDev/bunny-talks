@@ -70,7 +70,7 @@ Le credential dérivé reste rejouable jusqu’à son changement. Séparer reset
 
 ### PV-16 — Dépendances d’outillage
 
-Deux avis modérés concernent encore `minimatch@10.2.6` dans le lint et l’outillage d’empreinte Expo. Revoir la résolution compatible à la prochaine mise à jour isolée de ces importeurs. Retirer l’override `effect` lorsque le CLI Prisma compatible embarque le correctif. [Relevé de veille](j1-b-quality-observability.md#veille-des-dépendances)
+Deux avis modérés concernent encore `minimatch@10.2.6` dans `@expo/fingerprint@0.22.0`. Surveiller une résolution corrigée compatible avec le contrat d’Expo Fingerprint. Retirer l’override `effect` lorsque le CLI Prisma compatible embarque le correctif. [Relevé de veille](j1-b-quality-observability.md#finalisation-du-lot-de-maintenance)
 
 ### PV-17 — OpenE2EE et compatibilité historique
 

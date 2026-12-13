@@ -39,7 +39,7 @@ function composeArgsFor(profile) {
   ];
   if (profile === 'qualification')
     args.push('-f', `${root}apps/api/tests/support/compose.qualification-persistent.yaml`);
-  args.push('-p', profile === 'qualification' ? 'bunny-talks-3c2-qualification' : 'bunny-talks');
+  args.push('-p', profile === 'qualification' ? 'bunny-talks-qualification' : 'bunny-talks');
   return args;
 }
 
@@ -106,10 +106,8 @@ export function validateConfiguration(env, profile = 'permanent') {
 
 export function validateComposeConfiguration(env, config, profile = 'permanent') {
   const qualification = profile === 'qualification';
-  const project = qualification ? 'bunny-talks-3c2-qualification' : 'bunny-talks';
-  const volume = qualification
-    ? 'bunny-talks-3c2-qualification-data'
-    : 'bunny-talks_bunny_postgres_data';
+  const project = qualification ? 'bunny-talks-qualification' : 'bunny-talks';
+  const volume = qualification ? 'bunny-talks-qualification-data' : 'bunny-talks-data';
   const port = qualification ? '15433' : '15432';
   const fail = () => {
     throw new Error('Configuration Docker Compose incohérente');
@@ -211,10 +209,8 @@ export async function startLocalDatabase(
 
 export function inspectLocalDatabase(profile, env = process.env) {
   const qualification = profile === 'qualification';
-  const project = qualification ? 'bunny-talks-3c2-qualification' : 'bunny-talks';
-  const volumeName = qualification
-    ? 'bunny-talks-3c2-qualification-data'
-    : 'bunny-talks_bunny_postgres_data';
+  const project = qualification ? 'bunny-talks-qualification' : 'bunny-talks';
+  const volumeName = qualification ? 'bunny-talks-qualification-data' : 'bunny-talks-data';
   const dockerEnv = localDockerEnvironment(env);
   const docker = (args) =>
     execFileSync('docker', args, {

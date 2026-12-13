@@ -39,6 +39,7 @@ export default function getAppConfig(): ExpoConfig {
   }
   return {
     ...standard,
+    android: { ...standard.android, package: 'fr.bunnytalks.mobile.cryptoqualification' },
     ios: { ...standard.ios, bundleIdentifier: 'fr.bunnytalks.mobile.cryptoqualification' },
   };
 }

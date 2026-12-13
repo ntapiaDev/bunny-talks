@@ -1064,7 +1064,8 @@ class RuntimeRun:
                         require(mount.stat().st_dev == device, "postgres-distribution-device-changed")
                         try:
                             self.call("hdiutil", "detach", str(mount), timeout=20, budget=False,
-                                      code="postgres-distribution-detach-failed")
+                                      code="postgres-distribution-detach-failed",
+                                      timeout_code="postgres-distribution-detach-timeout")
                             break
                         except StageError as error:
                             if attempt or error.record.get("exitCode") != errno.EBUSY:
@@ -1206,9 +1207,11 @@ class RuntimeRun:
                 # pg_ctl can time out after launching the cluster. Only this owned PGDATA may be stopped.
                 try:
                     status = self.call(pg_ctl, "status", "-D", str(data), code="postgres-status-failed",
+                                       timeout_code="postgres-status-timeout",
                                        budget=False, allowed=(0, 3), env=env)
                     if status.exit_code == 0:
                         self.call(pg_ctl, "stop", "-D", str(data), "-m", "fast", "-w", "-t", "15",
+                                  timeout_code="postgres-stop-timeout",
                                   code="postgres-stop-failed", timeout=20, budget=False, env=env)
                     elif cluster_started:
                         raise StageError("postgres-exited-unexpectedly")

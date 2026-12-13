@@ -1,0 +1,46 @@
+{
+  "architecture": "arm64",
+  "argon2": {
+    "bridgeSha256": "2372825532a5b5ac31df8af997bb4cda4fdcc86c77ad59282ed53fa8beb7fb7b",
+    "engineSourcesSha256": {
+      "include/argon2.h": "25ed629feca91ca9d361441160c6fbc10318bb0fb3757555b418ed47b705b35b",
+      "src/argon2.c": "b1289ec7134e8502e9113396fdac89402bf2575ee1b35e33fb7410f2fb63bb6d",
+      "src/blake2/blake2b.c": "7eb2f3faac14c532fb75f645f518686f3ef0db4c7b9849a1ffc73d262b596281",
+      "src/core.c": "d6ddc9e28c51d2c3b0d542c0c4678c4d9d788da048e4f557166030d0ef62618b",
+      "src/encoding.c": "7b9a0c019abc6fca7e6e0a9abd2f7b22a885f8831827cfbd4bfd4502dd9f7806",
+      "src/ref.c": "9ac347fd8dc737af69bbb93d56ac8b4ab5488152f606880c8d7fc4592e207647",
+      "src/thread.c": "af2ab481fcf5ef00f1b2deb346bda3642797b417fc0ed98bfb7ae80e716f90d1"
+    },
+    "machoUuid": "20F52FDA-2098-3916-9312-51CC3BDA96FD",
+    "pods": {
+      "Argon2Swift": {
+        "specChecksum": "295b8bde7ba61434f227f5610b8813c42e866f74",
+        "version": "1.0.4"
+      },
+      "ExpoArgon2": {
+        "specChecksum": "087e97b4f29a47e0fd5acb6d63e4ea4e7bab5f10",
+        "version": "0.1.0"
+      }
+    }
+  },
+  "ats": "default",
+  "bundleId": "fr.bunnytalks.mobile.cryptoinitialization",
+  "configuration": "Release",
+  "displayName": "Bunny Talks",
+  "executableSha256": "aad48f3c854067c6b48100706ba90a3a6323a1d952d513d8e2e0d59b9f99e4cc",
+  "hermesBundleSha256": "2fef55a95009ab0edb8663a163cafcc4b712885ddb02becacd01dd496804d6a1",
+  "infoPlistSha256": "ea597d232021bec49b8867e09fcabd1a3faa04bfff5c6d010515398135c459d5",
+  "keychainEntitlements": {
+    "simulatedDer": "NOT_RUN",
+    "simulatedXml": "FAKETEAMID.fr.bunnytalks.mobile.cryptoinitialization"
+  },
+  "linkMapSha256": "2bac244595812c24e11ec3a1c49a37eb99a58daff550bc0a0782b21147b3f2f3",
+  "minimumOS": "16.4",
+  "platform": "IOSSIMULATOR",
+  "podfileLockSha256": "78ae4bf1fc82daabbe9a3bc1eb010c720a1a969eda6d248f47a1637acb11c922",
+  "qualificationFlagsResourcesAndDiagnostics": "absent-in-checked-scope",
+  "secureStoreInPodfileLock": true,
+  "sqlcipherReleaseFlags": true,
+  "transport": "urlsession",
+  "verdict": "PASS"
+}

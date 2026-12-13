@@ -1,0 +1,29 @@
+{
+  "appTreeSha256": "82282a51f7c1df63689f07b6424a7343d3a0fb9a91e2446b9812290a79e14ef1",
+  "dSYM": {
+    "machoUuid": "20F52FDA-2098-3916-9312-51CC3BDA96FD",
+    "sha256": "83566b73ac0ce582be753f1991f449544a6a5aca6d24d9a976c69411999c0036"
+  },
+  "hermesSourceMapSha256": "88d1393f46a83cbfe5303c6c41ea44ea747caf904cebef2f0c49256dea24392b",
+  "inputsSha256": "9e63475f4fbda044c77d8695e4f79e52848b68a215cac0a96b674165db01da25",
+  "inspectionSha256": "763fd44d72ba85f35b842f5f49fe9764b592b8fb65a19a530e37334ae4144f5c",
+  "profile": "initialization",
+  "provider": "github-actions",
+  "repository": "ntapiaDev/bunny-talks",
+  "revision": "ef57df92527efdcf8e710baf17fc1a6ba533a73b",
+  "run": 49317198311,
+  "toolchain": {
+    "architecture": "arm64",
+    "cocoaPods": "1.17.0",
+    "macOS": "26.7.3",
+    "macOSBuild": "25G342",
+    "node": "24.24.0",
+    "pnpm": "10.34.10",
+    "ruby": "4.0.10",
+    "sdk": "26.5",
+    "sdkBuild": "23F81a",
+    "xcode": "26.6",
+    "xcodeBuild": "17F113"
+  },
+  "workspaceLockSha256": "22868da8d518c3d4680bfdfa4113194803b4d2b1928884a4421d91e47aec94ef"
+}

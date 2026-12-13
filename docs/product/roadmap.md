@@ -134,7 +134,7 @@ La réalisation suit la progression du [design system](design-system.md#91-const
 **Découpage.**
 
 1. Consolider la documentation et les décisions, puis soumettre le lot à revue indépendante et acceptation.
-2. **J3-A.0** Examiner les dépendances et la génération Expo avant l’autorisation d’intégrer Router. Une mise à jour effective relève d’un arbitrage et d’un commit distincts. [Veille et revue](../development/j1-b-quality-observability.md#veille-des-dépendances)
+2. **J3-A.0** Examiner les dépendances et la génération Expo avant l’autorisation d’intégrer Router. Regrouper les mises à jour autorisées des dépendances et de l’outillage dans un seul commit de maintenance, avec réalisation et revue intermédiaire par famille. [Veille et revue](../development/j1-b-quality-observability.md#veille-des-dépendances)
 3. **J3-A.1** Intégrer Expo Router, séparer les entrées et valider la coque native après autorisation distincte. [Décisions frontend](../development/mobile-architecture.md#décisions-validées-pour-j3)
 4. **J3-A.2** Poser les fondations de présentation, la localisation, le thème générique et les composants nécessaires.
 5. **J3-B** Réaliser l’inscription, la connexion et l’activation sécurisée, par sous-lots selon les parcours et preuves requis. Appliquer la [nouvelle durée du jeton d’accès](../development/http-sessions.md#durée-du-jeton-daccès-en-j3) avant de raccorder le parcours de connexion.
@@ -279,6 +279,8 @@ Consolider la vie de l'espace : nom, thème, couverture, date symbolique et ordr
 **Preuves et clôture :** traitement réel de dossiers synthétiques, accès autorisés/refusés, sanctions et recours cohérents ; restauration d'infrastructure démontrée indépendamment de la récupération utilisateur ; déploiement, alertes et procédures d'incident éprouvés ; contrôles de suppression et d'exercice des droits ; capacité opérationnelle et coûts compris. Les obligations encore nécessaires à J13 sont inventoriées, sans autoriser une mise en production significative anticipée.
 
 ### J13 — Qualification finale et publication V1
+
+Avant la première bêta comportant des données à conserver, consolider les migrations Prisma et vérifier l’équivalence du schéma PostgreSQL effectif. La vérification couvre les contraintes SQL, les index partiels, les fonctions, les triggers et les invariants de sécurité, y compris ceux exprimés uniquement en SQL. [Fondation PostgreSQL](../development/postgresql-prisma-foundation.md)
 
 **Objectif :** démontrer l'aptitude à la production, puis autoriser explicitement le lancement public sur Android et iOS simultanément.
 

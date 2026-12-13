@@ -17,8 +17,8 @@ workflows:
     environment:
       <<: &apple-tools
         xcode: '26.6'
-        node: '24.22.3'
-        ruby: '4.0.5'
+        node: '24.24.0'
+        ruby: '4.0.10'
         cocoapods: '1.17.0'
       vars:
         REVIEWED_SHA: ${{ inputs.reviewed_sha }}
@@ -92,7 +92,7 @@ workflows:
         type: string
     environment:
       xcode: '26.6'
-      node: '24.22.3'
+      node: '24.24.0'
       groups:
         - ios-observe-artifacts
       vars:

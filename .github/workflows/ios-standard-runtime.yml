@@ -83,16 +83,16 @@ jobs:
         id: node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version: '24.24.0'
           architecture: arm64
           package-manager-cache: false
 
       - name: Select Ruby arm64
         id: ruby
         if: inputs.mode != 'observe'
-        uses: ruby/setup-ruby@7f797815d8adceb1c412e7abefdd1ab4abc47a5f # v1.335.0
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
         with:
-          ruby-version: '4.0.5'
+          ruby-version: '4.0.10'
           bundler-cache: false
 
       - name: Provision CocoaPods for the selected Ruby

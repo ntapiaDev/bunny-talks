@@ -409,13 +409,26 @@ describe('mobile architecture boundaries', () => {
     }
     visitProduct(entry);
   });
-  it('installs randomness before starting Android Initialization', () => {
-    expect(imports(path.join(qualification, 'android/initialization-entry.tsx'))).toEqual([
-      '../../src/shared/crypto/random-provider',
-      'expo',
-      './initialization/InitializationApp',
-    ]);
-  });
+  it.each([
+    ['initialization', ['./initialization/InitializationApp']],
+    [
+      'synthetic',
+      [
+        'react-native-safe-area-context',
+        './crypto/DiagnosticsScreen',
+        './crypto/native-argon2-diagnostics',
+      ],
+    ],
+  ])(
+    'installs randomness before starting Android %s qualification',
+    (profile, importsAfterExpo) => {
+      expect(imports(path.join(qualification, `android/${profile}-entry.tsx`))).toEqual([
+        '../../src/shared/crypto/random-provider',
+        'expo',
+        ...importsAfterExpo,
+      ]);
+    },
+  );
   it('keeps construction, network and raw storage access outside the first-device screen', () => {
     const screen = path.join(
       qualification,

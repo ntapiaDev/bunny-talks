@@ -8,10 +8,11 @@ type DiagnosticsScreenProps = {
   actions: readonly { label: string; run: (report: Report) => Promise<unknown> }[];
   canStart: () => boolean;
   observeNativeLifecycle: (report: Report, signal: AbortSignal) => Promise<void>;
-  reloadNativeLifecycle: () => Promise<void>;
+  reloadNativeLifecycle?: () => Promise<void>;
 };
 
 export function DiagnosticsScreen(props: DiagnosticsScreenProps) {
+  const { reloadNativeLifecycle } = props;
   const [entries, setEntries] = useState<DiagnosticEntry[]>([]);
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
@@ -62,7 +63,7 @@ export function DiagnosticsScreen(props: DiagnosticsScreenProps) {
           disabled={running}
           onPress={() => void startLifecycle()}
         />
-        {lifecycleAttempt && (
+        {lifecycleAttempt && reloadNativeLifecycle && (
           <>
             <Button
               title="Abandonner la dérivation et sonder l’admission"
@@ -72,7 +73,7 @@ export function DiagnosticsScreen(props: DiagnosticsScreenProps) {
               title="Recharger le contexte pendant la dérivation"
               onPress={() =>
                 selectLifecycleAction(() => {
-                  void props.reloadNativeLifecycle().catch(() => {
+                  void reloadNativeLifecycle().catch(() => {
                     setEntries((current) => [
                       ...current,
                       { label: 'Rechargement du contexte', status: 'fail' },

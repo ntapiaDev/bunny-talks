@@ -189,6 +189,23 @@ diff --git a/build/index.js b/build/index.js
              code === 'ERR_ARGON2_HASH_FAILED') {
              throw new Argon2Error(code, message);
          }
+diff --git a/ios/ExpoArgon2.podspec b/ios/ExpoArgon2.podspec
+--- a/ios/ExpoArgon2.podspec
++++ b/ios/ExpoArgon2.podspec
+@@ -18,9 +18,13 @@ Pod::Spec.new do |s|
+   s.dependency 'Argon2Swift', '~> 1.0.4'
+ 
+   # Swift/Objective-C compatibility
++  # The app's generated ExpoModulesProvider also imports ExpoArgon2.
++  argon2_module_path = '"$(PODS_ROOT)/Argon2Swift/Sources/Modules"'
+   s.pod_target_xcconfig = {
+     'DEFINES_MODULE' => 'YES',
++    'SWIFT_INCLUDE_PATHS' => argon2_module_path,
+   }
++  s.user_target_xcconfig = { 'SWIFT_INCLUDE_PATHS' => argon2_module_path }
+ 
+   s.source_files = "**/*.{h,m,mm,swift,hpp,cpp}"
+ end
 diff --git a/ios/ExpoArgon2Module.swift b/ios/ExpoArgon2Module.swift
 --- a/ios/ExpoArgon2Module.swift
 +++ b/ios/ExpoArgon2Module.swift

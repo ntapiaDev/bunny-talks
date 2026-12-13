@@ -69,7 +69,7 @@ function verifyQualificationDockerIdentity() {
     '-f',
     `${root}apps/api/tests/support/compose.qualification-persistent.yaml`,
     '-p',
-    'bunny-talks-3c2-qualification',
+    'bunny-talks-qualification',
   ];
   const ids = execFileSync('docker', [...base, 'ps', '--all', '--quiet', 'postgres'], dockerOptions)
     .trim()
@@ -79,11 +79,7 @@ function verifyQualificationDockerIdentity() {
   const container = JSON.parse(execFileSync('docker', ['inspect', ids[0]], dockerOptions))[0];
   verifyQualificationContainer(container, { requireRunning: true });
   const volume = JSON.parse(
-    execFileSync(
-      'docker',
-      ['volume', 'inspect', 'bunny-talks-3c2-qualification-data'],
-      dockerOptions,
-    ),
+    execFileSync('docker', ['volume', 'inspect', 'bunny-talks-qualification-data'], dockerOptions),
   )[0];
   validateQualificationVolume(volume);
 }

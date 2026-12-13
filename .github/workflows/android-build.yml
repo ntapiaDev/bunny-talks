@@ -15,6 +15,7 @@ on:
           - standard
           - standard-release
           - initialization-https
+          - synthetic-release
 
 permissions:
   contents: read
@@ -45,7 +46,7 @@ jobs:
             exit 1
           fi
           case "$PROFILE" in
-            standard|standard-release) ;;
+            standard|standard-release|synthetic-release) ;;
             initialization-https)
               if [[ "$PUBLIC_CA_PEM" != *[![:space:]]* ]]; then
                 echo 'Set ANDROID_INITIALIZATION_CA_PEM to the public qualification certificate.' >&2
@@ -75,12 +76,12 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version: '24.24.0'
           package-manager-cache: false
 
       - name: Prepare the Android SDK
         run: |
-          test "$(pnpm --version)" = 10.34.9
+          test "$(pnpm --version)" = 10.34.10
           export JAVA_HOME="${JAVA_HOME_17_X64:?}"
           printf 'JAVA_HOME=%s\n' "$JAVA_HOME" >> "$GITHUB_ENV"
           "$JAVA_HOME/bin/java" -version
@@ -88,8 +89,8 @@ jobs:
           "$sdkmanager" --version
           df -h "$GITHUB_WORKSPACE" "$HOME" "$ANDROID_HOME" "$RUNNER_TEMP"
           "$sdkmanager" --sdk_root="$ANDROID_HOME" --install \
-            'platforms;android-36' 'build-tools;36.0.0' \
-            'ndk;27.0.12077973' 'ndk;27.1.12297006' 'cmake;3.22.1' </dev/null
+            'platforms;android-37.0' 'build-tools;37.0.0' \
+            'ndk;27.1.12297006' 'cmake;3.22.1' </dev/null
 
       - name: Install locked workspace dependencies
         run: |
@@ -120,9 +121,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-${{ inputs.profile }}-${{ github.sha }}-${{ github.run_id }}
-          path: |
-            ${{ steps.build.outputs.candidate }}/app.apk
-            ${{ steps.build.outputs.candidate }}/report.json
+          path: ${{ steps.build.outputs.candidate }}/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

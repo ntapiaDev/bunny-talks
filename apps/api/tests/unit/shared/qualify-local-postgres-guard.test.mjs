@@ -29,7 +29,7 @@ it('refuses the floating tag even with a disposable volume', () => {
 });
 it.each([
   [],
-  [{ ...volume, Name: 'bunny-talks_bunny_postgres_data' }],
+  [{ ...volume, Name: 'bunny-talks-data' }],
   [{ ...volume, Type: 'bind' }],
   [{ ...volume, Destination: '/var/lib/postgresql/data' }],
   [{ ...volume, RW: false }],

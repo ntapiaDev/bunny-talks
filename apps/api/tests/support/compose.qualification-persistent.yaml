@@ -1,4 +1,4 @@
-# Persistent, isolated 3C2 qualification project. Never combine with the disposable overlay.
+# Isolated qualification project on port 15433. Keep separate from the dynamic-port overlay.
 services:
   postgres:
     labels:
@@ -7,4 +7,4 @@ services:
       - '127.0.0.1:15433:5432'
 volumes:
   bunny_postgres_data:
-    name: bunny-talks-3c2-qualification-data
+    name: bunny-talks-qualification-data

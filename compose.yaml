@@ -21,3 +21,4 @@ services:
       - ./apps/api/prisma/local-init:/docker-entrypoint-initdb.d:ro
 volumes:
   bunny_postgres_data:
+    name: bunny-talks-data

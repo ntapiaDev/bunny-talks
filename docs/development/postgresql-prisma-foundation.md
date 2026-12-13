@@ -33,7 +33,9 @@ Sans `--env-file apps/api/.env`, Compose peut échouer à interpoler les variabl
 
 Si l'authentification échoue sur un volume existant, son mot de passe administrateur enregistré peut différer de `POSTGRES_PASSWORD` dans le fichier courant : changer ce fichier ne modifie pas le rôle PostgreSQL. Vérifier les identifiants précédemment utilisés et les variables du shell, sans les afficher ni les remplacer automatiquement. Une installation incomplète doit être inspectée selon la procédure ci-dessous ; ne pas supprimer le volume pour corriger les identifiants. La commande ne provisionne pas les rôles et n'applique aucune migration.
 
-Le volume nommé est monté sur `/var/lib/postgresql`, avec PGDATA PostgreSQL 18 sous `/var/lib/postgresql/18/docker`. Son nom physique dépend du projet Compose : conserver le même projet pour retrouver les données. Le healthcheck TCP est borné ; il ne prouve ni les migrations ni la disponibilité fonctionnelle de l'API. Le port hôte reste `127.0.0.1:15432`.
+Le projet standard `bunny-talks` monte le volume nommé `bunny-talks-data` sur `/var/lib/postgresql`, avec PGDATA PostgreSQL 18 sous `/var/lib/postgresql/18/docker`. Le healthcheck TCP vérifie la disponibilité de PostgreSQL. Vérifier séparément les migrations et la disponibilité fonctionnelle de l’API. Le port hôte reste `127.0.0.1:15432`.
+
+Ces instructions de conservation concernent le PostgreSQL standard. La base du profil de qualification sur 15433 contient exclusivement des données synthétiques et suit son propre cycle de vie entre les campagnes. [Cycle de vie du PostgreSQL de qualification](local-development.md#cycle-de-vie-du-postgresql-de-qualification)
 
 ### Volume existant et échec partiel
 

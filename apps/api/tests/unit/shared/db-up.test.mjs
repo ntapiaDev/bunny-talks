@@ -23,7 +23,7 @@ const fixture = () => ({
 });
 const resolved = (env) => ({
   name: 'bunny-talks',
-  volumes: { bunny_postgres_data: { name: 'bunny-talks_bunny_postgres_data' } },
+  volumes: { bunny_postgres_data: { name: 'bunny-talks-data' } },
   services: {
     postgres: {
       image: 'postgres:18.7',
@@ -138,8 +138,8 @@ describe('local database startup', () => {
   it('accepts only the dedicated persistent qualification project, volume and replaced port', async () => {
     const env = qualificationFixture();
     const config = resolved(env);
-    config.name = 'bunny-talks-3c2-qualification';
-    config.volumes.bunny_postgres_data.name = 'bunny-talks-3c2-qualification-data';
+    config.name = 'bunny-talks-qualification';
+    config.volumes.bunny_postgres_data.name = 'bunny-talks-qualification-data';
     config.services.postgres.labels = { 'bunny-talks.profile': 'qualification' };
     config.services.postgres.ports = [
       { host_ip: '127.0.0.1', published: '15433', target: 5432, protocol: 'tcp' },
@@ -164,7 +164,7 @@ describe('local database startup', () => {
         bad.name = 'bunny-talks';
       },
       (bad) => {
-        bad.volumes.bunny_postgres_data.name = 'bunny-talks_bunny_postgres_data';
+        bad.volumes.bunny_postgres_data.name = 'bunny-talks-data';
       },
       (bad) => {
         bad.services.postgres.ports[0].published = '15432';

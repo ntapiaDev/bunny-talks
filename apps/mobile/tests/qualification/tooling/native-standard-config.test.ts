@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import getAppConfig from '../../../app.config';
 import manifest from '../../../package.json';
+import androidProfiles from '../../../qualification/android/profiles.json';
 
 const mobile = resolve(import.meta.dirname, '../../..');
 const resolveExpo = createRequire(import.meta.url).resolve;
@@ -56,7 +57,7 @@ it('resolves the standard Expo identity, minimum iOS and ATS settings', () => {
   expect(config.name).toBe('Bunny Talks');
   expect(config.slug).toBe('bunny-talks');
   expect(config.scheme).toBe('bunnytalks');
-  expect(config.sdkVersion).toBe('57.0.0');
+  expect(config.sdkVersion).toBe('58.0.0');
   expect(config.extra?.eas?.projectId).toBeUndefined();
   expect(config.ios.bundleIdentifier).toBe('fr.bunnytalks.mobile');
   expect(config.android.package).toBe('fr.bunnytalks.mobile');
@@ -69,12 +70,13 @@ it('resolves the standard Expo identity, minimum iOS and ATS settings', () => {
   expect(JSON.stringify(config.plugins)).not.toContain('qualification');
 });
 
-it('resolves an isolated synthetic crypto qualification identity', () => {
+it('resolves isolated synthetic crypto qualification identities without an Initialization origin', () => {
   const config = readExpoOutput('expo/bin/cli', ['config', '--type', 'introspect'], {
     BUNNY_CRYPTO_QUALIFICATION: 'synthetic',
   });
-  expect(config.android.package).toBe('fr.bunnytalks.mobile');
+  expect(config.android.package).toBe(androidProfiles.profiles['synthetic-release'].package);
   expect(config.ios.bundleIdentifier).toBe('fr.bunnytalks.mobile.cryptoqualification');
+  expect(config._internal.modResults.ios.infoPlist.BunnyApplicationHttpsOrigin).toBeUndefined();
 });
 
 it('resolves the initialization identity independently of standard', () => {

@@ -60,7 +60,7 @@ export function observability() {
   const storage = join(mount, identity);
   const feed = join(storage, 'feed');
   const file = join(root, 'observability/compose.yaml');
-  const project = identity + '-observe';
+  const project = 'bunny-talks-observability';
   const dockerEnv = localDockerEnvironment(process.env);
   const env = {
     ...dockerEnv,
@@ -158,10 +158,9 @@ export function observability() {
         validateConfiguration(env);
         const { provisionObserver } = await import('../apps/api/scripts/provision-observer.mjs');
         await provisionObserver(env, match[1], signal);
-        await compose(['pull', '--ignore-buildable'], 180000, signal);
-        await compose(['build', 'prometheus'], 180000, signal);
+        await compose(['pull'], 180000, signal);
       } else {
-        const result = await compose(['up', '-d', '--no-build', '--pull', 'never'], 15000, signal);
+        const result = await compose(['up', '-d', '--pull', 'never'], 15000, signal);
         process.stderr.write(result.stderr);
       }
     },

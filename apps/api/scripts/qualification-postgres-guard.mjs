@@ -1,7 +1,7 @@
-const projectName = 'bunny-talks-3c2-qualification';
+const projectName = 'bunny-talks-qualification';
 const serviceName = 'postgres';
 const imageName = 'postgres:18.7';
-const volumeName = 'bunny-talks-3c2-qualification-data';
+const volumeName = 'bunny-talks-qualification-data';
 const dataDirectory = '/var/lib/postgresql';
 const publicationPort = '15433';
 
@@ -9,7 +9,7 @@ const identities = {
   qualification: { projectName, volumeName, publicationPort },
   permanent: {
     projectName: 'bunny-talks',
-    volumeName: 'bunny-talks_bunny_postgres_data',
+    volumeName: 'bunny-talks-data',
     publicationPort: '15432',
   },
 };

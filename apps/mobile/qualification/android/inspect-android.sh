@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-aapt=$1 apk=$2 package=$3 variant=$4 work=$5 ca=$6 abi=$7 test_apk=${8:-}
+aapt=$1 apk=$2 package=$3 variant=$4 work=$5 ca=$6 abi=$7 test_apk=${8:-} profile=${9:-}
 fail() { echo "APK inspection failed: $1" >&2; exit 1; }
 signer_digest() {
   "${aapt%/*}/apksigner" verify --print-certs "$1" |
-    awk '/^Signer #[0-9]+ certificate SHA-256 digest: / { print tolower($NF) }'
+    awk 'match($0, /^V([12]|3\.[01]|3\.2 Hybrid (Classical|PQC)) Signer( #[0-9]+)?:( \(minSdkVersion=[0-9]+( \(dev release=true\))?, maxSdkVersion=[0-9]+\))? certificate SHA-256 digest: /) {
+      print tolower(substr($0, RLENGTH + 1))
+    }' | LC_ALL=C sort -u
 }
 [[ -s "$apk" ]] || fail 'missing APK'
 "$aapt" dump badging "$apk" > "$work/badging"
@@ -38,12 +40,21 @@ if [[ "$variant" == release || -n "$ca" ]]; then
 fi
 
 if [[ -z "$ca" ]]; then
-  if grep -qiE 'networkSecurityConfig|EXDevClientEmbeddedBundle' "$work/manifest" ||
+  if grep -qiE 'networkSecurityConfig|EXDevClientEmbeddedBundle|BunnyApplicationHttpsOrigin' "$work/manifest" ||
       grep -qi bunny_initialization "$work/resources" "$work/inventory"; then
     fail 'unexpected qualification configuration'
   fi
   if [[ "$variant" == debug ]] && grep -Fx assets/index.android.bundle "$work/inventory" >/dev/null; then
     fail 'unexpected embedded bundle in a Metro profile'
+  fi
+  if [[ "$profile" == synthetic-release ]]; then
+    [[ "$variant" == release && -s "$work/hermes" ]] || fail 'missing synthetic Release bundle'
+    grep -aFq 'Qualification native Argon2id' "$work/hermes" || fail 'missing synthetic KDF entry'
+    if grep -aEq 'https://10\.0\.2\.2:30443|/v1/(vault/bootstrap|auth/registration)' "$work/hermes"; then
+      fail 'synthetic KDF bundle contains Initialization or registration'
+    fi
+  elif [[ -s "$work/hermes" ]] && grep -aFq 'Qualification native Argon2id' "$work/hermes"; then
+    fail 'unexpected qualification KDF entry'
   fi
   echo "APK inspected: $package, $variant, $abi."
   exit 0

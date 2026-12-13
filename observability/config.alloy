@@ -7,6 +7,9 @@ logging {
 loki.source.file "api" {
   targets = [{ __path__ = "/feed/api.log", service = "api" }]
   forward_to = [loki.process.api.receiver]
+  file_match {
+    enabled = true
+  }
 }
 
 loki.process "api" {

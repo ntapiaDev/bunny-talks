@@ -47,7 +47,7 @@ it('requires the exact qualification Compose container, volume and loopback bind
     Config: {
       Image: 'postgres:18.7',
       Labels: {
-        'com.docker.compose.project': 'bunny-talks-3c2-qualification',
+        'com.docker.compose.project': 'bunny-talks-qualification',
         'com.docker.compose.service': 'postgres',
         'bunny-talks.profile': 'qualification',
       },
@@ -55,7 +55,7 @@ it('requires the exact qualification Compose container, volume and loopback bind
     Mounts: [
       {
         Type: 'volume',
-        Name: 'bunny-talks-3c2-qualification-data',
+        Name: 'bunny-talks-qualification-data',
         Destination: '/var/lib/postgresql',
         RW: true,
       },
@@ -83,7 +83,7 @@ it('requires the exact qualification Compose container, volume and loopback bind
       Mounts: [
         {
           Type: 'volume',
-          Name: 'bunny-talks_bunny_postgres_data',
+          Name: 'bunny-talks-data',
           Destination: '/var/lib/postgresql',
         },
       ],
@@ -108,10 +108,10 @@ it('requires the exact qualification Compose container, volume and loopback bind
 });
 it('validates the physical qualification volume identity and Compose labels', () => {
   const volume = {
-    Name: 'bunny-talks-3c2-qualification-data',
+    Name: 'bunny-talks-qualification-data',
     Driver: 'local',
     Labels: {
-      'com.docker.compose.project': 'bunny-talks-3c2-qualification',
+      'com.docker.compose.project': 'bunny-talks-qualification',
       'com.docker.compose.volume': 'bunny_postgres_data',
     },
   };
@@ -119,7 +119,7 @@ it('validates the physical qualification volume identity and Compose labels', ()
   for (const Options of [null, {}])
     expect(() => validateQualificationVolume({ ...volume, Options })).not.toThrow();
   for (const patch of [
-    { Name: 'bunny-talks_bunny_postgres_data' },
+    { Name: 'bunny-talks-data' },
     { Driver: 'other' },
     { Options: { type: 'none', o: 'bind', device: '/host/other-data' } },
     { Options: { type: 'nfs', device: ':/other-data' } },

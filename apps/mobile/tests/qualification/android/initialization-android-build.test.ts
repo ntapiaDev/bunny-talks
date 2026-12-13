@@ -33,8 +33,11 @@ beforeAll(() => {
   const android = join(repo, 'apps/mobile/qualification/android');
   cpSync(qualification, android, { recursive: true });
   script = join(android, 'build-android.sh');
-  const tools = join(sdk, 'build-tools/36.0.0');
+  const tools = join(sdk, 'build-tools/37.0.0');
   mkdirSync(tools, { recursive: true });
+  const platform = join(sdk, 'platforms/android-37.0');
+  mkdirSync(platform, { recursive: true });
+  writeFileSync(join(platform, 'android.jar'), 'fixture Android SDK');
   mkdirSync(output, { recursive: true, mode: 0o700 });
   mkdirSync(join(fixture, 'bin'));
   mkdirSync(join(repo, 'node_modules/.pnpm'), { recursive: true });
@@ -72,8 +75,12 @@ exec /usr/bin/mv "$@"
     `#!/usr/bin/env bash
 set -eu
 [[ "$1" == verify && "$2" == --print-certs && -s "$3" ]]
+if [[ -f "$HOME/signer-output" ]]; then
+  cat "$HOME/signer-output"
+else
+  echo 'V3.0 Signer: certificate SHA-256 digest: ${'a'.repeat(64)}'
+fi
 [[ ! -e "$HOME/fail-signature" ]]
-echo 'Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}'
 `,
     { mode: 0o700 },
   );
@@ -108,6 +115,7 @@ profile=${'$'}{BUNNY_CRYPTO_QUALIFICATION:-}
 package=fr.bunnytalks.mobile
 case "$profile" in
   initialization) package+=.cryptoinitialization ;;
+  synthetic) package+=.cryptoqualification ;;
   '') ;;
   *) exit 2 ;;
 esac
@@ -115,6 +123,17 @@ esac
 ca=''
 variant=debug
 [[ "${'$'}{!#}" != :app:assembleRelease ]] || variant=release
+if [[ "$profile" == synthetic ]]; then
+  [[ "$variant" == release && "$ENTRY_FILE" == qualification/android/synthetic-entry.tsx ]]
+  [[ -z "${'$'}{EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN:-}" ]]
+  mkdir -p app/build/outputs/mapping/release
+  echo 'fixture R8 configuration' > app/build/outputs/mapping/release/configuration.txt
+  if [[ ! -e "$HOME/missing-mapping" ]]; then
+    echo 'fixture R8 mapping' > app/build/outputs/mapping/release/mapping.txt
+  fi
+else
+  [[ -z "${'$'}{ENTRY_FILE:-}" ]]
+fi
 if [[ -n "${'$'}{EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN:-}" ]]; then
   [[ "$profile" == initialization && "$variant" == debug ]]
   [[ "$EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN" == https://10.0.2.2:30443 ]]
@@ -143,7 +162,12 @@ with zipfile.ZipFile(apk, 'w') as archive:
     if generation.exists():
         archive.writestr(zipfile.ZipInfo('fixture-generation'), generation.read_bytes())
     if ca or variant == 'release':
-        archive.writestr('assets/index.android.bundle', bytes.fromhex('c61fbc03c103191f') + b'https://10.0.2.2:30443')
+        marker = b'https://10.0.2.2:30443' if ca else b'Bunny Talks'
+        if package.endswith('.cryptoqualification'):
+            marker = b'Qualification native Argon2id'
+            if (Path.home() / 'fail-isolation').exists():
+                marker += b'https://10.0.2.2:30443'
+        archive.writestr('assets/index.android.bundle', bytes.fromhex('c61fbc03c103191f') + marker)
     if ca:
         ca_path = Path(ca)
         ca_bytes = ca_path.read_bytes()
@@ -247,6 +271,7 @@ function buildEnvironment(): NodeJS.ProcessEnv {
     NODE_ENV: 'development',
     ANDROID_HOME: sdk,
     BUNNY_CRYPTO_QUALIFICATION: 'inherited-profile',
+    ENTRY_FILE: 'inherited-entry.ts',
     BUNNY_HTTPS_STANDARD_JSON: '1',
     NODE_OPTIONS: '--bad-inherited-option',
     API_TLS_KEY_FILE: '/tmp/not-an-input',
@@ -388,6 +413,81 @@ it.each([
     expect(result.status, result.stderr).toBe(exitCode);
     expect(result.stderr).toContain(diagnostic);
     expect(readdirSync(output)).toEqual(before);
+  } finally {
+    rmSync(marker);
+  }
+});
+
+it.each([
+  [
+    'one certificate across schemes',
+    true,
+    [
+      `V3.1 Signer: (minSdkVersion=32 (dev release=true), maxSdkVersion=2147483647) certificate SHA-256 digest: ${'a'.repeat(64)}`,
+      `V3.0 Signer: (minSdkVersion=24, maxSdkVersion=32) certificate SHA-256 digest: ${'a'.repeat(64)}`,
+      `Source Stamp Signer: certificate SHA-256 digest: ${'b'.repeat(64)}`,
+    ],
+  ],
+  [
+    'distinct certificates',
+    false,
+    [
+      `V2 Signer #1: certificate SHA-256 digest: ${'a'.repeat(64)}`,
+      `V2 Signer #2: certificate SHA-256 digest: ${'b'.repeat(64)}`,
+    ],
+  ],
+  [
+    'public key and source stamp only',
+    false,
+    [
+      `V2 Signer: public key SHA-256 digest: ${'a'.repeat(64)}`,
+      `Source Stamp Signer: certificate SHA-256 digest: ${'a'.repeat(64)}`,
+    ],
+  ],
+] as const)('handles apksigner output with %s', (_scenario, accepted, lines) => {
+  const marker = join(home, 'signer-output');
+  writeFileSync(marker, lines.join('\n') + '\n');
+  try {
+    const result = build(['standard']);
+    expect(result.status, result.stderr).toBe(accepted ? 0 : 1);
+    if (accepted) expect(candidate(result.stdout).report.signerSha256).toBe('a'.repeat(64));
+    else expect(result.stderr).toContain('APK signature or signer digest');
+  } finally {
+    rmSync(marker);
+  }
+});
+
+it('publishes the isolated synthetic Release with its R8 evidence', () => {
+  const result = build(['synthetic-release']);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain(
+    'APK inspected: fr.bunnytalks.mobile.cryptoqualification, release',
+  );
+  const { root, report } = candidate(result.stdout);
+  expect(report).toMatchObject({
+    profile: 'synthetic-release',
+    package: 'fr.bunnytalks.mobile.cryptoqualification',
+    variant: 'release',
+    caSha256: null,
+    hermesSha256: expect.stringMatching(/^[0-9a-f]{64}$/u),
+  });
+  for (const name of ['configuration', 'mapping']) {
+    const bytes = readFileSync(join(root, `${name}.txt`));
+    expect(report.r8[`${name}Sha256`]).toBe(createHash('sha256').update(bytes).digest('hex'));
+  }
+});
+
+it.each([
+  ['missing-mapping', 'Missing R8 output: mapping.txt'],
+  ['fail-isolation', 'synthetic KDF bundle contains Initialization or registration'],
+])('does not publish an invalid synthetic Release (%s)', (flag, error) => {
+  const marker = join(home, flag);
+  writeFileSync(marker, 'fixture');
+  try {
+    const result = build(['synthetic-release']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(error);
+    expect(result.stdout).not.toContain('Build report:');
   } finally {
     rmSync(marker);
   }

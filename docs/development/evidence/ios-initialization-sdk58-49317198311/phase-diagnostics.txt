@@ -1,0 +1,75 @@
+
+--- Initialization untrusted ---
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "composedMessage CONTAINS "[BunnyInitialization]""
+Timestamp               Ty Process[PID:TID]
+2026-12-14 15:15:52.174 I  BunnyTalks[18083:df07] [com.facebook.react.log:javascript] [BunnyInitialization] DONE {"phase":"untrusted","verdict":"PASS"}
+Child process terminated with signal 15: Terminated
+
+--- Initialization trusted ---
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "composedMessage CONTAINS "[BunnyInitialization]""
+Timestamp               Ty Process[PID:TID]
+2026-12-14 15:15:56.009 I  BunnyTalks[18448:e2be] [com.facebook.react.log:javascript] [BunnyInitialization] DONE {"phase":"trusted","verdict":"PASS"}
+Child process terminated with signal 15: Terminated
+
+--- Initialization registration ---
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "composedMessage CONTAINS "[BunnyInitialization]""
+Timestamp               Ty Process[PID:TID]
+2026-12-14 15:16:06.788 I  BunnyTalks[18533:e3d4] [com.facebook.react.log:javascript] [BunnyInitialization] DONE {"phase":"registration","verdict":"PASS"}
+Child process terminated with signal 15: Terminated
+
+--- Initialization activation ---
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "composedMessage CONTAINS "[BunnyInitialization]""
+Timestamp               Ty Process[PID:TID]
+2026-12-14 15:16:13.328 I  BunnyTalks[18849:e836] [com.facebook.react.log:javascript] [BunnyInitialization] WAIT {"nonce":"e93d47fa-b687-4fd0-916d-99f7dd26dfd0","account":"767af127-5217-4e66-950d-4e01c3c0e048","vaultId":"chJXUF3qFasWwfAZ2IWlmw","publicationDigest":"Qrs7-dGrpPLtEt7MDJfj_MnOVN--jVPybLj4uWihKw0","backupDigest":"fA4F7yAlRxvrreT4MU77zQUCpF_aR4ofkco-LXjF0Rs"}
+Child process terminated with signal 15: Terminated
+
+--- Initialization resume ---
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "composedMessage CONTAINS "[BunnyInitialization]""
+Timestamp               Ty Process[PID:TID]
+2026-12-14 15:16:18.606 I  BunnyTalks[19304:ed50] [com.facebook.react.log:javascript] [BunnyInitialization] RECEIPT {"sessionId":"600a3097-629e-46b0-984d-b8dea355c10c","server":{"status":"committed","source":"server"},"local":{"status":"committed","source":"local-journal"}}
+2026-12-14 15:16:18.606 I  BunnyTalks[19304:ed50] [com.facebook.react.log:javascript] [BunnyInitialization] DONE {"phase":"resume","verdict":"PASS"}
+Child process terminated with signal 15: Terminated
+
+--- Initialization partial ---
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "composedMessage CONTAINS "[BunnyInitialization]""
+Timestamp               Ty Process[PID:TID]
+2026-12-14 15:16:36.105 I  BunnyTalks[20487:f987] [com.facebook.react.log:javascript] [BunnyInitialization] DONE {"phase":"partial","verdict":"PASS"}
+Child process terminated with signal 15: Terminated
+
+--- Initialization API ---
+{"time":"2026-12-14T15:15:55.984Z","service":"api","level":"INFO","requestId":"5aa2c328-f341-4adc-a8e1-42e8eb00d49a","route":"session","event":"http.request","status":401,"durationMs":23,"result":"refused"}
+{"time":"2026-12-14T15:16:06.821Z","service":"api","level":"INFO","requestId":"3505a4c9-a1dc-4a00-bd1d-83c6f149446e","route":"registration","event":"http.request","status":202,"durationMs":7441,"result":"success"}
+{"time":"2026-12-14T15:16:12.087Z","service":"api","level":"INFO","requestId":"94b16148-980b-4192-bcec-8ff5fda86170","route":"registration","event":"http.request","status":200,"durationMs":235,"result":"success"}
+{"time":"2026-12-14T15:16:12.414Z","service":"api","level":"INFO","requestId":"580b92d4-925b-46f2-bba9-a58713765d19","route":"registration","event":"http.request","status":200,"durationMs":177,"result":"success"}
+{"time":"2026-12-14T15:16:12.554Z","service":"api","level":"INFO","requestId":"ae3d76a9-22da-4250-ae36-4bd486f54273","route":"login","event":"http.request","status":200,"durationMs":131,"result":"success"}
+{"time":"2026-12-14T15:16:12.707Z","service":"api","level":"INFO","requestId":"8b0d8e23-77b4-4023-8213-790da3e92360","route":"login","event":"http.request","status":201,"durationMs":69,"result":"success"}
+{"time":"2026-12-14T15:16:12.719Z","service":"api","level":"INFO","requestId":"e2cc2ada-91b1-455c-8c0d-a4b55e5affff","route":"session","event":"http.request","status":200,"durationMs":3,"result":"success"}
+{"time":"2026-12-14T15:16:12.771Z","service":"api","level":"INFO","requestId":"fb6568af-90e7-4619-8d96-9d212cda9e0c","route":"session","event":"http.request","status":200,"durationMs":5,"result":"success"}
+{"time":"2026-12-14T15:16:14.822Z","service":"api","level":"WARN","requestId":"10ff5d8d-03a1-45da-bafb-5f1c039633b4","route":"bootstrap","event":"http.request","status":0,"durationMs":848,"result":"interrupted"}
+{"time":"2026-12-14T15:16:18.163Z","service":"api","level":"INFO","requestId":"954a6229-3416-4bb3-8e5d-55030edb2ab7","route":"session","event":"http.request","status":200,"durationMs":24,"result":"success"}
+{"time":"2026-12-14T15:16:18.363Z","service":"api","level":"INFO","requestId":"e4660a85-4362-4f90-8988-22aed9bfc89b","route":"session","event":"http.request","status":200,"durationMs":3,"result":"success"}
+{"time":"2026-12-14T15:16:18.529Z","service":"api","level":"INFO","requestId":"388698a8-03a5-4685-925d-07db59888187","route":"bootstrap","event":"http.request","status":200,"durationMs":123,"result":"success"}
+{"time":"2026-12-14T15:16:18.574Z","service":"api","level":"INFO","requestId":"0ef5be4b-d143-4bf0-a7f7-bdcd03448462","route":"session","event":"http.request","status":200,"durationMs":14,"result":"success"}
+{"time":"2026-12-14T15:16:36.044Z","service":"api","level":"INFO","requestId":"c56c40bf-d92b-47c1-82f1-922b469c70c2","route":"session","event":"http.request","status":200,"durationMs":29,"result":"success"}
+{"time":"2026-12-14T15:16:36.088Z","service":"api","level":"INFO","requestId":"4baec24a-f3eb-4e06-90f0-73995985acdb","route":"session","event":"http.request","status":200,"durationMs":8,"result":"success"}
+{"time":"2026-12-14T15:16:36.096Z","service":"api","level":"INFO","requestId":"0b28b0a0-1402-458a-810f-e08feab97d34","route":"session","event":"http.request","status":200,"durationMs":3,"result":"success"}
+{"time":"2026-12-14T15:16:36.103Z","service":"api","level":"INFO","requestId":"e7fb0dc7-3768-4500-b1f4-53d13cca32f0","route":"session","event":"http.request","status":200,"durationMs":3,"result":"success"}
+
+--- Initialization PostgreSQL ---
+2026-12-14 15:15:25.303 UTC [17094] LOG:  starting PostgreSQL 18.7 (Postgres.app) on aarch64-apple-darwin23.6.0, compiled by Apple clang version 15.0.0 (clang-1500.3.9.4), 64-bit
+2026-12-14 15:15:25.304 UTC [17094] LOG:  listening on IPv4 address "127.0.0.1", port 15433
+2026-12-14 15:15:25.312 UTC [17100] LOG:  database system was shut down at 2026-12-14 15:15:25 UTC
+2026-12-14 15:15:25.313 UTC [17094] LOG:  database system is ready to accept connections
+2026-12-14 15:16:36.811 UTC [17094] LOG:  received fast shutdown request
+2026-12-14 15:16:36.811 UTC [17094] LOG:  aborting any active transactions
+2026-12-14 15:16:36.814 UTC [17094] LOG:  background worker "logical replication launcher" (PID 17103) exited with exit code 1
+2026-12-14 15:16:36.816 UTC [17098] LOG:  shutting down
+2026-12-14 15:16:36.817 UTC [17098] LOG:  checkpoint starting: shutdown immediate
+2026-12-14 15:16:37.159 UTC [17098] LOG:  checkpoint complete: wrote 2087 buffers (12.7%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.272 s, sync=0.065 s, total=0.343 s; sync files=709, longest=0.002 s, average=0.001 s; distance=9870 kB, estimate=9870 kB; lsn=0/213F450, redo lsn=0/213F450
+2026-12-14 15:16:37.180 UTC [17094] LOG:  database system is shut down

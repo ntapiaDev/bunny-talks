@@ -1,0 +1,435 @@
+{
+  "checkoutRevision": "ef57df92527efdcf8e710baf17fc1a6ba533a73b",
+  "complete": true,
+  "evidence": {
+    "activationClosedWithoutResponse": true,
+    "activeCommand": {
+      "elapsedSeconds": 0.28,
+      "exitCode": 0,
+      "family": "xcrun",
+      "operation": "device-list-failed",
+      "outcome": "exited",
+      "timeoutSeconds": 90
+    },
+    "applicationBeforeCommit": {
+      "bindings": 0,
+      "devices": 0,
+      "exact": null,
+      "operations": 0,
+      "publications": 0,
+      "vaults": 0
+    },
+    "applicationCommit": {
+      "bindings": 1,
+      "devices": 1,
+      "exact": {
+        "accountId": "767af127-5217-4e66-950d-4e01c3c0e048",
+        "bound": true,
+        "digest": "Qrs7-dGrpPLtEt7MDJfj_MnOVN--jVPybLj4uWihKw0",
+        "expectedCredentialRevision": "1",
+        "expectedStorageRevision": null,
+        "kind": "initial-publication",
+        "operationId": "570e60e7-6019-432a-bb45-946b0890d7c6",
+        "originSessionId": "600a3097-629e-46b0-984d-b8dea355c10c",
+        "resultCredentialRevision": "1",
+        "resultStorageRevision": "1",
+        "status": "COMMITTED",
+        "vaultId": "chJXUF3qFasWwfAZ2IWlmw"
+      },
+      "operations": 1,
+      "publications": 1,
+      "vaults": 1
+    },
+    "applicationTrust": {
+      "cleartextConnections": 0,
+      "otherOriginConnections": 0,
+      "trustedHttp": 1,
+      "untrustedHttp": 0
+    },
+    "argon2": {
+      "bridgeSha256": "2372825532a5b5ac31df8af997bb4cda4fdcc86c77ad59282ed53fa8beb7fb7b",
+      "engineSourcesSha256": {
+        "include/argon2.h": "25ed629feca91ca9d361441160c6fbc10318bb0fb3757555b418ed47b705b35b",
+        "src/argon2.c": "b1289ec7134e8502e9113396fdac89402bf2575ee1b35e33fb7410f2fb63bb6d",
+        "src/blake2/blake2b.c": "7eb2f3faac14c532fb75f645f518686f3ef0db4c7b9849a1ffc73d262b596281",
+        "src/core.c": "d6ddc9e28c51d2c3b0d542c0c4678c4d9d788da048e4f557166030d0ef62618b",
+        "src/encoding.c": "7b9a0c019abc6fca7e6e0a9abd2f7b22a885f8831827cfbd4bfd4502dd9f7806",
+        "src/ref.c": "9ac347fd8dc737af69bbb93d56ac8b4ab5488152f606880c8d7fc4592e207647",
+        "src/thread.c": "af2ab481fcf5ef00f1b2deb346bda3642797b417fc0ed98bfb7ae80e716f90d1"
+      },
+      "machoUuid": "20F52FDA-2098-3916-9312-51CC3BDA96FD",
+      "pods": {
+        "Argon2Swift": {
+          "specChecksum": "295b8bde7ba61434f227f5610b8813c42e866f74",
+          "version": "1.0.4"
+        },
+        "ExpoArgon2": {
+          "specChecksum": "087e97b4f29a47e0fd5acb6d63e4ea4e7bab5f10",
+          "version": "0.1.0"
+        }
+      }
+    },
+    "candidate": {
+      "appTreeSha256": "82282a51f7c1df63689f07b6424a7343d3a0fb9a91e2446b9812290a79e14ef1",
+      "revision": "ef57df92527efdcf8e710baf17fc1a6ba533a73b",
+      "run": 49317198311,
+      "sha256": "b9c93594c4518a14aedd8968c5d10e7b8b8d3ae18eb7636e9689ccc48d37ae26"
+    },
+    "dSYM": {
+      "machoUuid": "20F52FDA-2098-3916-9312-51CC3BDA96FD",
+      "sha256": "83566b73ac0ce582be753f1991f449544a6a5aca6d24d9a976c69411999c0036"
+    },
+    "hermesSourceMapSha256": "88d1393f46a83cbfe5303c6c41ea44ea747caf904cebef2f0c49256dea24392b",
+    "initializationApiExitCode": 0,
+    "initializationBackupExclusions": {
+      "SQLite": "EXCLUDED",
+      "session-installation-v2": "EXCLUDED"
+    },
+    "initializationHttp": {
+      "activation": {
+        "alternate": 1,
+        "held": {
+          "originSessionId": "600a3097-629e-46b0-984d-b8dea355c10c",
+          "result": {
+            "cas": {
+              "credentialRevision": "1",
+              "storageRevision": "1"
+            },
+            "identity": {
+              "account": "767af127-5217-4e66-950d-4e01c3c0e048",
+              "expectedCredentialRevision": "1",
+              "expectedStorageRevision": null,
+              "kind": "initial-publication",
+              "operationId": "570e60e7-6019-432a-bb45-946b0890d7c6"
+            },
+            "publicationDigest": "Qrs7-dGrpPLtEt7MDJfj_MnOVN--jVPybLj4uWihKw0",
+            "status": "committed",
+            "transportVersion": 1
+          },
+          "vaultId": "chJXUF3qFasWwfAZ2IWlmw"
+        },
+        "pid": 17150,
+        "plaintext": 1,
+        "requests": {
+          "GET /v1/session": 3,
+          "POST /v1/auth/login": 1,
+          "POST /v1/auth/login/descriptor": 1,
+          "POST /v1/auth/registration/complete": 1,
+          "POST /v1/auth/registration/prepare": 1,
+          "POST /v1/auth/registration/request": 1,
+          "POST /v1/vault/bootstrap": 1
+        }
+      },
+      "baseline": {
+        "alternate": 1,
+        "pid": 17150,
+        "plaintext": 1,
+        "requests": {}
+      },
+      "beforeActivationStop": {
+        "alternate": 1,
+        "held": {
+          "originSessionId": "600a3097-629e-46b0-984d-b8dea355c10c",
+          "result": {
+            "cas": {
+              "credentialRevision": "1",
+              "storageRevision": "1"
+            },
+            "identity": {
+              "account": "767af127-5217-4e66-950d-4e01c3c0e048",
+              "expectedCredentialRevision": "1",
+              "expectedStorageRevision": null,
+              "kind": "initial-publication",
+              "operationId": "570e60e7-6019-432a-bb45-946b0890d7c6"
+            },
+            "publicationDigest": "Qrs7-dGrpPLtEt7MDJfj_MnOVN--jVPybLj4uWihKw0",
+            "status": "committed",
+            "transportVersion": 1
+          },
+          "vaultId": "chJXUF3qFasWwfAZ2IWlmw"
+        },
+        "pid": 17150,
+        "plaintext": 1,
+        "requests": {
+          "GET /v1/session": 3,
+          "POST /v1/auth/login": 1,
+          "POST /v1/auth/login/descriptor": 1,
+          "POST /v1/auth/registration/complete": 1,
+          "POST /v1/auth/registration/prepare": 1,
+          "POST /v1/auth/registration/request": 1,
+          "POST /v1/vault/bootstrap": 1
+        }
+      },
+      "partial": {
+        "alternate": 1,
+        "exactReceipt": true,
+        "held": {
+          "originSessionId": "600a3097-629e-46b0-984d-b8dea355c10c",
+          "result": {
+            "cas": {
+              "credentialRevision": "1",
+              "storageRevision": "1"
+            },
+            "identity": {
+              "account": "767af127-5217-4e66-950d-4e01c3c0e048",
+              "expectedCredentialRevision": "1",
+              "expectedStorageRevision": null,
+              "kind": "initial-publication",
+              "operationId": "570e60e7-6019-432a-bb45-946b0890d7c6"
+            },
+            "publicationDigest": "Qrs7-dGrpPLtEt7MDJfj_MnOVN--jVPybLj4uWihKw0",
+            "status": "committed",
+            "transportVersion": 1
+          },
+          "vaultId": "chJXUF3qFasWwfAZ2IWlmw"
+        },
+        "heldClosedWithoutResponse": true,
+        "pid": 17150,
+        "plaintext": 1,
+        "requests": {
+          "GET /v1/session": 10,
+          "POST /v1/auth/login": 1,
+          "POST /v1/auth/login/descriptor": 1,
+          "POST /v1/auth/registration/complete": 1,
+          "POST /v1/auth/registration/prepare": 1,
+          "POST /v1/auth/registration/request": 1,
+          "POST /v1/vault/bootstrap": 1,
+          "POST /v1/vault/bootstrap/receipt": 1
+        }
+      },
+      "receipt": {
+        "alternate": 1,
+        "exactReceipt": true,
+        "held": {
+          "originSessionId": "600a3097-629e-46b0-984d-b8dea355c10c",
+          "result": {
+            "cas": {
+              "credentialRevision": "1",
+              "storageRevision": "1"
+            },
+            "identity": {
+              "account": "767af127-5217-4e66-950d-4e01c3c0e048",
+              "expectedCredentialRevision": "1",
+              "expectedStorageRevision": null,
+              "kind": "initial-publication",
+              "operationId": "570e60e7-6019-432a-bb45-946b0890d7c6"
+            },
+            "publicationDigest": "Qrs7-dGrpPLtEt7MDJfj_MnOVN--jVPybLj4uWihKw0",
+            "status": "committed",
+            "transportVersion": 1
+          },
+          "vaultId": "chJXUF3qFasWwfAZ2IWlmw"
+        },
+        "heldClosedWithoutResponse": true,
+        "pid": 17150,
+        "plaintext": 1,
+        "requests": {
+          "GET /v1/session": 6,
+          "POST /v1/auth/login": 1,
+          "POST /v1/auth/login/descriptor": 1,
+          "POST /v1/auth/registration/complete": 1,
+          "POST /v1/auth/registration/prepare": 1,
+          "POST /v1/auth/registration/request": 1,
+          "POST /v1/vault/bootstrap": 1,
+          "POST /v1/vault/bootstrap/receipt": 1
+        }
+      },
+      "trusted": {
+        "alternate": 1,
+        "pid": 17150,
+        "plaintext": 1,
+        "requests": {
+          "GET /v1/session": 1
+        }
+      },
+      "untrusted": {
+        "alternate": 1,
+        "pid": 17150,
+        "plaintext": 1,
+        "requests": {}
+      }
+    },
+    "initializationPartialSession": {
+      "after": {
+        "accountId": "767af127-5217-4e66-950d-4e01c3c0e048",
+        "deviceId": "cd1db325-ac36-4f10-813a-2db0fbfaeee9",
+        "expiresAt": "2026-12-14T15:26:12.693+00:00",
+        "generation": 1,
+        "revokedAt": null,
+        "secondsRemaining": 576
+      },
+      "before": {
+        "accountId": "767af127-5217-4e66-950d-4e01c3c0e048",
+        "deviceId": "cd1db325-ac36-4f10-813a-2db0fbfaeee9",
+        "expiresAt": "2026-12-14T15:26:12.693+00:00",
+        "generation": 1,
+        "revokedAt": null,
+        "secondsRemaining": 579
+      },
+      "id": "600a3097-629e-46b0-984d-b8dea355c10c"
+    },
+    "initializationPartialSqlite": {
+      "after": "b9d62b4256cc25b88b6a506199151a748a47a012520d48c9e647884cb6e752fa",
+      "before": "b9d62b4256cc25b88b6a506199151a748a47a012520d48c9e647884cb6e752fa",
+      "store": "bunny-local-crypto-58b023cb631d711415820551296fbe360fc6eebd398da4b78404cdc551d3db2b.db"
+    },
+    "initializationPids": {
+      "activation": 18849,
+      "partial": 20487,
+      "registration": 18533,
+      "resume": 19304,
+      "trusted": 18448,
+      "untrusted": 18083
+    },
+    "initializationReceipt": {
+      "local": {
+        "source": "local-journal",
+        "status": "committed"
+      },
+      "server": {
+        "source": "server",
+        "status": "committed"
+      },
+      "sessionId": "600a3097-629e-46b0-984d-b8dea355c10c"
+    },
+    "inspectedApp": {
+      "bundleId": "fr.bunnytalks.mobile.cryptoinitialization",
+      "executableSha256": "aad48f3c854067c6b48100706ba90a3a6323a1d952d513d8e2e0d59b9f99e4cc",
+      "hermesBundleSha256": "2fef55a95009ab0edb8663a163cafcc4b712885ddb02becacd01dd496804d6a1",
+      "infoPlistSha256": "ea597d232021bec49b8867e09fcabd1a3faa04bfff5c6d010515398135c459d5"
+    },
+    "inspectionSha256": "763fd44d72ba85f35b842f5f49fe9764b592b8fb65a19a530e37334ae4144f5c",
+    "linkMapSha256": "2bac244595812c24e11ec3a1c49a37eb99a58daff550bc0a0782b21147b3f2f3",
+    "podfileLockSha256": "78ae4bf1fc82daabbe9a3bc1eb010c720a1a969eda6d248f47a1637acb11c922",
+    "postgres": {
+      "executableSha256": "2bba2f891b9475de2d6a562a8525ecacabed65a4320b01e49d32fdf971e28967",
+      "migrations": 16,
+      "version": "18.7"
+    },
+    "postgresDistributionSha256": "e00a4a45e322bb966253bab691c83fac06ec8eacf6833da27c98d4179f5052f6",
+    "qualificationCaSha256": "0513313e4911ce2c17092170e0c8fbc885149302ac796d2549bbcf8a89fb84fe",
+    "release": {
+      "architecture": "arm64",
+      "configuration": "Release",
+      "jsEngine": "Hermes",
+      "minimumOS": "16.4",
+      "platform": "IOSSIMULATOR",
+      "signing": "ad-hoc"
+    },
+    "simulator": {
+      "iOS": "26.5",
+      "iOSBuild": "23F77",
+      "model": "iPhone 17"
+    },
+    "simulatorBootExitCode": 0,
+    "simulatorBooted": true,
+    "simulatorBootstatusExitCode": 0,
+    "simulatorCreated": true,
+    "simulatorRemoved": true,
+    "toolchain": {
+      "architecture": "arm64",
+      "cocoaPods": "1.17.0",
+      "macOS": "26.7.3",
+      "macOSBuild": "25G342",
+      "node": "24.24.0",
+      "pnpm": "10.34.10",
+      "ruby": "4.0.10",
+      "sdk": "26.5",
+      "sdkBuild": "23F81a",
+      "xcode": "26.6",
+      "xcodeBuild": "17F113"
+    },
+    "workspaceLockSha256": "22868da8d518c3d4680bfdfa4113194803b4d2b1928884a4421d91e47aec94ef",
+    "xcodeExitCode": 0
+  },
+  "limits": {
+    "jobMinutes": 35,
+    "workSeconds": 1800
+  },
+  "mode": "build-and-observe",
+  "orchestration": {
+    "code": "campaign-failed",
+    "verdict": "FAIL"
+  },
+  "profile": "initialization",
+  "provider": "github-actions",
+  "repository": "ntapiaDev/bunny-talks",
+  "reviewedRevision": "ef57df92527efdcf8e710baf17fc1a6ba533a73b",
+  "revision": "ef57df92527efdcf8e710baf17fc1a6ba533a73b",
+  "run": 49317198311,
+  "schemaVersion": 2,
+  "scope": "ios-initialization-j2",
+  "stages": {
+    "applicationActivation": {
+      "verdict": "PASS"
+    },
+    "applicationBackupExclusion": {
+      "verdict": "PASS"
+    },
+    "applicationPartialState": {
+      "verdict": "PASS"
+    },
+    "applicationReceipt": {
+      "verdict": "PASS"
+    },
+    "applicationRegistration": {
+      "verdict": "PASS"
+    },
+    "applicationServices": {
+      "verdict": "PASS"
+    },
+    "applicationServicesStop": {
+      "code": "command-timeout",
+      "verdict": "FAIL"
+    },
+    "applicationTrust": {
+      "verdict": "PASS"
+    },
+    "build": {
+      "verdict": "PASS"
+    },
+    "candidateArchive": {
+      "verdict": "PASS"
+    },
+    "cleanup": {
+      "verdict": "PASS"
+    },
+    "dependencies": {
+      "verdict": "PASS"
+    },
+    "installation": {
+      "verdict": "PASS"
+    },
+    "installedExecutable": {
+      "verdict": "PASS"
+    },
+    "physicalDevice": {
+      "verdict": "NOT_RUN"
+    },
+    "project": {
+      "verdict": "PASS"
+    },
+    "revision": {
+      "verdict": "PASS"
+    },
+    "runtimeMinimumIOS": {
+      "verdict": "NOT_RUN"
+    },
+    "simulatorAvailability": {
+      "verdict": "PASS"
+    },
+    "simulatorPreparation": {
+      "verdict": "PASS"
+    },
+    "staticInspection": {
+      "verdict": "PASS"
+    },
+    "stop": {
+      "verdict": "PASS"
+    },
+    "toolchain": {
+      "verdict": "PASS"
+    }
+  },
+  "verdict": "FAIL"
+}

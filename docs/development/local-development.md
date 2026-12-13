@@ -1,19 +1,29 @@
 # Environnement local Bunny Talks
 
-Dans un terminal Ubuntu/WSL, partir de la racine du dépôt avec Node 24 à partir de 24.7.0, pnpm 10.34.9 et les dépendances installées. Démarrer Docker Desktop et l’émulateur depuis Windows. Préparer `apps/api/.env` pour le standard ou le fichier privé `$HOME/.config/bunny-talks/qualification/api.env` pour la qualification. La [préparation PostgreSQL](postgresql-prisma-foundation.md) et les [prérequis du profil de qualification](mobile-qualification-prerequisites.md#préparation-du-profil-de-qualification) décrivent la création initiale, la génération Prisma et la migration gardée. Réexécuter la génération après une modification du schéma, puis appliquer les migrations explicitement après vérification de leur destination.
+Dans un terminal Ubuntu/WSL, partir de la racine du dépôt avec Node 24.24.0 LTS, pnpm 10.34.10 et les dépendances installées. Démarrer Docker Desktop et l’émulateur depuis Windows. Préparer `apps/api/.env` pour le standard ou le fichier privé `$HOME/.config/bunny-talks/qualification/api.env` pour la qualification. La [préparation PostgreSQL](postgresql-prisma-foundation.md) et les [prérequis du profil de qualification](mobile-qualification-prerequisites.md#préparation-du-profil-de-qualification) décrivent la création initiale, la génération Prisma et la migration gardée. Réexécuter la génération après une modification du schéma, puis appliquer les migrations explicitement après vérification de leur destination.
+
+Avec nvm, installer puis sélectionner le runtime avec `nvm install 24.24.0` et `nvm use 24.24.0`. Si pnpm manque sous cette version, lancer `corepack enable pnpm` pour utiliser la version déclarée dans le manifeste racine. Vérifier `node --version` et `pnpm --version` dans le terminal qui exécutera les recettes.
 
 WSL et l’émulateur Windows restent le choix privilégié pour Metro, le design, les parcours utilisateur et le débogage interactif. GitHub Actions Linux est une option pour les compilations Android et les qualifications automatisées lourdes. Les machines macOS de Codemagic sont réservées en priorité aux besoins Apple. Les mesures représentatives de performances, mémoire, fluidité et énergie nécessitent des appareils physiques. [Mutualisation Android prévue en J2 bis](../product/roadmap.md#j2-bis--consolidation-technique-simplification-sécurité-résiduelle-et-optimisation-de-loutillage) · [Mesures physiques](technical-watchpoints.md#pv-08--profil-v1-et-mesures-sur-appareils-physiques)
 
 ## Démarrer et arrêter une session
 
-Préparer les sorties depuis la racine avec `pnpm workspace:prepare` après installation des dépendances gelées. Démarrer PostgreSQL avec `pnpm db:up`. Exécuter les migrations nécessaires selon le [guide PostgreSQL](postgresql-prisma-foundation.md). Lancer `pnpm dev:api` et `pnpm dev:metro` dans deux terminaux. Chaque commande reste au premier plan et s’arrête par `Ctrl+C`. L’arrêt laisse PostgreSQL et ses données sous la responsabilité de Docker.
+Préparer les sorties depuis la racine avec `pnpm workspace:prepare` après installation des dépendances gelées. Démarrer PostgreSQL standard avec `pnpm db:up`. Exécuter les migrations nécessaires selon le [guide PostgreSQL](postgresql-prisma-foundation.md). Lancer `pnpm dev:api` et `pnpm dev:metro` dans deux terminaux. Chaque commande reste au premier plan et s’arrête par `Ctrl+C`. Docker conserve le volume standard entre les sessions.
 
-| Profil        | PostgreSQL                                                                                      | Services au premier plan                                                                                  |
-| ------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Standard      | Projet `bunny-talks`, volume `bunny-talks_bunny_postgres_data`, port 15432                      | `pnpm dev:api` sur 127.0.0.1:3000 par défaut et `pnpm dev:metro` sur 127.0.0.1:8082                       |
-| Qualification | Projet `bunny-talks-3c2-qualification`, volume `bunny-talks-3c2-qualification-data`, port 15433 | `pnpm dev:smtp` sur 2465 et 8025, `pnpm dev:api --qualification` sur HTTPS 30443, Metro ponctuel sur 8083 |
+| Profil        | PostgreSQL                                                                              | Services au premier plan                                                                                  |
+| ------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Standard      | Projet `bunny-talks`, volume `bunny-talks-data`, port 15432                             | `pnpm dev:api` sur 127.0.0.1:3000 par défaut et `pnpm dev:metro` sur 127.0.0.1:8082                       |
+| Qualification | Projet `bunny-talks-qualification`, volume `bunny-talks-qualification-data`, port 15433 | `pnpm dev:smtp` sur 2465 et 8025, `pnpm dev:api --qualification` sur HTTPS 30443, Metro ponctuel sur 8083 |
 
 Sur le profil qualification, lire la boîte SMTP en mémoire à l’adresse <http://127.0.0.1:8025/messages>. Les deux profils utilisent des fichiers privés et des ports distincts. Vérifier le service qui intéresse le diagnostic à partir de ses sorties, de `/health/live`, de `/status` pour Metro ou de `docker compose ps` pour Compose. Un port occupé doit être libéré par le propriétaire du service. [Préparation du profil de qualification](mobile-qualification-prerequisites.md#préparation-du-profil-de-qualification)
+
+### Cycle de vie du PostgreSQL de qualification
+
+1. Avant chaque campagne, recréer la cible avec `pnpm db:up --qualification` et appliquer les migrations gardées avec `prisma:migrate --qualification`, en sélectionnant le fichier privé `api.env` selon la recette de préparation. Vérifier l’identité de la cible, puis la vacuité des données métier en lecture seule. Pour Initialization, exiger zéro compte et zéro inscription et un oracle E2 à zéro sur ses cinq compteurs, avec le témoin exact nul, avant de démarrer l’émulateur.
+2. Après consolidation des preuves, arrêter les services de la campagne. Avec les commandes Docker existantes, identifier en lecture seule le conteneur PostgreSQL arrêté et son volume. Vérifier le projet et le service Compose, l’étiquette de qualification, la publication locale sur 15433, le nom et les étiquettes du volume du tableau, son montage unique sur `/var/lib/postgresql` sans montage superposé et l’absence d’autre consommateur. Retirer le conteneur par son ID vérifié avec `docker rm`, puis le seul volume identifié avec `docker volume rm`. Confirmer leur absence. Le prochain démarrage gardé recrée le volume.
+3. En cas d’échec à investiguer, conserver temporairement les seules ressources utiles et consigner le motif. Reprendre le nettoyage dès que l’investigation le permet. Le PostgreSQL standard, `api.env`, la CA, ses clés privées et les certificats TLS sont conservés.
+
+L’oracle SQL Initialization est maintenu avec le récepteur. Les preuves conservent les observations assainies de la campagne. [Préparation du profil](mobile-qualification-prerequisites.md#préparation-du-profil-de-qualification) · [Oracle E2](../../apps/api/tests/support/initialization-state.sql)
 
 ## Vérifications quotidiennes et Metro Initialization
 
@@ -59,7 +69,7 @@ Le renouvellement vérifie la CA et sa clé, génère la paire serveur dans un n
 
 ## Construire un APK Android
 
-Réutiliser le client Debug déjà installé tant que ses entrées natives restent compatibles. Pour une qualification embarquée, rapprocher le SHA producteur, le rapport de build et les empreintes construites et installées. Examiner les changements touchant le profil, sa CA, les réglages natifs et les sources mobiles et packages partagés. Une modification exclusivement iOS ou hôte ne demande pas de reconstruire l’APK si ces entrées restent compatibles. Vérifier la compatibilité fonctionnelle au moyen du scénario et du récepteur retenus. Pour chaque build local, le développeur autorise la compilation et contrôle l’arrêt des services et de l’émulateur. Exécuter un seul build local à la fois, depuis un terminal Ubuntu indépendant de VS Code. Utiliser JDK 17, SDK 36, Build Tools 36.0.0 et les NDK 27.0.12077973 et 27.1.12297006.
+Réutiliser le client Debug déjà installé tant que ses entrées natives restent compatibles. Pour une qualification embarquée, rapprocher le SHA producteur, le rapport de build et les empreintes construites et installées. Examiner les changements touchant le profil, sa CA, les réglages natifs et les sources mobiles et packages partagés. Une modification exclusivement iOS ou hôte ne demande pas de reconstruire l’APK si ces entrées restent compatibles. Vérifier la compatibilité fonctionnelle au moyen du scénario et du récepteur retenus. Pour chaque build local, le développeur autorise la compilation et contrôle l’arrêt des services et de l’émulateur. Exécuter un seul build local à la fois, depuis un terminal Ubuntu indépendant de VS Code. Utiliser JDK 17, `platforms;android-37.0`, Build Tools 37.0.0, NDK 27.1.12297006 et CMake 3.22.1. La cible du template reste Android 36.
 
 Le développeur prépare un checkout de compilation distinct sur disque Linux, en WSL ou en CI Linux, sans fichiers `.env` locaux. Installer des dépendances privées à la première préparation. Répéter l’installation gelée si les dépendances ou les patches changent. Le pilote compare le lockfile installé à celui du checkout et refuse un checkout préparé pour le développement ou verrouillé par une session en cours.
 
@@ -84,10 +94,11 @@ Après succès, conserver les candidates utiles avec leur relevé, le SDK, les c
 | `standard`             | Développement quotidien, application produit Debug x86_64 et JavaScript servi par Metro.                                                                                                                           |
 | `standard-release`     | Produit Release x86_64 avec Hermes embarqué pour inspection et preuve applicable à ce binaire.                                                                                                                     |
 | `initialization-https` | Candidate E, Debug x86_64, paquet de qualification distinct, Hermes embarqué et CA publique limitée à l’origine du banc. `--ca /chemin/absolu/ca-publique.pem` sélectionne une autre CA publique de qualification. |
+| `synthetic-release`    | Qualification Argon2id Release x86_64 minifiée, paquet `fr.bunnytalks.mobile.cryptoqualification`, Hermes embarqué et vecteur public.                                                                              |
 
 Le témoin intercontextes Argon2 conserve l’option `initialization-https --argon2-contexts` et les deux APK inspectés. [Preuve intercontextes](native-argon2-qualification.md#qualification-android-intercontextes-après-revue-de-dfff89a)
 
-Le chemin publié est `$HOME/.cache/bunny-talks/android/<profil>-<sha256>/app.apk`. `report.json` accompagne le même APK et indique le paquet, la variante, l’ABI, le signataire et les empreintes utiles. Pour le banc Argon2, le nom du dossier contient aussi le SHA-256 de `test.apk`. Conserver le relevé avec le binaire et rattacher la révision source au dossier de preuve. Après revue, conserver les candidates utiles et les preuves rares. Retirer manuellement les publications reproductibles devenues obsolètes après identification et accord du développeur.
+Le chemin publié est `$HOME/.cache/bunny-talks/android/<profil>-<sha256>/app.apk`. `report.json` accompagne le même APK et indique le paquet, la variante, l’ABI, le signataire et les empreintes utiles. Pour le banc intercontextes, le nom du dossier contient aussi le SHA-256 de `test.apk`. Pour `synthetic-release`, conserver également `configuration.txt` et `mapping.txt`, dont les empreintes figurent dans `report.json`. Rattacher la révision source au dossier de preuve. Après revue, conserver les candidates utiles et les preuves rares. Retirer manuellement les publications reproductibles devenues obsolètes après identification et accord du développeur. [Observations Release Argon2id](mobile-qualification-prerequisites.md#observer-argon2id-après-r8)
 
 ### Construire sur GitHub Actions
 
@@ -187,7 +198,7 @@ Pour le seul contrôle visuel Initialization, lancer `pnpm dev:metro --initializ
 
 ```powershell
 $Bundle = 'http://127.0.0.1:8083/apps/mobile/qualification/android/initialization-entry.bundle?platform=android&dev=true&minify=false&app=fr.bunnytalks.mobile.cryptoinitialization'
-& $Adb @Server -t $Transport shell am start -W -a android.intent.action.VIEW -d "exp+bunny-talks://expo-development-client/?url=$([uri]::EscapeDataString($Bundle))" $Package
+& $Adb @Server -t $Transport shell am start -W -a android.intent.action.VIEW -d "exp+bunny-talks://?__expo_url=$([uri]::EscapeDataString($Bundle))" $Package
 ```
 
 ## Développer sur un simulateur iOS

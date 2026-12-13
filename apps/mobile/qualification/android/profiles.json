@@ -11,6 +11,11 @@
       "variant": "release",
       "https": false
     },
+    "synthetic-release": {
+      "package": "fr.bunnytalks.mobile.cryptoqualification",
+      "variant": "release",
+      "https": false
+    },
     "initialization-https": {
       "package": "fr.bunnytalks.mobile.cryptoinitialization",
       "variant": "debug",

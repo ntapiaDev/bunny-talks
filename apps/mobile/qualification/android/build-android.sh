@@ -5,7 +5,7 @@ umask 077
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
 script_dir="$repo_root/apps/mobile/qualification/android"
 usage() {
-  echo 'Usage: pnpm android:build /absolute/build-checkout {standard|standard-release|initialization-https [--argon2-contexts] [--ca /absolute/public-ca.pem]}' >&2
+  echo 'Usage: pnpm android:build /absolute/build-checkout {standard|standard-release|synthetic-release|initialization-https [--argon2-contexts] [--ca /absolute/public-ca.pem]}' >&2
   exit 2
 }
 
@@ -100,6 +100,10 @@ trap 'exit 143' TERM
 
 init_scripts=()
 profile_env=(EXPO_NO_GIT_STATUS=1 EXPO_NO_DOTENV=1)
+if [[ "$profile" == synthetic-release ]]; then
+  profile_env+=(BUNNY_CRYPTO_QUALIFICATION=synthetic EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=synthetic
+    ENTRY_FILE=qualification/android/synthetic-entry.tsx)
+fi
 ca=
 if [[ -n "$ca_path" ]]; then
   resources="$work/res"
@@ -136,11 +140,13 @@ if [[ -n "${ANDROID_HOME:-}" && -n "${ANDROID_SDK_ROOT:-}" ]] &&
   echo 'ANDROID_HOME and ANDROID_SDK_ROOT must refer to the same SDK.' >&2
   exit 2
 fi
-aapt="$sdk/build-tools/36.0.0/aapt"
+aapt="$sdk/build-tools/37.0.0/aapt"
 [[ -x "$aapt" && -x "${aapt%/*}/apksigner" ]] ||
-  { echo 'Android Build Tools 36.0.0 (aapt and apksigner) are required.' >&2; exit 2; }
+  { echo 'Android Build Tools 37.0.0 (aapt and apksigner) are required.' >&2; exit 2; }
+[[ -s "$sdk/platforms/android-37.0/android.jar" ]] ||
+  { echo 'Install Android SDK Platform 37.0 (platforms;android-37.0).' >&2; exit 2; }
 if [[ "$argon2_contexts" == true && ! -x "${aapt%/*}/dexdump" ]]; then
-  echo 'Android Build Tools 36.0.0 (dexdump) are required for Argon2 context instrumentation.' >&2
+  echo 'Android Build Tools 37.0.0 (dexdump) are required for Argon2 context instrumentation.' >&2
   exit 2
 fi
 
@@ -172,7 +178,7 @@ printf '[android:build] Compiling %s (%s) with %s Gradle workers.\n' "$variant" 
 
 apk="$PWD/app/build/outputs/apk/$variant/app-$variant.apk"
 printf '[android:build] Inspecting the APK.\n' >&2
-"${clean_env[@]}" bash "$script_dir/inspect-android.sh" "$aapt" "$apk" "$package" "$variant" "$work" "$ca" "$abi" "$test_apk"
+"${clean_env[@]}" bash "$script_dir/inspect-android.sh" "$aapt" "$apk" "$package" "$variant" "$work" "$ca" "$abi" "$test_apk" "$profile"
 
 # Publish the inspected bytes and their report in one rename on the output filesystem.
 digest=$(sha256sum < "$apk")
@@ -180,6 +186,13 @@ digest=${digest%% *}
 name="$profile-$digest"
 pending="$work/candidate"
 mkdir -- "$pending"
+if [[ "$profile" == synthetic-release ]]; then
+  for evidence in configuration.txt mapping.txt; do
+    source="app/build/outputs/mapping/release/$evidence"
+    [[ -s "$source" ]] || { echo "Missing R8 output: $evidence" >&2; exit 1; }
+    cp -- "$source" "$pending/$evidence"
+  done
+fi
 test_digest=
 if [[ -n "$test_apk" ]]; then
   test_digest=$(sha256sum < "$test_apk")
@@ -191,16 +204,27 @@ mv -- "$apk" "$pending/app.apk"
 "${clean_env[@]}" node --input-type=commonjs - \
   "$pending/report.json" "$profile" "$package" "$variant" "$abi" "$digest" "$test_digest" "$work" <<'JS'
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
+const { dirname, join } = require('node:path');
 const [report, profile, id, variant, abi, sha256, testSha256, work] = process.argv.slice(2);
 const inspection = (name) => {
   const path = work + '/' + name + '.sha256';
   return fs.existsSync(path) ? fs.readFileSync(path, 'utf8').trim() : null;
 };
+const r8Digest = (name) => createHash('sha256')
+  .update(fs.readFileSync(join(dirname(report), name)))
+  .digest('hex');
 fs.writeFileSync(report, JSON.stringify({
   version: 2, profile, package: id, variant, abi, sha256,
   signerSha256: inspection('signer'),
   hermesSha256: inspection('hermes'),
   caSha256: inspection('ca'),
+  ...(profile === 'synthetic-release' && {
+    r8: {
+      configurationSha256: r8Digest('configuration.txt'),
+      mappingSha256: r8Digest('mapping.txt'),
+    },
+  }),
   ...(testSha256 && { testSha256 }),
 }, null, 2) + '\n');
 JS

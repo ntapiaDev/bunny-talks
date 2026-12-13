@@ -138,15 +138,15 @@ class FakeTools:
             ("xcodebuild", "-version"): "Xcode 26.6\nBuild version 17F113",
             ("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"): "26.5",
             ("xcrun", "--sdk", "iphonesimulator", "--show-sdk-build-version"): "23F81a",
-            ("node", "--version"): "v24.22.3",
+            ("node", "--version"): "v24.24.0",
             ("sw_vers", "-productVersion"): "26.7.2",
             ("sw_vers", "-buildVersion"): "25G333" if self.fault == "host-update" else "25G332",
-            ("pnpm", "--version"): "10.34.9",
+            ("pnpm", "--version"): "10.34.10",
             ("pod", "--version"): "1.17.0",
-            ("ruby", "-e", "print RUBY_VERSION"): "4.0.5",
+            ("ruby", "-e", "print RUBY_VERSION"): "4.0.10",
         }
         if args[0] in ("ruby", "pod"):
-            if kwargs["env"].get("RBENV_VERSION") != "4.0.5":
+            if kwargs["env"].get("RBENV_VERSION") != "4.0.10":
                 raise AssertionError("Expected the pinned Ruby selection in the subprocess")
             if "EXAMPLE_SECRET" in kwargs["env"]:
                 raise AssertionError("Provider secrets must stay out of tool commands")
@@ -413,7 +413,7 @@ class RuntimeTest(unittest.TestCase):
             **({**CODEMAGIC_ENV, "CM_COMMIT": REVISION} if codemagic else {**GITHUB, "GITHUB_SHA": REVISION}),
             "REVIEWED_SHA": REVISION, "CHECKED_OUT_SHA": REVISION,
             "EXPO_NO_DOTENV": "1", "EXPO_OFFLINE": "1",
-            "RBENV_VERSION": "4.0.5",
+            "RBENV_VERSION": "4.0.10",
             "EXAMPLE_SECRET": SECRET,
         }
         env["RUNTIME_MODE"] = "build-and-observe" if smoke else "build"
@@ -630,7 +630,7 @@ class RuntimeTest(unittest.TestCase):
     def test_reuses_another_codemagic_run_without_a_build_and_refuses_changed_inputs_or_bytes(self):
         env = {**CODEMAGIC_ENV, "CM_COMMIT": REVISION, "REVIEWED_SHA": REVISION,
                "CHECKED_OUT_SHA": REVISION, "EXPO_NO_DOTENV": "1", "EXPO_OFFLINE": "1",
-               "RBENV_VERSION": "4.0.5"}
+               "RBENV_VERSION": "4.0.10"}
         checkout = self.root / "checkout"
         mobile = build_checkout(checkout)
         inspector = mobile / runtime.release.INSPECTOR
@@ -1345,7 +1345,7 @@ class RuntimeTest(unittest.TestCase):
                             env["GITHUB_RUN_ATTEMPT"] = "2"
                     else:
                         env.update(CODEMAGIC_ENV, CM_COMMIT=REVISION, CM_BUILD_DIR=str(workspace),
-                                   CM_BUILD_OUTPUT_DIR=str(root), TMPDIR=str(root), RBENV_VERSION="4.0.5",
+                                   CM_BUILD_OUTPUT_DIR=str(root), TMPDIR=str(root), RBENV_VERSION="4.0.10",
                                    CODEMAGIC_ARTIFACT_TOKEN=ARTIFACT_TOKEN)
                         if fault == "runner":
                             env["CM_TRIGGER_SOURCE"] = "webhook"
