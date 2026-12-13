@@ -184,7 +184,7 @@ apps/api/
 │   ├── integration/
 │   │   ├── persistence/{auth,vault,shared}/
 │   │   └── http/                # Nest/PostgreSQL réels et qualification ESM
-│   └── support/                 # base de test dédiée et contrôleur JSON de qualification
+│   └── support/                 # bases dédiées, bancs, oracles et fixtures partagées
 ├── generated/prisma/            # client généré, ignoré par Git
 └── prisma/                      # schéma et migrations existantes
 ```
@@ -194,6 +194,14 @@ Les sous-dossiers d’authentification regroupent des responsabilités déjà im
 `AppModule` compose une unique instance dynamique de `DatabaseModule`, la transmet explicitement à `SessionModule`, `LoginModule`, `RegistrationModule` et `VaultModule`, puis enregistre les guards globaux d’entrée et d’authentification. `DatabaseModule` possède le seul fournisseur `Database`, lequel ferme le client Prisma et son pool via le cycle de vie Nest. Aucun module global, singleton de base caché ou client créé par contrôleur. `SessionModule` exporte uniquement `SessionHttpService`, jamais `Database` ; sa factory limite le repository aux opérations nécessaires au transport. `RegistrationModule` compose une capacité HTTP étroite avec les ports SMTP et de compromission, ainsi que des budgets/baux PostgreSQL partagés ; il n’exporte aucun repository. La finalisation reste dans `PostgresEmailRegistration`. Les modules Nest organisent l’injection et les politiques HTTP, sans imposer Nest aux fonctions internes ni aux packages.
 
 Les noms de fichiers restent en kebab-case, les classes en PascalCase, les fonctions et variables en camelCase. Les suffixes `.controller.ts`, `.module.ts` et `.guard.ts` identifient les composants Nest ; `postgres-` distingue le code lié à PostgreSQL. Les imports relatifs NodeNext utilisent `.js` et `import type` distingue les dépendances de types. Aucun barrel `index.ts` n’est ajouté au backend ; les entrées publiques existantes des packages partagés sont conservées.
+
+#### Frontières de qualification API
+
+- **Application commune.** `src/` contient les routes NestJS, les politiques et les transactions réellement exercées. Le récepteur Initialization assemble cette même application via `createHttpApplication`. L’adaptateur d’envoi SMTP du domaine inscription fait partie de l’application.
+- **Configuration d’environnement.** `src/config.ts` et l’adaptateur TLS utilisé par `src/main.ts` encadrent le profil de qualification. Les scripts préparent les cibles PostgreSQL et les certificats dédiés. Les contrôles d’origine, les protections HTTP et les verrous d’activation continuent de s’appliquer dans le périmètre de chaque profil.
+- **Bancs externes.** Le récepteur, ses témoins HTTP, l’oracle `initialization-state.sql`, les fixtures de session et d’inscription et le puits SMTP expérimental résident dans `tests/support/`. Les pilotes et preuves propres à Android et iOS restent dans la qualification mobile. Le banc dépend de l’API compilée et fournit ses propres témoins. Les bancs et `smtp-server`, réservé au développement, restent hors du graphe d’exécution standard. [Supports de qualification API](../../apps/api/tests/support/) · [Recette HTTPS et Apple](../development/native-https-foundation.md)
+
+Les tests techniques et les intégrations réelles sélectionnent leurs propres suites et réutilisent ces supports selon le besoin. La responsabilité et le sens des dépendances déterminent les emplacements. [Tests et extension](#55-tests-et-extension)
 
 ### 5.4. Dépendances et abstractions
 

@@ -27,7 +27,11 @@ Une destination peut être ouverte depuis plusieurs points d'entrée sans dupliq
 | Découvrir   | Recherche, intérêts, suggestions quotidiennes                               | Profils, favoris de découverte, historique, lien personnel |
 | Espaces     | Relations et leurs espaces                                                  | Invitations, favoris, archives, gestion des modules        |
 
-Les compteurs et leur masquage suivent les [règles de lecture](project-overview.md#106-accusés-de-lecture-et-compteurs). Le centre de notifications donne accès aux événements associés dans leur contexte.
+### Notifications et continuité de la saisie
+
+Au premier plan, une bannière interne signale les nouveaux messages pertinents, même pendant la consultation d’une autre conversation, la rédaction d’une Lettre ou l’usage d’un autre domaine. Elle préserve le focus, le clavier, la saisie, le brouillon et la destination courante. L’utilisateur choisit d’ouvrir le contenu associé et l’application vérifie alors les droits actuels. Appliquer les préférences, les exceptions par relation et les règles de confidentialité. [Règles de notification](project-overview.md#10-notifications-et-états-de-communication)
+
+La bannière et la notification système signalent un événement selon que l’application est au premier plan ou non. Les compteurs de contenus non lus se mettent à jour dans la barre inférieure lorsqu’elle est visible, dans les destinations concernées, dans leurs listes et dans l’Accueil. Le centre de notifications conserve son propre historique et marquage. Le style, les durées, les animations et le regroupement précis des alertes seront définis avec les parcours concernés. La bannière reste utilisable indépendamment de la présence de la barre inférieure. [Règles de lecture](project-overview.md#106-accusés-de-lecture-et-compteurs)
 
 ### États communs
 

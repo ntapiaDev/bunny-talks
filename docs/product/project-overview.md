@@ -314,7 +314,7 @@ Les contenus privés destinés aux notifications sont transmis chiffrés et déc
 
 ### 10.4. Présentation et réponses rapides
 
-Les notifications redondantes sont évitées sur un appareil qui consulte déjà l'espace concerné. Les messages rapprochés d'un Chat peuvent être regroupés sans retard artificiel de distribution. Les Lettres et Petits mots sont notifiés dès leur disponibilité, selon les préférences et conditions techniques. Les activités mineures des modules ne déclenchent pas systématiquement de notification push.
+Lorsque Bunny Talks est en arrière-plan ou fermé, les alertes éligibles utilisent les notifications système, y compris sur téléphone verrouillé, selon les permissions, les préférences, la confidentialité et les possibilités du système. Au premier plan, des notifications internes transversales signalent les nouveaux contenus pertinents. Éviter les alertes redondantes si le contenu concerné est effectivement consulté. Le regroupement des alertes rapprochées ne retarde pas la distribution des messages. Les Lettres et Petits mots sont notifiés dès leur disponibilité selon les conditions applicables. Les activités mineures des modules ne déclenchent pas systématiquement de push. [Présentation au premier plan](user-experience.md#notifications-et-continuité-de-la-saisie)
 
 Les réponses rapides depuis les notifications sont prévues pour le Chat uniquement. Elles bénéficient des mêmes protections et vérifications d'autorisation que dans l'application. Si ces conditions ne peuvent être satisfaites, l'utilisateur doit ouvrir l'application. Elles ne doivent pas contourner un blocage, une rupture, une révocation ou une restriction de sécurité.
 
@@ -330,13 +330,13 @@ Les réponses rapides depuis les notifications sont prévues pour le Chat unique
 | Lu                       | Le destinataire a consulté le contenu et les conditions de transmission de l'accusé sont satisfaites.                     |
 | Échec                    | La transmission a échoué ou nécessite une intervention ; un résultat incertain doit être distingué d'un échec définitif.  |
 
-Aucun état ne doit être présenté comme confirmé sans preuve appropriée. Les accusés de lecture sont authentifiés cryptographiquement ; les autres confirmations privées bénéficient des protections cryptographiques adaptées. La distribution durable des contenus ne dépend pas de la réception des notifications push.
+Aucun état ne doit être présenté comme confirmé sans preuve appropriée. Les accusés de lecture sont authentifiés cryptographiquement et les autres confirmations privées bénéficient des protections adaptées. Le dépôt et la distribution durables fonctionnent indépendamment du push. Un accusé du fournisseur push ne prouve ni la distribution du contenu ni sa lecture.
 
 ### 10.6. Accusés de lecture et compteurs
 
 Les accusés de lecture sont activés par défaut, avec un réglage général et des exceptions par relation. Ils sont réciproques : pour recevoir de nouveaux accusés, les deux participants doivent les avoir activés pour cette relation. Une désactivation ne modifie pas les états techniques d'envoi et de distribution ni la synchronisation des lectures entre ses propres appareils. Les transitions de réglage doivent éviter toute divulgation rétroactive non souhaitée ou divulgation indirecte d'une lecture masquée, notamment via l'expiration des Petits mots (§ 7.4). La fenêtre de modification est indépendante de la lecture (§ 7.1).
 
-Les compteurs de non-lus existent par canal et relation ; le compteur global peut être masqué. Le compteur Chat indique le total de messages non lus et la boîte aux lettres indique les Lettres non lues. Les lectures sont synchronisées entre appareils et les contenus supprimés ou expirés ne maintiennent pas artificiellement un compteur.
+Les compteurs de contenus non lus existent par canal et relation, avec masquage possible du compteur global. Le compteur Chat indique le total de messages non lus et la boîte aux lettres indique les Lettres non lues. Les lectures sont synchronisées entre appareils et les contenus supprimés ou expirés ne maintiennent pas artificiellement un compteur. Les compteurs de navigation, listes et vues concernées, dont l’Accueil, reflètent automatiquement le même état après une modification locale confirmée ou une synchronisation.
 
 ### 10.7. Centre de notifications
 
@@ -344,9 +344,13 @@ Le centre intégré présente les événements récents et leur historique, avec
 
 ### 10.8. Multi-appareils et alertes de sécurité
 
-Tous les appareils de confiance autorisés et éligibles reçoivent les notifications. Les lectures et compteurs sont synchronisés ; les notifications devenues inutiles sont actualisées ou retirées lorsque le système le permet. Les appareils révoqués ne reçoivent plus de nouvelles notifications privées ni de secrets permettant de les déchiffrer. Les contraintes réseau et système peuvent retarder certaines actualisations.
+Les notifications visent les appareils de confiance autorisés et éligibles. Les notifications devenues inutiles sont actualisées ou retirées lorsque le système le permet. Gérer les jetons push par appareil, de leur enregistrement à leur invalidation, selon ses droits actuels. Les appareils révoqués ne reçoivent plus de nouvelles notifications privées ni de secrets permettant de les déchiffrer.
 
-Les alertes de sécurité (ajout ou révocation d'appareil, récupération, changement sensible, activité inhabituelle) sont distinctes. Elles restent consultables indépendamment de la réception d'une notification push et ne sont pas masquées par le silencieux d'une relation. La langue utilisée est celle du compte (§ 14). La distribution privilégie les mécanismes natifs adaptés, sans maintien permanent de l'application en activité ni réveils excessifs.
+Les alertes de sécurité (ajout ou révocation d’appareil, récupération, changement sensible, activité inhabituelle) restent consultables indépendamment du push. Le silencieux d’une relation ne les masque pas. La langue utilisée est celle du compte (§ 14). Les notifications passives ne prolongent pas la session (§ 3).
+
+La réception temps réel, le push et la synchronisation peuvent perdre, dupliquer, retarder ou réordonner des événements. Dédupliquer entre ces voies et réconcilier automatiquement à la reprise et à la reconnexion, y compris après une période hors ligne ou un téléphone éteint. Chaque responsabilité, dont les événements, les lectures et leurs compteurs, conserve une source de référence cohérente. La réception peut être différée tant que le téléphone est hors connexion, éteint ou soumis à des restrictions du système.
+
+Au premier plan, privilégier les connexions temps réel mutualisées et proportionnées, sans connexion par écran ni polling permanent. En arrière-plan, utiliser les mécanismes natifs adaptés en limitant les réveils, calculs, requêtes et abonnements, sans maintenir artificiellement le processus actif. Le choix du fournisseur et de l’intégration push (Expo Push Service ou APNs/FCM directement), de la synchronisation et des bibliothèques reste ouvert jusqu’au jalon concerné. [Progression et qualification](roadmap.md#j7--chat-et-médias)
 
 ## 11. Confidentialité et sécurité
 

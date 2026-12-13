@@ -88,7 +88,7 @@ Ne pas anticiper un éditeur général de thèmes ou une personnalisation libre 
 
 ### 3.1. Trois responsabilités
 
-Le design system est propre à Bunny Talks. Il privilégie des noms anglais simples et concrets, une arborescence peu profonde, la cohésion des fichiers, la réutilisation et la facilité de maintenance. Un développeur doit pouvoir retrouver intuitivement le lieu où modifier une propriété graphique commune ou un élément d'interface.
+L’emplacement retenu pour le design system mobile est `apps/mobile/src/design-system/`. Il privilégie des noms anglais simples et concrets, une arborescence peu profonde, la cohésion des fichiers, la réutilisation et la facilité de maintenance.
 
 Trois grands ensembles sont retenus :
 
@@ -125,7 +125,7 @@ design-system/
     └── fonts/
 ```
 
-Les trois responsabilités sont acceptées ; les subdivisions illustrent l'organisation recherchée et ne constituent pas une liste de fichiers ou dossiers à créer à l'avance. L'emplacement physique dans le monorepo et les exports seront déterminés après inspection de l'existant lors de la première réalisation, conformément à l'ADR-005. Aucun nouveau package ni framework graphique n'est imposé.
+Créer les ensembles et subdivisions au premier besoin réel. Cet exemple ne prescrit ni catalogue préalable ni arborescence vide. Le design system appartient au workspace mobile.
 
 ### 3.2. Conventions de découpage et de nommage
 
@@ -139,7 +139,7 @@ Une subdivision doit apporter un bénéfice réel de responsabilité, compréhen
 
 Le design system fournit des capacités graphiques et des éléments d'interface indépendants du métier. Il ne dépend pas des domaines fonctionnels, de la navigation métier, de l'authentification, de la cryptographie, de la persistance ou des services réseau. Les dépendances vont des domaines et de la composition applicative vers les éléments graphiques communs, et non l'inverse.
 
-Les éléments spécifiques à un domaine restent près de ce domaine, même lorsqu'ils sont utilisés depuis plusieurs destinations. Une enveloppe de Lettre, une bulle de Chat ou une carte de Petit mot ne deviennent pas des composants génériques du seul fait de leur réutilisation dans l'Accueil. Une barre de navigation commune peut appartenir au design system ; la définition des destinations et leur orchestration appartiennent à l'application.
+Les composants d’interface génériques relèvent de `src/design-system/interface/`, qui remplace l’emplacement `src/shared/ui/` proposé en conception. Les éléments métier restent dans leurs domaines, par exemple l’enveloppe de Lettre ou la bulle de Chat. L’apparence et les interactions génériques d’une barre commune peuvent relever du design system. L’application possède ses destinations et leur orchestration.
 
 Mutualiser les comportements et sémantiques réellement communs, pas la seule ressemblance visuelle. Privilégier des composants simples, composables, aux propriétés explicites, sans abstractions préventives.
 
@@ -235,12 +235,14 @@ La qualification progressive doit couvrir des usages représentatifs : navigatio
 
 ### 9.1. Construire le système avec les écrans réels
 
-La direction artistique et les principes du design system sont définis avant les réalisations ; leurs valeurs, ressources et composants se précisent avec les besoins concrets. Ne pas construire une bibliothèque exhaustive ou toutes les maquettes avant de développer le produit. Centraliser néanmoins les propriétés communes dès les premiers écrans, même si leurs valeurs sont encore provisoires.
+Poser d’abord l’architecture frontend et la navigation, puis les wireframes qui structurent les parcours. Réaliser les premiers écrans fonctionnels avec les composants génériques nécessaires. Construire ensuite l’identité visuelle avec le développeur et appliquer puis affiner le thème signature avant l’intégration et la qualification des parcours complets. Les fondations fonctionnelles peuvent avancer pendant la conception du logo et de la mascotte.
+
+Distinguer structure, comportement et apparence. Dès les premiers écrans, centraliser les propriétés communes et exprimer les couleurs d’interface par des rôles sémantiques, même si leurs valeurs restent provisoires. Préserver dès cette étape le français et l’anglais, les modes clair et sombre, l’accessibilité, l’usage sur petit écran et la fluidité.
 
 Le développement conserve la méthode par parcours complets de bout en bout, définie dans le cahier des charges. Pour chaque parcours pertinent :
 
 1. Étudier les usages, règles métier, contraintes de sécurité, accessibilité et contexte mobile.
-2. Explorer les variantes graphiques nécessaires avec ChatGPT et le développeur, puis valider l'orientation avant réalisation.
+2. Valider le wireframe et les orientations nécessaires au lot avec ChatGPT et le développeur. Affiner les variantes graphiques lorsque les usages et les écrans permettent de les comparer.
 3. Réaliser les écrans avec Codex en réutilisant l'existant et en enrichissant le design system lorsque le besoin est établi.
 4. Examiner le rendu réel, les interactions et les états pertinents : clair et sombre, petit écran, clavier, texte agrandi, lecteurs d'écran, mouvement réduit, contenus longs, données vides ou partielles et erreurs selon le parcours.
 5. Revoir les résultats graphiques, techniques et architecturaux ; corriger les défauts et effectuer les vérifications nécessaires avant acceptation.
