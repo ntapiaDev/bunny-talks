@@ -5,6 +5,7 @@
     "scheme": "bunnytalks",
     "version": "0.1.0",
     "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
     "android": {
       "package": "fr.bunnytalks.mobile"
     },
@@ -25,6 +26,68 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Nunito-SemiBold",
+                "fontDefinitions": [
+                  {
+                    "path": "../../packages/bunny-ui/src/assets/fonts/nunito/Nunito-SemiBold.ttf",
+                    "weight": 600
+                  }
+                ]
+              },
+              {
+                "fontFamily": "Nunito-Bold",
+                "fontDefinitions": [
+                  {
+                    "path": "../../packages/bunny-ui/src/assets/fonts/nunito/Nunito-Bold.ttf",
+                    "weight": 700
+                  }
+                ]
+              },
+              {
+                "fontFamily": "NunitoSans-Regular",
+                "fontDefinitions": [
+                  {
+                    "path": "../../packages/bunny-ui/src/assets/fonts/nunito-sans/NunitoSans-Regular.ttf",
+                    "weight": 400
+                  }
+                ]
+              },
+              {
+                "fontFamily": "NunitoSans-SemiBold",
+                "fontDefinitions": [
+                  {
+                    "path": "../../packages/bunny-ui/src/assets/fonts/nunito-sans/NunitoSans-SemiBold.ttf",
+                    "weight": 600
+                  }
+                ]
+              }
+            ]
+          },
+          "ios": {
+            "fonts": [
+              "../../packages/bunny-ui/src/assets/fonts/nunito/Nunito-SemiBold.ttf",
+              "../../packages/bunny-ui/src/assets/fonts/nunito/Nunito-Bold.ttf",
+              "../../packages/bunny-ui/src/assets/fonts/nunito-sans/NunitoSans-Regular.ttf",
+              "../../packages/bunny-ui/src/assets/fonts/nunito-sans/NunitoSans-SemiBold.ttf"
+            ]
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#EDF3FA",
+          "dark": {
+            "backgroundColor": "#182231"
+          }
+        }
+      ],
       [
         "expo-router",
         {

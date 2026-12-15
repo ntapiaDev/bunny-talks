@@ -76,6 +76,8 @@ Le credential dérivé reste rejouable jusqu’à son changement. Séparer reset
 
 Deux avis modérés concernent encore `minimatch@10.2.6` dans `@expo/fingerprint@0.22.0`. Surveiller une résolution corrigée compatible avec le contrat d’Expo Fingerprint. Retirer l’override `effect` lorsque le CLI Prisma compatible embarque le correctif. [Relevé de veille](j1-b-quality-observability.md#finalisation-du-lot-de-maintenance)
 
+À la prochaine intervention native pertinente, remplacer la déclaration Groovy `namespace 'fr.bunnytalks.applicationhttps'` par une affectation `namespace = 'fr.bunnytalks.applicationhttps'`. Gradle 9.4.1 signale cette syntaxe dans le module local lors de la compilation Standard Debug des fondations natives. Son retrait est prévu dans Gradle 10. Les autres emplacements détaillés du rapport relèvent du template généré ou de dépendances Expo. [Déclaration du module Android](../../apps/mobile/modules/application-https/android/build.gradle#L8)
+
 ### PV-17 — OpenE2EE et compatibilité historique
 
 La candidate 15.1.0 patchée reste expérimentale. Avant toute migration réelle ou changement de moteur, comparer sur copies représentatives les identités, préclés, sessions et ratchet, puis éprouver la réouverture et la reprise des remises incertaines. Le patch vise SQLite. Un autre backend ou de nouvelles voies d’écriture concurrentes doivent démontrer les garanties de PV-03 sur les cibles utilisées. Les copies 14.5.0 et l’écrivain 14.4.0 servent aux comparaisons historiques. [Décision et conditions](../architecture/decisions/003-open-e2ee-evaluation.md) · [Preuves J2](j2-crypto-foundations.md#critères-dacceptation-de-j2-b-et-preuves)

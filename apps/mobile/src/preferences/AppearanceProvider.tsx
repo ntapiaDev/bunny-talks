@@ -31,7 +31,13 @@ const routerThemes = {
   dark: routerTheme(DarkTheme, 'dark'),
 };
 
-export function AppearanceProvider({ children }: { children: ReactNode }) {
+export function AppearanceProvider({
+  children,
+  onRootLayout,
+}: {
+  children: ReactNode;
+  onRootLayout: () => void;
+}) {
   const [appearance, setAppearance] = useState(getAppearance);
   const [write, setWrite] = useState(pendingWrite);
   const [writeFailed, setWriteFailed] = useState(false);
@@ -87,7 +93,10 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     >
       <ThemeProvider mode={mode}>
         <RouterThemeProvider value={routerThemes[mode]}>
-          <View style={[styles.root, { backgroundColor: colors.background }]}>
+          <View
+            onLayout={onRootLayout}
+            style={[styles.root, { backgroundColor: colors.background }]}
+          >
             <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
             <SafeAreaView style={styles.root}>
               {preference === null && (

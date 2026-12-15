@@ -93,6 +93,19 @@ Sous le verrou du checkout, le pilote nettoie et reconstruit les sorties des cin
 
 Après succès, conserver les candidates utiles avec leur relevé, le SDK, les clés de signature et la CA de référence, le store pnpm et le cache Gradle. Réutiliser l’installation privée tant que ses entrées restent compatibles. Gradle et le codegen peuvent aussi écrire dans les dépendances natives de ce checkout. Si une interruption laisse ces sorties dans un état incertain, conserver la première erreur et repartir d’une installation privée propre après avoir identifié les ressources concernées. Après une coupure WSL, vérifier que les processus du build sont arrêtés avant d’écarter le projet généré et un éventuel répertoire temporaire `.build.*` identifié sous le cache Android. Les candidates déjà publiées restent disponibles.
 
+### Observer les fondations natives sur Pixel_8
+
+Après revue et autorisation distincte, compiler une seule candidate `standard` avec un worker dans le checkout dédié décrit ci-dessus. L’installation gelée doit correspondre à la révision revue. Avant installation, rapprocher l’APK publié et son relevé de leur empreinte. Vérifier la présence des modules Font, SystemUI, SplashScreen et Localization dans les DEX. Comparer les quatre TTF de `res/font` aux fichiers Bunny UI par SHA-256 et vérifier l’absence de doubles dans `assets`. Vérifier les familles XML et les ressources claires et sombres du splash, ainsi que l’identité, la signature et les garanties d’inspection existantes.
+
+Le développeur peut faire les observations suivantes depuis Windows si ADB reste inaccessible à Codex. Utiliser l’installateur et la redirection manuelle décrits ci-dessous, puis ouvrir le client avec Metro 8082.
+
+1. Avec le choix système, comparer les démarrages à froid en clair et en sombre. Observer séparément le splash natif et la première vue produit. Vérifier que le splash se retire et que les icônes de la barre d’état restent lisibles. Le lanceur Debug peut intercaler son propre écran.
+2. Choisir l’apparence opposée au système, fermer puis rouvrir l’application. Vérifier la préférence dès le premier écran produit, puis revenir à `System` et basculer le thème du téléphone. Un changement de couleur entre le splash initial et l’écran produit est possible quand le système et le choix manuel divergent.
+3. Vérifier les titres, le libellé sélectionné et les différences de graisse dans les deux thèmes, puis avec du texte agrandi. Recharger le JavaScript et observer une modification ordinaire de style via Fast Refresh. Vérifier que le splash ne reste pas à l’écran et que le choix confirmé est préservé.
+4. Pour une observation ponctuelle, appeler les API publiques `getLoadedFonts()` d’Expo Font et `getLocales()` et `getCalendars()` d’Expo Localization depuis le bundle Debug. Vérifier les quatre noms PostScript et la cohérence de la première langue, de la région et du fuseau avec les réglages de l’émulateur. Retirer tout code de diagnostic temporaire après observation.
+
+Consigner les observations avec le SHA-256 du binaire installé. Le rendu iOS, Android aux API minimales et la transition de lancement Standard Release restent à qualifier sur leurs cibles respectives.
+
 | Profil                 | Usage                                                                                                                                                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `standard`             | Développement quotidien, application produit Debug x86_64 et JavaScript servi par Metro.                                                                                                                           |

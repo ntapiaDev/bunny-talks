@@ -52,7 +52,7 @@ function readExpoOutput(binary: string, args: string[], overrides: Record<string
 
 it('resolves the standard Expo identity, minimum iOS and ATS settings', () => {
   const config = readExpoOutput('expo/bin/cli', ['config', '--type', 'introspect']);
-  const ios = config._internal.modResults.ios;
+  const { android, ios } = config._internal.modResults;
   expect(manifest.main).toBe('index.ts');
   expect(config.name).toBe('Bunny Talks');
   expect(config.slug).toBe('bunny-talks');
@@ -71,6 +71,29 @@ it('resolves the standard Expo identity, minimum iOS and ATS settings', () => {
     '$(PRODUCT_BUNDLE_IDENTIFIER).expo.index_route',
   );
   expect(ios.infoPlist.NSAppTransportSecurity).toEqual({ NSAllowsArbitraryLoads: false });
+  expect(ios.infoPlist.UIUserInterfaceStyle).toBe('Automatic');
+  expect(ios.infoPlist.UILaunchStoryboardName).toBe('SplashScreen');
+  expect(ios.infoPlist.UIAppFonts).toEqual([
+    'Nunito-SemiBold.ttf',
+    'Nunito-Bold.ttf',
+    'NunitoSans-Regular.ttf',
+    'NunitoSans-SemiBold.ttf',
+  ]);
+  expect(ios.infoPlist.CFBundleLocalizations).toBeUndefined();
+  expect(android.strings.resources.string).toContainEqual(
+    expect.objectContaining({
+      $: expect.objectContaining({ name: 'expo_system_ui_user_interface_style' }),
+      _: 'automatic',
+    }),
+  );
+  expect(android.colors.resources.color).toContainEqual({
+    $: { name: 'splashscreen_background' },
+    _: '#EDF3FA',
+  });
+  expect(android.colorsNight.resources.color).toContainEqual({
+    $: { name: 'splashscreen_background' },
+    _: '#182231',
+  });
   expect(JSON.stringify(config.plugins)).not.toContain('qualification');
 });
 
@@ -136,7 +159,7 @@ it('rejects contradictory qualification selectors through Expo CLI', () => {
   ).toThrow(invalidProfile);
 });
 
-it('autolinks ApplicationHttps on Apple and Android from the local module', () => {
+it('resolves the shared native modules on Apple and Android', () => {
   const apple = readExpoOutput('expo/bin/autolinking', ['resolve', '--platform', 'apple']);
   expect(apple.modules).toContainEqual(
     expect.objectContaining({
@@ -169,6 +192,14 @@ it('autolinks ApplicationHttps on Apple and Android from the local module', () =
     ]),
   );
   const android = readExpoOutput('expo/bin/autolinking', ['resolve', '--platform', 'android']);
+  for (const { modules } of [apple, android]) {
+    for (const name of ['expo-font', 'expo-localization', 'expo-splash-screen', 'expo-system-ui']) {
+      expect(
+        modules.filter(({ packageName }: { packageName: string }) => packageName === name),
+        name,
+      ).toHaveLength(1);
+    }
+  }
   expect(
     android.modules.map(({ packageName }: { packageName: string }) => packageName),
   ).not.toContain('installation-backup');
