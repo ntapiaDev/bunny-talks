@@ -645,6 +645,11 @@ class RuntimeTest(unittest.TestCase):
         entry = checkout / "apps/mobile/index.ts"
         entry_source = (runtime.MOBILE / "index.ts").read_text()
         entry.write_text(entry_source)
+        ui_test = checkout / "packages/bunny-ui/tests/theme-contrast.test.ts"
+        ui_source = checkout / "packages/bunny-ui/src/styles/colors.ts"
+        for path in (ui_test, ui_source):
+            path.parent.mkdir(parents=True)
+            path.write_text("original")
         quality = checkout / ".github/workflows/quality.yml"
         quality.parent.mkdir(parents=True)
         quality.write_text("name: Quality\n")
@@ -738,6 +743,7 @@ class RuntimeTest(unittest.TestCase):
                                 ("launch-refused", "launch-refused"),
                                 ("build-arguments", "candidate-incompatible"),
                                 ("embedded-source", "candidate-incompatible"),
+                                ("ui-test", None), ("ui-source", "candidate-incompatible"),
                                 ("dirty-inputs", "candidate-checkout-modified"),
                                 ("archive", "candidate-archive-mismatch"), ("tar-url", "candidate-input-invalid"),
                                 ("download-denied", "candidate-download-unavailable"),
@@ -756,6 +762,7 @@ class RuntimeTest(unittest.TestCase):
                     ("oracle", oracle), ("api", checkout / "apps/api/src/config.ts"),
                     ("android", mobile / "qualification/android/initialization-entry.tsx"),
                     ("shared", mobile / "qualification/initialization/initial-device-qualification-host.ts"),
+                    ("ui-test", ui_test), ("ui-source", ui_source),
                 ):
                     path.write_text("changed" if fault == label else "original")
                 recipe.write_text(recipe_source.replace("ARCHS=arm64", "ARCHS=x86_64")

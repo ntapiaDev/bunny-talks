@@ -157,6 +157,8 @@ Les composants et écrans consomment les couleurs selon leur rôle, et non des v
 
 Les configurations sont strictement typées en TypeScript, avec un contrat cohérent entre modes. Modifier une nuance, réassocier un rôle ou ajouter une configuration respectant ce contrat ne doit pas nécessiter de modifier chaque composant. Les contrastes sont vérifiés pour les associations réellement utilisées.
 
+Le thème signature décline le cocon de jour et le cocon de nuit. Les familles de référence sont le bleu pour l’Accueil et le Chat, le pêche pour les Lettres, le rose pour les Petits mots, la sauge pour Découvrir et la lavande pour les Espaces. Les nuances privées sont numérotées par clarté décroissante. Le fond, les surfaces, les textes et la sélection ont leurs propres rôles. Les valeurs de référence et leurs associations sont maintenues dans [`colors.ts`](../../packages/bunny-ui/src/styles/colors.ts). La sélection conserve un état accessible et un traitement visuel distinct de la seule séparation décorative.
+
 Les couleurs intrinsèques des illustrations, photos, médias et créations des utilisateurs ne sont pas artificiellement converties en variables de l'interface générale. Les ressources et compositions adaptables utilisent les configurations communes lorsque pertinent.
 
 ### 4.2. Autres propriétés graphiques
@@ -165,7 +167,7 @@ Appliquer la même centralisation aux propriétés récurrentes : familles, tail
 
 Regrouper les définitions par nature de propriété, selon les responsabilités indiquées en § 3.1. Conserver près de chaque élément les détails propres à son rendu et à sa disposition. Ne pas transformer chaque valeur locale en variable globale ni construire un fichier de configuration universel décrivant le moindre écran.
 
-Les composants utilisent des styles stables et la configuration active. Éviter les recalculs et allocations inutiles à chaque rendu, sans imposer de mémorisation systématique. Le mécanisme concret de distribution et de mise à jour des styles sera étudié lors de la réalisation.
+Les espacements de `xs` à `xxl` valent 4, 8, 12, 16, 24 et 32. Les arrondis de `sm` à `xl` valent 8, 12, 18 et 24. Le contexte React de Bunny UI distribue l’une des deux configurations stables selon le mode effectif fourni par le mobile. Les composants conservent leurs styles statiques dans `StyleSheet` et appliquent les rôles dynamiques sur les seules propriétés concernées. Les effets et dimensions spécialisées suivent les besoins des écrans.
 
 ### 4.3. Ressources graphiques
 
@@ -263,7 +265,7 @@ Le document est enrichi progressivement lorsque des décisions graphiques sont r
 Les orientations précédentes sont acceptées. Restent volontairement ouverts :
 
 - Le logo final, ses déclinaisons, l'icône d'application, les illustrations, les motifs et le langage iconographique définitifs.
-- Les valeurs chromatiques, typographies, échelles, espacements, dimensions, arrondis, effets, contrastes effectivement qualifiés et autres propriétés graphiques précises.
+- Les associations chromatiques propres aux futurs écrans, les typographies, dimensions spécialisées, effets et contrastes à qualifier à mesure de leur adoption.
 - Les maquettes détaillées, variantes, états et catalogue des éléments communs.
 - Les compositions des espaces, ressources créatives et adaptations graphiques précises des modes clair et sombre.
 - Les durées, courbes et modalités d'animation, les usages haptiques précis et les budgets de performance.

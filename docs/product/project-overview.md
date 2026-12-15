@@ -562,6 +562,8 @@ Avant lancement, des procédures adaptées aux ressources réelles doivent couvr
 
 Le français et l'anglais bénéficient d'une couverture équivalente en V1 (interfaces, notifications, sécurité, paramètres et parcours). Au premier lancement, l'application utilise la langue du téléphone si elle est prise en charge ; sinon l'anglais constitue la langue de repli. La langue peut être changée manuellement et, après connexion, la préférence est commune au compte et synchronisée entre les appareils. En l'absence de connexion, la dernière préférence connue reste utilisable.
 
+Tous les messages visibles ou annoncés utilisent la langue active de l’interface, y compris les erreurs, les messages de récupération et de démarrage et les libellés accessibles. Si la préférence de langue est indisponible, utiliser la langue du système si elle est prise en charge, puis l’anglais. Les responsabilités techniques exposent des états ou des identifiants indépendants de la traduction. Les composants de présentation reçoivent les textes localisés. Les exceptions, messages SQLite et réponses brutes du serveur restent dans les diagnostics techniques selon les règles de protection applicables et ne sont jamais présentés directement. Le lot de localisation couvrira aussi les textes provisoires déjà visibles ou annoncés dans le réglage de l’apparence.
+
 La langue de l'interface n'impose ni la langue des contenus, ni celle des personnes découvertes, ni les formats régionaux. Les contenus originaux sont préservés.
 
 ### 14.2. Langues et profils multilingues

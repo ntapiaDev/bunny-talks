@@ -64,6 +64,10 @@ Préserver les limites du chiffrement face aux terminaux compromis, à la copie 
 
 Exposition résiduelle acceptée sur AVD de développement sans données réelles. Avant appareil physique ou réseau non maîtrisé, vérifier la liaison, l’isolation et la portée des écouteurs. [Procédure et retrait ciblé](local-development.md#installer-et-lancer-depuis-powershell-windows)
 
+L’automatisation de la redirection au démarrage de `pnpm dev:metro` est reportée. La solution envisagée repose sur une vérification ponctuelle, facultative, bornée et non bloquante, qui utilise exclusivement ADB Windows.
+
+ADB Windows 37.0.1 est correctement localisé et exécutable depuis WSL. Avec sélection explicite du serveur `127.0.0.1:5037`, la commande `devices -l` bloque depuis Codex, depuis le terminal WSL interactif du développeur et directement depuis PowerShell Windows. La cause reste indéterminée et ne peut pas être attribuée spécifiquement à WSL ou à Codex. La redirection manuelle a rétabli le comportement attendu de Metro. Conserver cette procédure et reprendre l’étude lors d’un futur chantier sur l’environnement de développement, sans réintroduire de superviseur, de processus permanent ni d’IPC.
+
 ### PV-15 — Authentification dérivée
 
 Le credential dérivé reste rejouable jusqu’à son changement. Séparer reset e-mail, accès au coffre et décision HIBP. Qualifier en J4 la candidate native de changement de mot de passe avant activation. La purge des PHC expirés dans les lignes actives dépend de l’admission. [Contrats et limites](../security/authentication-j1.md)

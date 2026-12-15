@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text } from 'react-native';
+import { useTheme } from '../styles/theme';
 
 export function ScreenHeading({ children }: { children: ReactNode }) {
+  const { colors } = useTheme();
   return (
-    <Text accessibilityRole="header" style={styles.heading}>
+    <Text role="heading" style={[styles.heading, { color: colors.text }]}>
       {children}
     </Text>
   );

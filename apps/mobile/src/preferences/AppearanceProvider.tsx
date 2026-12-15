@@ -1,0 +1,120 @@
+import type { Theme } from 'expo-router';
+import { DarkTheme, DefaultTheme, ThemeProvider as RouterThemeProvider } from 'expo-router';
+import type { ReactNode } from 'react';
+import { createContext, use, useLayoutEffect, useState } from 'react';
+import { Appearance, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import type { ThemeMode } from '@bunny-talks/bunny-ui';
+import { FeedbackBanner, spacing, ThemeProvider, themes } from '@bunny-talks/bunny-ui';
+import type { AppearancePreference } from './appearance';
+import { getAppearance, readAppearance, writeAppearance } from './appearance';
+
+getAppearance();
+
+// Keep a single write in flight, including across provider remounts.
+let pendingWrite: Promise<boolean> | undefined;
+
+const AppearanceContext = createContext<{
+  preference: AppearancePreference | null;
+  writeStatus: 'idle' | 'pending' | 'failed';
+  choose: (value: AppearancePreference) => void;
+  retry: () => void;
+} | null>(null);
+
+function routerTheme(base: Theme, mode: ThemeMode): Theme {
+  const { background, surface, primary, text } = themes[mode].colors;
+  return { ...base, colors: { ...base.colors, background, card: surface, primary, text } };
+}
+
+const routerThemes = {
+  light: routerTheme(DefaultTheme, 'light'),
+  dark: routerTheme(DarkTheme, 'dark'),
+};
+
+export function AppearanceProvider({ children }: { children: ReactNode }) {
+  const [appearance, setAppearance] = useState(getAppearance);
+  const [write, setWrite] = useState(pendingWrite);
+  const [writeFailed, setWriteFailed] = useState(false);
+  const scheme = useColorScheme();
+  const preference = appearance.status === 'ready' ? appearance.preference : null;
+  const mode = preference === null || preference === 'system' ? (scheme ?? 'light') : preference;
+  const { colors } = themes[mode];
+
+  useLayoutEffect(() => {
+    Appearance.setColorScheme(preference === null || preference === 'system' ? 'auto' : preference);
+  }, [preference]);
+
+  useLayoutEffect(() => {
+    setAppearance(getAppearance());
+    if (!write) return;
+    let active = true;
+    void write.then((saved) => {
+      if (!active) return;
+      setAppearance(getAppearance());
+      setWriteFailed(!saved);
+      setWrite(undefined);
+    });
+    return () => {
+      active = false;
+    };
+  }, [write]);
+
+  function choose(next: AppearancePreference) {
+    if (preference === null || preference === next || pendingWrite || write) return;
+    pendingWrite = writeAppearance(next)
+      .then(
+        () => true,
+        () => false,
+      )
+      .finally(() => {
+        pendingWrite = undefined;
+      });
+    setWrite(pendingWrite);
+  }
+
+  function retry() {
+    setAppearance(readAppearance());
+  }
+
+  return (
+    <AppearanceContext
+      value={{
+        preference,
+        choose,
+        retry,
+        writeStatus: write ? 'pending' : writeFailed ? 'failed' : 'idle',
+      }}
+    >
+      <ThemeProvider mode={mode}>
+        <RouterThemeProvider value={routerThemes[mode]}>
+          <View style={[styles.root, { backgroundColor: colors.background }]}>
+            <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
+            <SafeAreaView style={styles.root}>
+              {preference === null && (
+                <View style={styles.feedback}>
+                  <FeedbackBanner
+                    message="Could not read your saved appearance. You can try again in Appearance."
+                    dismissLabel="Dismiss"
+                    dismissAfterMs={8000}
+                  />
+                </View>
+              )}
+              {children}
+            </SafeAreaView>
+          </View>
+        </RouterThemeProvider>
+      </ThemeProvider>
+    </AppearanceContext>
+  );
+}
+
+export function useAppearanceSettings() {
+  const settings = use(AppearanceContext);
+  if (!settings) throw new Error('Missing appearance provider');
+  return settings;
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  feedback: { paddingHorizontal: spacing.lg },
+});

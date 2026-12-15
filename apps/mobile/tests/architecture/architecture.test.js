@@ -22,6 +22,7 @@ const nativeAdmissionProbe = path.join(
 );
 const engineSource = path.join(packages, 'crypto', 'engine', 'src');
 const bunnyUi = path.join(packages, 'bunny-ui', 'src');
+const bunnyUiTests = path.join(packages, 'bunny-ui', 'tests');
 const independentEngineSources = ['index.ts', 'identity-key-pairs.ts'].map((name) =>
   path.join(engineSource, name),
 );
@@ -131,6 +132,7 @@ function localTarget(file, specifier) {
   const candidate = internalPath(file, specifier);
   if (candidate) {
     expect(isInside(candidate, api), context).toBe(false);
+    expect(isInside(candidate, bunnyUiTests), context).toBe(false);
     if (isInside(file, packages)) expect(isInside(candidate, mobile), context).toBe(false);
     const inQualification = isInside(file, qualification);
     if (!inQualification) {

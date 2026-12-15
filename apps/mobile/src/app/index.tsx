@@ -1,10 +1,16 @@
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { ScreenHeading } from '@bunny-talks/bunny-ui';
+import { ScrollView, StyleSheet } from 'react-native';
+import { ScreenHeading, spacing } from '@bunny-talks/bunny-ui';
+import { AppearanceSettings } from '../preferences/AppearanceSettings';
 
 export default function Index() {
   return (
-    <SafeAreaView>
+    <ScrollView contentContainerStyle={styles.content}>
       <ScreenHeading>Bunny Talks</ScreenHeading>
-    </SafeAreaView>
+      <AppearanceSettings />
+    </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { gap: spacing.lg, padding: spacing.lg },
+});

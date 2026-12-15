@@ -187,7 +187,7 @@ OBSERVATION_ONLY = {
 NON_BUILD_DIRECTORIES = (
     "docs/", ".agents/", ".vscode/", "apps/api/", "apps/mobile/tests/",
     "apps/mobile/qualification/android/", "apps/mobile/modules/application-https/android/",
-    "scripts/", "observability/",
+    "scripts/", "observability/", "packages/bunny-ui/tests/",
 )
 CANDIDATE_TOOLCHAIN = ("architecture", "xcodeBuild", "sdkBuild")
 CANDIDATE_EVIDENCE = ("workspaceLockSha256", "dSYM", "hermesSourceMap", "hermesSourceMapSha256")
