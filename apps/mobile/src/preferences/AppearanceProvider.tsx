@@ -2,14 +2,18 @@ import type { Theme } from 'expo-router';
 import { DarkTheme, DefaultTheme, ThemeProvider as RouterThemeProvider } from 'expo-router';
 import type { ReactNode } from 'react';
 import { createContext, use, useLayoutEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Appearance, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ThemeMode } from '@bunny-talks/bunny-ui';
 import { FeedbackBanner, spacing, ThemeProvider, themes } from '@bunny-talks/bunny-ui';
 import type { AppearancePreference } from './appearance';
-import { getAppearance, readAppearance, writeAppearance } from './appearance';
-
-getAppearance();
+import {
+  getAppearance,
+  readAppearance,
+  resolveAppearanceMode,
+  writeAppearance,
+} from './appearance';
 
 // Keep a single write in flight, including across provider remounts.
 let pendingWrite: Promise<boolean> | undefined;
@@ -38,12 +42,13 @@ export function AppearanceProvider({
   children: ReactNode;
   onRootLayout: () => void;
 }) {
+  const { t } = useTranslation();
   const [appearance, setAppearance] = useState(getAppearance);
   const [write, setWrite] = useState(pendingWrite);
   const [writeFailed, setWriteFailed] = useState(false);
   const scheme = useColorScheme();
   const preference = appearance.status === 'ready' ? appearance.preference : null;
-  const mode = preference === null || preference === 'system' ? (scheme ?? 'light') : preference;
+  const mode = resolveAppearanceMode(appearance, scheme);
   const { colors } = themes[mode];
 
   useLayoutEffect(() => {
@@ -102,8 +107,8 @@ export function AppearanceProvider({
               {preference === null && (
                 <View style={styles.feedback}>
                   <FeedbackBanner
-                    message="Could not read your saved appearance. You can try again in Appearance."
-                    dismissLabel="Dismiss"
+                    message={t(($) => $.appearance.readNotice)}
+                    dismissLabel={t(($) => $.common.dismiss)}
                     dismissAfterMs={8000}
                   />
                 </View>

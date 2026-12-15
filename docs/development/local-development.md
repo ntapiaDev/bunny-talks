@@ -106,6 +106,30 @@ Le développeur peut faire les observations suivantes depuis Windows si ADB rest
 
 Consigner les observations avec le SHA-256 du binaire installé. Le rendu iOS, Android aux API minimales et la transition de lancement Standard Release restent à qualifier sur leurs cibles respectives.
 
+### Observer la localisation FR/EN sur Pixel_8
+
+Utiliser le client Standard Debug déjà installé, produit sur `7c1133f436b53ca3c9e37b305826b59ed2ed0227` avec le SHA-256 `df73f0a481cd2bb0cb974164bf999791dc73a3d2be83bdd8b51a8062cc56ac8b`. Ouvrir le produit avec Metro 8082 selon la procédure existante.
+
+1. Avant le premier choix manuel, vérifier que la langue effective est indiquée comme sélectionnée, visuellement et dans l’état radio accessible. Vérifier le repli anglais si la liste système ne contient ni français ni anglais, puis revenir au produit après un changement système pendant le mode automatique.
+2. Appuyer sur la langue déjà sélectionnée. Changer la langue du système et relancer avec Metro local accessible. Vérifier que le choix confirmé s’applique dès le premier écran. Basculer ensuite entre Français et English en gardant l’écran ouvert et vérifier que le choix d’apparence est conservé.
+3. Ouvrir une URI inconnue comme `bunnytalks:///introuvable` et vérifier la page traduite et le retour à l’accueil. Pour observer le chemin d’erreur React au démarrage, choisir l’apparence sombre avec le système en clair. Lever temporairement une exception synthétique au début du rendu du layout, puis fermer et relancer l’application en gardant Metro actif. Fermer LogBox avec Dismiss. Vérifier que l’écran de secours traduit est visible, que le splash ne le bloque pas et que le fond, les composants et les icônes de la barre d’état correspondent au mode sombre. Retirer le diagnostic après l’observation.
+4. Ajouter temporairement ce bloc dans le `ScrollView` de `apps/mobile/src/app/index.tsx` et lire le résultat dans l’application. Pour 0, 1, 2, 1,5 et 1 000 000, la ligne française doit afficher `one, one, other, one, many`, et la ligne anglaise `other, one, other, other, other`. Retirer le bloc après l’observation.
+
+   ```tsx
+   <ScreenHeading>
+     {['fr', 'en']
+       .map((locale) => {
+         const rules = new Intl.PluralRules(locale);
+         return (
+           locale + ' ' + [0, 1, 2, 1.5, 1_000_000].map((count) => rules.select(count)).join(', ')
+         );
+       })
+       .join('\n')}
+   </ScreenHeading>
+   ```
+
+Limiter les verdicts à cette candidate et à la session observée. Les qualifications Standard Release et iOS restent séparées.
+
 | Profil                 | Usage                                                                                                                                                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `standard`             | Développement quotidien, application produit Debug x86_64 et JavaScript servi par Metro.                                                                                                                           |

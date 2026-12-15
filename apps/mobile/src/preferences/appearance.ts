@@ -1,20 +1,25 @@
-import { defaultDatabaseDirectory } from 'expo-sqlite';
-import { SQLiteStorage } from 'expo-sqlite/kv-store';
-import { excludeInstallationPathFromBackup } from '../shared/storage/installation-backup';
+import { getDisplayPreferencesStorage } from './display-preferences';
 
 export type AppearancePreference = 'system' | 'light' | 'dark';
 
 export type AppearanceRead =
   { status: 'ready'; preference: AppearancePreference } | { status: 'unavailable' };
 
-const storage = new SQLiteStorage('display-preferences.db');
+export function resolveAppearanceMode(
+  appearance: AppearanceRead,
+  system: 'light' | 'dark' | null | undefined,
+): 'light' | 'dark' {
+  if (appearance.status === 'ready' && appearance.preference !== 'system')
+    return appearance.preference;
+  return system ?? 'light';
+}
+
 const key = 'appearance';
 let latestRead: AppearanceRead | undefined;
 
 function loadAppearance(): AppearanceRead {
   try {
-    excludeInstallationPathFromBackup(`file://${defaultDatabaseDirectory}`, true);
-    const stored = storage.getItemSync(key);
+    const stored = getDisplayPreferencesStorage().getItemSync(key);
     if (stored === 'light' || stored === 'dark' || stored === 'system') {
       return { status: 'ready', preference: stored };
     }
@@ -36,6 +41,6 @@ export function getAppearance(): AppearanceRead {
 
 export async function writeAppearance(preference: AppearancePreference): Promise<void> {
   if (latestRead?.status !== 'ready') throw new Error('Appearance preferences are unavailable');
-  await storage.setItemAsync(key, preference);
+  await getDisplayPreferencesStorage().setItemAsync(key, preference);
   latestRead = { status: 'ready', preference };
 }

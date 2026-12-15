@@ -122,3 +122,16 @@ Candidate x86_64 produite sur `7c1133f436b53ca3c9e37b305826b59ed2ed0227` en 5 mi
 - **Diagnostic dans l’écran produit sur `Pixel_8`.** `getLoadedFonts()` retourne `Nunito-SemiBold`, `Nunito-Bold`, `NunitoSans-Regular` et `NunitoSans-SemiBold`. `getLocales()` retourne notamment `en-US`, la région `US` et la devise `USD`. `getCalendars()` retourne le calendrier grégorien, le fuseau `GMT` et le cycle horaire sur 12 heures.
 - **Hermes observé.** `Intl.Collator`, `Intl.DateTimeFormat`, `Intl.NumberFormat` et `Intl.getCanonicalLocales` sont disponibles. Le formatage français élémentaire des nombres et des dates fonctionne. `Intl.PluralRules` est absent. Le développeur a retiré le diagnostic et le contenu d’`index.tsx` a été comparé au fichier du checkout de compilation.
 - **Limites et clôture.** Le développeur accepte définitivement le lot après revue finale favorable. La conservation du contexte JavaScript pendant Fast Refresh reste non démontrée et la transition du splash reste à documenter séparément. Ces observations portent sur cette candidate Android Debug. Android Standard Release et iOS standard restent `NOT_RUN`. La révision productrice et l’empreinte ci-dessus identifient le binaire, indépendamment des amendements documentaires ultérieurs.
+
+### Observations de la localisation
+
+Le développeur a observé le lot de localisation servi par Metro sur cette candidate Standard Debug, avec `Pixel_8`.
+
+- La route introuvable fonctionne.
+- Pour 0, 1, 2, 1,5 et 1 000 000, Hermes donne `one, one, other, one, many` en français et `other, one, other, other, other` en anglais.
+- Expo Router intercepte l’exception synthétique au début de `RootLayout`. LogBox affiche l’exception en Debug. Après Dismiss, l’écran de secours traduit est visible et le splash ne bloque pas son affichage.
+- Le secours est d’abord apparu en clair malgré le choix sombre confirmé. La correction partage `resolveAppearanceMode` avec le produit. Le contrôle avec doubles reproduit le cas d’un système clair avec un choix sombre. Après correction, le développeur confirme que le secours respecte le thème sombre enregistré et s’adapte correctement sur `Pixel_8`. La lecture d’`index.tsx` et de `_layout.tsx` confirme le retrait de l’affichage de diagnostic et de l’exception synthétique.
+
+La revue indépendante de `495f969d309972fe531b75278166b57de05e4052` est favorable. Par rapport à `d49a266`, elle relève un solde de +16 lignes de code produit, +22 lignes de tests et +9 lignes de documentation pour le correctif accepté. Le lot `feat(mobile): introduce application localization` est définitivement clos. Ces révisions concernent le produit servi par Metro et la revue du correctif. La révision productrice de l’APK reste `7c1133f436b53ca3c9e37b305826b59ed2ed0227`.
+
+Les observations rapportées ne couvrent pas la persistance du choix de langue après relance, le suivi d’un changement de langue système ni la conservation du contexte JavaScript pendant Fast Refresh. Les qualifications Android Standard Release et iOS standard restent `NOT_RUN`. La synchronisation de la préférence linguistique du compte est prévue en J3-B.

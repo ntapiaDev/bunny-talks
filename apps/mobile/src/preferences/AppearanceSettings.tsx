@@ -1,35 +1,31 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { FeedbackBanner, radii, spacing, typography, useTheme } from '@bunny-talks/bunny-ui';
+import { useTranslation } from 'react-i18next';
+import { Text } from 'react-native';
+import { FeedbackBanner, typography, useTheme } from '@bunny-talks/bunny-ui';
 import { useAppearanceSettings } from './AppearanceProvider';
+import { PreferenceButton, PreferenceGroup } from './PreferenceControls';
 
-const choices = [
-  ['system', 'System'],
-  ['light', 'Light'],
-  ['dark', 'Dark'],
-] as const;
+const choices = ['system', 'light', 'dark'] as const;
 
 export function AppearanceSettings() {
+  const { t } = useTranslation();
   const { colors } = useTheme();
   const { preference, writeStatus, choose, retry } = useAppearanceSettings();
 
   return (
-    <View style={[styles.group, { backgroundColor: colors.surface }]}>
-      <Text role="heading" style={[typography.sectionHeading, { color: colors.text }]}>
-        Appearance
-      </Text>
+    <PreferenceGroup title={t(($) => $.appearance.title)}>
       {preference === null ? (
         <>
           <Text style={[typography.body, { color: colors.textSecondary }]}>
-            Saved appearance is unavailable. The system appearance is active temporarily.
+            {t(($) => $.appearance.unavailable)}
           </Text>
-          <SettingButton label="Retry" onPress={retry} />
+          <PreferenceButton label={t(($) => $.common.retry)} onPress={retry} />
         </>
       ) : (
         <>
-          {choices.map(([value, label]) => (
-            <SettingButton
+          {choices.map((value) => (
+            <PreferenceButton
               key={value}
-              label={label}
+              label={t(($) => $.appearance[value])}
               selected={preference === value}
               disabled={writeStatus === 'pending'}
               onPress={() => choose(value)}
@@ -37,51 +33,12 @@ export function AppearanceSettings() {
           ))}
           {writeStatus === 'failed' && (
             <FeedbackBanner
-              message="Could not save your appearance. Your previous choice is still selected."
-              dismissLabel="Dismiss"
+              message={t(($) => $.appearance.saveFailure)}
+              dismissLabel={t(($) => $.common.dismiss)}
             />
           )}
         </>
       )}
-    </View>
+    </PreferenceGroup>
   );
 }
-
-function SettingButton({
-  label,
-  selected,
-  disabled = false,
-  onPress,
-}: {
-  label: string;
-  selected?: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      role={selected === undefined ? 'button' : 'radio'}
-      accessibilityLabel={label}
-      accessibilityState={selected === undefined ? { disabled } : { disabled, checked: selected }}
-      disabled={disabled}
-      onPress={onPress}
-      style={[styles.button, { backgroundColor: selected ? colors.primary : colors.surfaceMuted }]}
-    >
-      <Text
-        style={[
-          selected === undefined ? typography.button : typography.label,
-          selected && typography.selectedLabel,
-          { color: selected ? colors.onPrimary : colors.text },
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
-  group: { gap: spacing.sm, padding: spacing.md, borderRadius: radii.md },
-  button: { minHeight: 48, justifyContent: 'center', padding: spacing.md, borderRadius: radii.sm },
-});

@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { resolveAppearanceMode } from '../../../src/preferences/appearance';
 
 const storage = vi.hoisted(() => ({
   getItemSync: vi.fn(),
@@ -25,6 +26,17 @@ vi.mock('../../../src/shared/storage/installation-backup', () => ({
 beforeEach(() => {
   vi.resetAllMocks();
   vi.resetModules();
+});
+
+it.each([
+  [{ status: 'ready', preference: 'light' }, 'dark', 'light'],
+  [{ status: 'ready', preference: 'dark' }, 'light', 'dark'],
+  [{ status: 'ready', preference: 'system' }, 'dark', 'dark'],
+  [{ status: 'unavailable' }, 'dark', 'dark'],
+  [{ status: 'ready', preference: 'system' }, null, 'light'],
+  [{ status: 'unavailable' }, undefined, 'light'],
+] as const)('resolves %j with system %s to %s', (appearance, system, expected) => {
+  expect(resolveAppearanceMode(appearance, system)).toBe(expected);
 });
 
 it.each([
@@ -77,6 +89,88 @@ it('stops before opening if the backup exclusion fails', async () => {
   });
   expect(readAppearance()).toEqual({ status: 'unavailable' });
   expect(storage.getItemSync).not.toHaveBeenCalled();
+  expect(storage.open).not.toHaveBeenCalled();
+});
+
+it('shares one protected database while keeping pending language and appearance writes independent', async () => {
+  const { getAppearance, writeAppearance } = await import('../../../src/preferences/appearance');
+  const { chooseLanguage, getLanguagePreference, subscribeLanguagePreference } =
+    await import('../../../src/preferences/language');
+  storage.getItemSync.mockImplementation((key) => (key === 'appearance' ? 'light' : 'en'));
+  expect(getAppearance()).toEqual({ status: 'ready', preference: 'light' });
+  expect(getLanguagePreference()).toMatchObject({ preference: 'en', writeStatus: 'idle' });
+  expect(storage.open).toHaveBeenCalledExactlyOnceWith('display-preferences.db');
+  expect(storage.exclude).toHaveBeenCalledTimes(1);
+
+  let confirm!: () => void;
+  storage.setItemAsync.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      confirm = resolve;
+    }),
+  );
+  const pending = chooseLanguage('fr');
+  await chooseLanguage('en');
+  await chooseLanguage('fr');
+  await writeAppearance('dark');
+  expect(storage.setItemAsync.mock.calls).toEqual([
+    ['language', 'fr'],
+    ['appearance', 'dark'],
+  ]);
+  expect(getAppearance()).toEqual({ status: 'ready', preference: 'dark' });
+  expect(getLanguagePreference()).toMatchObject({ preference: 'en', writeStatus: 'pending' });
+
+  const listener = vi.fn();
+  const unsubscribe = subscribeLanguagePreference(listener);
+  confirm();
+  await pending;
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(getLanguagePreference()).toMatchObject({ preference: 'fr', writeStatus: 'idle' });
+  unsubscribe();
+});
+
+it('does not replace an unreadable language and recovers only after a successful read', async () => {
+  const { getApplicationLanguage } = await import('../../../src/localization/language-selection');
+  const { chooseLanguage, getLanguagePreference, retryLanguagePreference } =
+    await import('../../../src/preferences/language');
+  storage.getItemSync.mockImplementationOnce(() => {
+    throw new Error('private storage diagnostic');
+  });
+  expect(getLanguagePreference()).toEqual({ status: 'unavailable' });
+  await chooseLanguage('fr');
+  expect(storage.setItemAsync).not.toHaveBeenCalled();
+  storage.getItemSync.mockReturnValue('fr');
+  retryLanguagePreference();
+  expect(getApplicationLanguage()).toBe('fr');
+
+  storage.setItemAsync.mockRejectedValueOnce(new Error('private storage diagnostic'));
+  await chooseLanguage('en');
+  expect(getLanguagePreference()).toEqual({
+    status: 'ready',
+    preference: 'fr',
+    writeStatus: 'failed',
+  });
+  expect(getApplicationLanguage()).toBe('fr');
+  await chooseLanguage('en');
+  expect(getApplicationLanguage()).toBe('en');
+});
+
+it.each([null, 'fr-CA'])('keeps %s in automatic mode without an implicit write', async (value) => {
+  const { getLanguagePreference } = await import('../../../src/preferences/language');
+  storage.getItemSync.mockReturnValue(value);
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    expect(getLanguagePreference()).toEqual({
+      status: 'ready',
+      preference: null,
+      writeStatus: 'idle',
+    });
+    expect(storage.setItemAsync).not.toHaveBeenCalled();
+    expect(warning.mock.calls).toEqual(
+      value === null ? [] : [['Invalid local language preference.']],
+    );
+  } finally {
+    warning.mockRestore();
+  }
 });
 
 it('reports a write failure and writes only the appearance key', async () => {
