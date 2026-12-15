@@ -29,7 +29,7 @@ Monorepo TypeScript, backend monolithique modulaire et application mobile commun
 
 - `apps/api` : API et persistance serveur.
 - `apps/mobile` : application, modules natifs et qualifications séparées du produit.
-- `packages/` : contrats, validation et capacités cryptographiques ciblées.
+- `packages/` : contrats, validation, capacités cryptographiques ciblées et design system Bunny UI.
 - `scripts/`, `observability/` : outillage de développement et supervision.
 - `docs/` : décisions, spécifications, procédures et preuves.
 

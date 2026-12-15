@@ -30,6 +30,7 @@ const independentEngineSources = new Set(
 );
 const clientSdk = /^(?:@open-e2ee\/signal-protocol-sdk|@bunny-talks\/open-e2ee-14-4)(?:[/@]|$)/u;
 const enginePackage = /^@bunny-talks\/crypto-engine(?:[/@]|$)/u;
+const bunnyUiPackage = /^@bunny-talks\/bunny-ui(?:[/@]|$)/u;
 const packageRoots = [
   'contracts',
   'validation',
@@ -241,7 +242,7 @@ describe('architectural dependency boundaries', () => {
     }
   });
 
-  it('keeps application and client crypto dependencies in their owning manifests', () => {
+  it('keeps application and mobile dependencies in their owning manifests', () => {
     const appNames = [readManifest(apiRoot).name, readManifest(otherApp).name];
     for (const root of [apiRoot, otherApp, ...packageRoots]) {
       const manifest = readManifest(root);
@@ -266,10 +267,16 @@ describe('architectural dependency boundaries', () => {
               expect(dependency, context).not.toMatch(enginePackage);
             }
           }
+          if (root !== otherApp) {
+            expect(name, context).not.toMatch(bunnyUiPackage);
+            expect(locator ?? '', context).not.toMatch(bunnyUiPackage);
+          }
           if (locator?.startsWith('.') || (locator && isAbsolute(locator))) {
             const target = resolve(root, locator);
             expect(isInside(target, applications), context).toBe(false);
             if (!allowsClientCrypto) expect(isInside(target, cryptoEngine), context).toBe(false);
+            if (root !== otherApp)
+              expect(isInside(target, join(packages, 'bunny-ui')), context).toBe(false);
           }
         }
       }

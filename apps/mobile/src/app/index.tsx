@@ -1,10 +1,10 @@
-import { Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScreenHeading } from '@bunny-talks/bunny-ui';
 
 export default function Index() {
   return (
     <SafeAreaView>
-      <Text>Bunny Talks</Text>
+      <ScreenHeading>Bunny Talks</ScreenHeading>
     </SafeAreaView>
   );
 }

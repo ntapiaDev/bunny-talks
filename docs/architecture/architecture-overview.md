@@ -32,11 +32,12 @@ Le lancement public vise Android et iOS simultanément. Le client Web destiné a
 
 ### 2.2. Packages partagés
 
-Les packages ont vocation à contenir du code réutilisable par plusieurs applications. Les packages indiqués comme présents existent déjà, mais leurs responsabilités ci-dessous décrivent aussi des capacités futures.
+Les packages portent des responsabilités autonomes. Les contrats, la validation et les capacités cryptographiques compilent leurs sorties TypeScript pour leurs consommateurs. Bunny UI est réservé au mobile. Son export public délimite la présentation générique et ses contrôles protègent cette frontière. Metro consomme directement ses sources TS et TSX.
 
 | Package          | Responsabilité                                    | Statut                                                            |
 | ---------------- | ------------------------------------------------- | ----------------------------------------------------------------- |
 | `contracts`      | Contrats et types partagés                        | Présent ; contrats de publication du coffre                       |
+| `bunny-ui`       | Design system React Native                        | Présent ; sources consommées directement par le mobile            |
 | `validation`     | Schémas de validation partagés                    | Présent ; e-mail, inscription, connexion et publication du coffre |
 | `crypto/core`    | Modèle cryptographique indépendant                | Présent ; fondations                                              |
 | `crypto/engine`  | Intégration du protocole cryptographique          | Présent ; évaluation expérimentale                                |
@@ -96,13 +97,14 @@ Expo Go ne constitue pas l'environnement de référence pour les fonctionnalité
 
 Les conventions communes à l’API et au mobile sont définies dans [l’ADR-005 accepté](decisions/005-monorepo-organization.md).
 
-Le workspace compte deux applications et cinq packages. Les capacités natives Expo et les bancs de qualification se trouvent dans `apps/mobile`. L’API possède son schéma Prisma et ses migrations.
+Le workspace compte deux applications, cinq packages compilés et un package consommé depuis ses sources. Les capacités natives Expo et les bancs de qualification se trouvent dans `apps/mobile`. L’API possède son schéma Prisma et ses migrations.
 
 ```text
 apps/
 ├── api/                      # HTTP, persistance PostgreSQL et scripts propres à l’API
 └── mobile/                   # produit, modules natifs, scripts mobiles et qualification
 packages/
+├── bunny-ui/
 ├── contracts/
 ├── validation/
 └── crypto/

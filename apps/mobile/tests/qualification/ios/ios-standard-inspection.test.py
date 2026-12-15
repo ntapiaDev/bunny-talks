@@ -263,9 +263,17 @@ class StandardInspectionTest(unittest.TestCase):
             (root / "ca.cer").touch()
             with self.assertRaisesRegex(inspection.CheckFailed, "certificate-resource"):
                 inspection.check_resources(root)
+            checkout = root / "checkout"
+            mobile = checkout / "apps/mobile"
+            mobile.mkdir(parents=True)
             for name in ("index.ts", "app.json", "package.json", "metro.config.js"):
-                (root / name).touch()
-            native = root / "modules/application-https/ios"
+                (mobile / name).touch()
+            bunny_ui = checkout / "packages/bunny-ui"
+            sources_root = bunny_ui / "src"
+            sources_root.mkdir(parents=True)
+            manifest = bunny_ui / "package.json"
+            manifest.write_text("{}")
+            native = mobile / "modules/application-https/ios"
             shutil.copytree(inspection.MOBILE / "modules/application-https/ios", native)
             podspec = native / "ApplicationHttps.podspec"
             pod = podspec.read_text()
@@ -273,10 +281,26 @@ class StandardInspectionTest(unittest.TestCase):
             self.assertIn(sources, pod)
             podspec.write_text(pod.replace(sources,
                                            "'UrlSessionHttpsTransport.swift',  'ApplicationHttpsModule.swift'"))
-            inspection.check_urlsession_sources(root)
+            inspection.check_urlsession_sources(mobile)
+            resource = sources_root / "screen.tsx"
+            resource.write_bytes(b"qualificationCompletion")
+            with self.assertRaisesRegex(inspection.CheckFailed, "qualification-marker"):
+                inspection.check_urlsession_sources(mobile)
+            resource.unlink()
+            manifest.write_bytes(b"Bunny fixture")
+            with self.assertRaisesRegex(inspection.CheckFailed, "qualification-marker"):
+                inspection.check_urlsession_sources(mobile)
+            manifest.write_text("{}")
+            outside = root / "outside-checkout"
+            bunny_ui.rename(outside)
+            bunny_ui.symlink_to(outside, target_is_directory=True)
+            with self.assertRaisesRegex(inspection.CheckFailed, "external-resource-link"):
+                inspection.check_urlsession_sources(mobile)
+            bunny_ui.unlink()
+            outside.rename(bunny_ui)
             podspec.write_text(pod.replace("'UrlSessionHttpsTransport.swift'", "'*.swift'"))
             with self.assertRaisesRegex(inspection.CheckFailed, "standard-transport-sources"):
-                inspection.check_urlsession_sources(root)
+                inspection.check_urlsession_sources(mobile)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# Pilotage courant — J3-A.1 clos
+# Pilotage courant — J3-A.2
 
 J1, J2 et J2 bis sont définitivement clos. Le développeur confirme la fusion de la PR #2 dans `main` et la référence technique interne `v0.1.0` sur le commit de fusion `cddda20677d31927027396071c28f189eedbb3d1`. Les preuves historiques gardent leurs verdicts et leur portée. [Clôture de J2 bis](milestone-history.md#clôture-définitive-de-j2-bis) · [Bilan des preuves](milestone-history.md#e4-et-bilan-de-j2-bis) · [Conservation des audits](../audits/README.md)
 
@@ -14,4 +14,6 @@ J1, J2 et J2 bis sont définitivement clos. Le développeur confirme la fusion d
 
 **Qualifications différées.** Android Standard Release et iOS standard restent `NOT_RUN`. Leur report au premier état significatif de Bunny UI est accepté, avec les garanties initiales, une autorisation distincte pour les builds et une revue indépendante. Les restrictions d’activation et les réserves historiques demeurent applicables. [Portée du report](milestone-history.md#clôture-définitive-de-j3-a1)
 
-**Prochaine étape.** J3-A.2 couvre Bunny UI, le thème et la localisation. Son engagement attend une autorisation distincte du développeur. [Découpage de J3](../product/roadmap.md#j3--première-application-et-création-de-compte)
+**La première étape de J3-A.2 est acceptée.** La revue indépendante est favorable sur `82b84a0d65d5a6d36241b172f90213ade5966893`. L’acceptation couvre l’architecture du package privé Bunny UI et sa consommation directe par Metro, le manifeste, la configuration TypeScript, `ScreenHeading`, le lockfile et les adaptations des contrôles. `pnpm check`, les suites ciblées et l’inspection des sources iOS ont réussi. React et React Native se résolvent aux mêmes emplacements depuis le mobile et le package, et les résolutions natives Android et iOS sont identiques avant et après intégration. Les exports Hermes des deux plateformes confirment l’isolation du graphe standard. Sur `Pixel_8` en Standard Debug avec Metro 8082, Fast Refresh a actualisé le JSX et les styles de Bunny UI en conservant l’état React, le PID et l’activité. [Design system](../product/design-system.md#3-architecture-du-design-system) · [Guide local](local-development.md#vérifications-quotidiennes-et-metro-initialization)
+
+**Limites et suite.** La résolution des premières ressources graphiques reste à vérifier. L’exclusion de `packages/bunny-ui/**` du déclenchement PostgreSQL reste différée jusqu’à confirmation de sa compatibilité avec les contrôles de fusion. Le thème, la localisation et les fondations graphiques attendent une autorisation distincte. [Découpage de J3](../product/roadmap.md#j3--première-application-et-création-de-compte)

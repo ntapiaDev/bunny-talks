@@ -27,11 +27,13 @@ L’oracle SQL Initialization est maintenu avec le récepteur. Les preuves conse
 
 ## Vérifications quotidiennes et Metro Initialization
 
-`pnpm dev:api`, `pnpm dev:metro` et `pnpm check` utilisent les sorties préparées sous verrou partagé. `pnpm workspace:prepare`, `pnpm check all` et `pnpm check postgres` écrivent sous verrou exclusif. Ils invalident le témoin de préparation avant toute écriture. Après interruption ou modification d’un package, des dépendances, du schéma Prisma ou des sources API compilées, arrêter les lecteurs concernés et terminer `pnpm workspace:prepare` avant de redémarrer. Garder `.tmp/workspace.lock` en place tant qu’une commande peut le détenir.
+`pnpm dev:api`, `pnpm dev:metro` et `pnpm check` utilisent les sorties préparées sous verrou partagé. `pnpm workspace:prepare`, `pnpm check all` et `pnpm check postgres` écrivent sous verrou exclusif. Ils invalident le témoin de préparation avant toute écriture. Après interruption de la préparation ou modification d’un package compilé, des dépendances, du schéma Prisma ou des sources API compilées, arrêter les lecteurs concernés et terminer `pnpm workspace:prepare` avant de redémarrer. Garder `.tmp/workspace.lock` en place tant qu’une commande peut le détenir.
 
 Les commandes internes `build`, `prisma:generate`, `start` et les suites pnpm filtrées ne prennent pas le verrou elles-mêmes. Utiliser la préparation publique pour écrire dans le checkout courant. Les suites `test:http` et `test:persistence` utilisent les sorties existantes. Pour les lancer ponctuellement sous verrou partagé, suivre la [procédure PostgreSQL](postgresql-prisma-foundation.md#migrations-et-tests).
 
-`pnpm dev:metro --initialization` ouvre Expo sur 8083 en boucle locale avec le profil Initialization HTTPS. Fast Refresh s’applique aux sources mobiles sur le client compatible. Les modifications ordinaires des sources mobiles ne nécessitent aucune préparation des packages. Arrêter Metro par `Ctrl+C` avant de reconstruire les sorties partagées.
+En développement mobile standard, Metro charge directement les sources TS et TSX de `@bunny-talks/bunny-ui`, comme celles de l’application. Une modification ordinaire de ces sources ne demande ni préparation du workspace, ni compilation séparée, ni redémarrage de Metro ou de l’API. Sur un client compatible, la modification est prise en compte par Fast Refresh.
+
+`pnpm dev:metro --initialization` ouvre Expo sur 8083 en boucle locale avec le profil Initialization HTTPS. Arrêter Metro par `Ctrl+C` avant de reconstruire les sorties partagées.
 
 Les profils générés Android et iOS partagent les schémas `bunnytalks` et `exp+bunny-talks`. Lorsque plusieurs profils cohabitent, cibler l’activité ou l’identifiant d’application dans les recettes de lancement. Les ports Metro distincts séparent les serveurs. La résolution d’une URI non ciblée sur des installations coexistantes reste à observer avant tout parcours entrant métier.
 
@@ -87,7 +89,7 @@ Avant chaque build, le développeur écarte le précédent projet généré `app
 BUNNY_ANDROID_WORKERS=1 pnpm android:build "$ANDROID_BUILD_CHECKOUT" standard
 ```
 
-Sous le verrou du checkout, le pilote retire les anciens `dist` des cinq packages du graphe mobile, puis les recompile avant Expo Prebuild et Gradle. Garder `.tmp/workspace.lock` en place. Gradle utilise deux workers par défaut et `--no-daemon`. Garder un worker lorsque les ressources WSL sont contraintes.
+Sous le verrou du checkout, le pilote nettoie et reconstruit les sorties des cinq packages compilés du graphe mobile avant Expo Prebuild et Gradle. Bunny UI entre dans le bundle via Metro. Garder `.tmp/workspace.lock` en place. Gradle utilise deux workers par défaut et `--no-daemon`. Garder un worker lorsque les ressources WSL sont contraintes.
 
 Après succès, conserver les candidates utiles avec leur relevé, le SDK, les clés de signature et la CA de référence, le store pnpm et le cache Gradle. Réutiliser l’installation privée tant que ses entrées restent compatibles. Gradle et le codegen peuvent aussi écrire dans les dépendances natives de ce checkout. Si une interruption laisse ces sorties dans un état incertain, conserver la première erreur et repartir d’une installation privée propre après avoir identifié les ressources concernées. Après une coupure WSL, vérifier que les processus du build sont arrêtés avant d’écarter le projet généré et un éventuel répertoire temporaire `.build.*` identifié sous le cache Android. Les candidates déjà publiées restent disponibles.
 

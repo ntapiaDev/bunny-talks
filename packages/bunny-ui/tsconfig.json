@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.bundler.json",
+  "compilerOptions": {
+    "types": ["react", "react-native"]
+  },
+  "include": ["src", "tests"]
+}

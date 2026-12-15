@@ -9,6 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@bunny-talks/bunny-ui": "workspace:*",
     "@bunny-talks/crypto-backup": "workspace:*",
     "@bunny-talks/crypto-engine": "workspace:*",
     "@bunny-talks/contracts": "workspace:*",

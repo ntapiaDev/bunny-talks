@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -21,10 +21,12 @@ const nativeAdmissionProbe = path.join(
   'android/crypto/native-argon2-diagnostics.ts',
 );
 const engineSource = path.join(packages, 'crypto', 'engine', 'src');
+const bunnyUi = path.join(packages, 'bunny-ui', 'src');
 const independentEngineSources = ['index.ts', 'identity-key-pairs.ts'].map((name) =>
   path.join(engineSource, name),
 );
 const packageRoots = [
+  'bunny-ui',
   'contracts',
   'validation',
   'crypto/core',
@@ -96,11 +98,20 @@ for (const root of packageRoots) {
   const { name, exports } = readManifest(root);
   expect(exports?.['.'], name).toBeDefined();
   for (const [subpath, entry] of Object.entries(exports ?? {})) {
-    const emitted = /^\.\/dist\/(.+)\.js$/u.exec(entry.import);
-    expect(emitted, `${name} ${subpath}: JavaScript export`).not.toBeNull();
-    expect(entry.types).toBe(`./dist/${emitted[1]}.d.ts`);
-    const source = path.join(root, 'src', emitted[1] + '.ts');
+    const sourceDirectory = path.join(root, 'src');
+    let source;
+    if (typeof entry === 'string') {
+      expect(entry, `${name} ${subpath}: TypeScript export`).toMatch(/^\.\/src\/.+\.tsx?$/u);
+      source = path.resolve(root, entry);
+    } else {
+      const emitted = /^\.\/dist\/(.+)\.js$/u.exec(entry.import);
+      expect(emitted, `${name} ${subpath}: JavaScript export`).not.toBeNull();
+      expect(entry.types).toBe(`./dist/${emitted[1]}.d.ts`);
+      source = path.join(sourceDirectory, emitted[1] + '.ts');
+    }
+    expect(isInside(source, sourceDirectory), `${name} ${subpath}: owning source`).toBe(true);
     expect(workspaceFiles.has(source), `${name} ${subpath}: source for export`).toBe(true);
+    expect(isInside(realpathSync(source), realpathSync(sourceDirectory)), name).toBe(true);
     packageEntries.set(subpath === '.' ? name : name + subpath.slice(1), source);
   }
 }
@@ -189,6 +200,17 @@ describe('mobile architecture boundaries', () => {
           expect(specifier, file).not.toMatch(/^expo-router(?:\/|$)/u);
           if (target) expect(isInside(target, routeRoot), file).toBe(false);
         }
+      }
+    }
+  });
+  it('limits Bunny UI to its own sources and React Native presentation dependencies', () => {
+    const allowed = ['react', 'react-native'];
+    for (const file of packageFiles.filter((file) => isInside(file, bunnyUi))) {
+      for (const specifier of imports(file)) {
+        const context = `${path.relative(repository, file)} → ${specifier}`;
+        if (allowed.includes(specifier)) continue;
+        const target = localTarget(file, specifier);
+        expect(target && isInside(target, bunnyUi), context).toBe(true);
       }
     }
   });

@@ -85,6 +85,12 @@ def check_resources(root, *, allow_qualification_markers=False):
 
 def check_urlsession_sources(mobile):
     native = mobile / "modules/application-https/ios"
+    checkout = mobile.resolve().parents[1]
+    bunny_ui = checkout / "packages/bunny-ui"
+    check(not bunny_ui.is_symlink() and bunny_ui.resolve().is_relative_to(checkout), "external-resource-link")
+    ui_sources = bunny_ui / "src"
+    check(ui_sources.is_dir(), "bunny-ui-source-tree")
+    check_resources(ui_sources)
     for root in (mobile / "src", mobile / "assets"):
         if root.exists():
             check_resources(root)
@@ -93,6 +99,7 @@ def check_urlsession_sources(mobile):
         mobile / "app.json",
         mobile / "package.json",
         mobile / "metro.config.js",
+        bunny_ui / "package.json",
     ):
         check(path.is_file() and not path.is_symlink(), "https-source-tree")
         check_resource(path)

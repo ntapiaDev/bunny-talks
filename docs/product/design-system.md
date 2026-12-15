@@ -88,7 +88,7 @@ Ne pas anticiper un éditeur général de thèmes ou une personnalisation libre 
 
 ### 3.1. Trois responsabilités
 
-L’emplacement retenu pour le design system mobile est `apps/mobile/src/design-system/`. Il privilégie des noms anglais simples et concrets, une arborescence peu profonde, la cohésion des fichiers, la réutilisation et la facilité de maintenance.
+Le design system mobile est le package privé `@bunny-talks/bunny-ui`, sous `packages/bunny-ui/`. Il privilégie des noms anglais simples et concrets, une arborescence peu profonde, la cohésion des fichiers, la réutilisation et la facilité de maintenance.
 
 Trois grands ensembles sont retenus :
 
@@ -101,7 +101,7 @@ Trois grands ensembles sont retenus :
 Organisation indicative à terme :
 
 ```text
-design-system/
+packages/bunny-ui/src/
 ├── styles/
 │   ├── colors.ts
 │   ├── typography.ts
@@ -125,7 +125,7 @@ design-system/
     └── fonts/
 ```
 
-Créer les ensembles et subdivisions au premier besoin réel. Cet exemple ne prescrit ni catalogue préalable ni arborescence vide. Le design system appartient au workspace mobile.
+Créer les ensembles et subdivisions au premier besoin réel. Le package possède les composants, styles et ressources communs. L’application mobile possède la configuration native, la localisation applicative et les préférences persistées.
 
 ### 3.2. Conventions de découpage et de nommage
 
@@ -139,7 +139,7 @@ Une subdivision doit apporter un bénéfice réel de responsabilité, compréhen
 
 Le design system fournit des capacités graphiques et des éléments d'interface indépendants du métier. Il ne dépend pas des domaines fonctionnels, de la navigation métier, de l'authentification, de la cryptographie, de la persistance ou des services réseau. Les dépendances vont des domaines et de la composition applicative vers les éléments graphiques communs, et non l'inverse.
 
-Les composants d’interface génériques relèvent de `src/design-system/interface/`, qui remplace l’emplacement `src/shared/ui/` proposé en conception. Les éléments métier restent dans leurs domaines, par exemple l’enveloppe de Lettre ou la bulle de Chat. L’apparence et les interactions génériques d’une barre commune peuvent relever du design system. L’application possède ses destinations et leur orchestration.
+Les composants d’interface génériques relèvent de `packages/bunny-ui/src/interface/`. Le mobile les consomme par l’export public du package. Les éléments métier restent dans leurs domaines, par exemple l’enveloppe de Lettre ou la bulle de Chat. L’apparence et les interactions génériques d’une barre commune peuvent relever du design system. L’application possède ses destinations et leur orchestration.
 
 Mutualiser les comportements et sémantiques réellement communs, pas la seule ressemblance visuelle. Privilégier des composants simples, composables, aux propriétés explicites, sans abstractions préventives.
 
@@ -267,6 +267,6 @@ Les orientations précédentes sont acceptées. Restent volontairement ouverts :
 - Les maquettes détaillées, variantes, états et catalogue des éléments communs.
 - Les compositions des espaces, ressources créatives et adaptations graphiques précises des modes clair et sombre.
 - Les durées, courbes et modalités d'animation, les usages haptiques précis et les budgets de performance.
-- Les bibliothèques, formats et mécanismes concrets de rendu, distribution des styles, chargement des ressources et validation graphique ; l'emplacement physique exact du design system et ses exports.
+- Les formats des ressources, leur chargement, la validation graphique et les futurs composants à exposer.
 
 Ces points seront traités selon les besoins réels des parcours, sans créer de nouvelle infrastructure par anticipation. Ils ne rouvrent pas les orientations acceptées et ne constituent pas une autorisation de commencer une réalisation, de lever un verrou technique ou de modifier le périmètre métier.
