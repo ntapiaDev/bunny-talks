@@ -4,7 +4,7 @@ Cette page présente le socle mobile implémenté et les décisions frontend de 
 
 ## Racines d'application
 
-L’entrée standard `index.ts` installe d’abord `expo-crypto.getRandomValues` comme source globale, puis enregistre `src/product/App.tsx`. L’entrée iOS Initialization réutilise actuellement ce composant minimal. Le produit et le banc Android utilisent les zones sûres publiques de `react-native-safe-area-context`. La configuration Expo active SQLCipher et SecureStore. Metro conserve la résolution ESM de `jsonc-parser`, dont l’entrée UMD omet ses modules internes du graphe.
+L’entrée standard `index.ts` installe d’abord `expo-crypto.getRandomValues` comme source globale, puis charge `expo-router/entry`. Le layout sous `src/app/` rend un `Slot`. La route `/` affiche « Bunny Talks » avec les zones sûres fournies par Router. iOS Initialization enregistre une racine neutre dans sa propre entrée. La configuration Expo active SQLCipher et SecureStore. Metro conserve la résolution ESM de `jsonc-parser`, dont l’entrée UMD omet ses modules internes du graphe.
 
 - `qualification/android/` regroupe l’entrée et la présentation Initialization, les témoins d’admission et de cycle de vie Argon2id, l’init Gradle et l’installation PowerShell. Le panneau observe le fournisseur applicatif et l’admission native. Le compagnon intercontextes sert à PV-01.
 - `qualification/ios/` regroupe les entrées Initialization et HIBP, la recette Release, l’inspection et le pilote simulateur. Les deux plateformes chargent le même hôte expérimental de `qualification/initialization/` après l’installation de l’aléa.
@@ -30,15 +30,13 @@ Identifier une source de référence pour chaque responsabilité. Distinguer pr�
 
 Les vues s’actualisent automatiquement après un changement local confirmé ou une synchronisation distante. Réconcilier selon le contrat à la reprise, au retour au premier plan et à la reconnexion, avec des abonnements ciblés et sans polling permanent. Un résultat incertain reste visible comme tel jusqu’à une observation qui le tranche. [Exigences de continuité pour la correspondance](../product/project-overview.md#108-multi-appareils-et-alertes-de-sécurité)
 
-### Entrées et vérifications prévues pour J3-A.1
+### Entrées et dépendances de J3-A.1
 
 Les qualifications conservent des entrées explicites indépendantes du routeur produit. Leurs présentations, scénarios, hôtes et fixtures restent hors du graphe JavaScript standard. Réutiliser les capacités autorisées de `src/`, les modules natifs et les packages communs selon la qualification concernée. L’emplacement d’une capacité dans `src/` ne lui confère aucun droit d’activation. Les restrictions du registre s’appliquent, notamment PV-02 à PV-05 et PV-08 à PV-10. [Registre des limites](technical-watchpoints.md)
 
-En J3-A.1, donner à l’entrée iOS Initialization une racine neutre locale à la qualification, puis retirer `src/product/App.tsx`. Adapter les contrôles de graphe aux routes découvertes automatiquement, conserver les inspections de bundles et vérifier séparément l’autolinking et les contrôles natifs. Avant d’activer un parcours entrant, vérifier les collisions de schémas avec les profils installés ensemble.
+Le plugin commun d’Expo Router désactive la route de plan du site avec `sitemap: false`. Sur iOS, il ajoute l’activité de reprise du routeur et active les options Fabric de Screens dans le Podfile. Les contrôles de graphe couvrent chaque route découverte et les cartes Hermes distinguent les entrées produit des entrées de qualification. [Installation Router](https://docs.expo.dev/router/installation/) · [Lancements ciblés et schémas](local-development.md#vérifications-quotidiennes-et-metro-initialization)
 
-### Choix à confirmer avant installation
-
-La table embarquée par Expo `58.1.3` recommande Router `~58.1.0`. Vérifier en J3-A.1 le manifeste publié de la version retenue, la résolution pnpm, l’unicité des modules natifs et les graphes de chaque entrée. J3-A.0 avait examiné Router `57.0.23` et `57.0.32` pour Expo `57.0.25`. [Table Expo 58.1.3](https://github.com/expo/expo/blob/expo%4058.1.3/packages/expo/bundledNativeModules.json) · [Revue J3-A.0](j1-b-quality-observability.md#revue-préalable-j3-a0-du-13-décembre-2026)
+Le tiroir livré avec Router `58.1.0` entraîne Gesture Handler et Reanimated, qui entraîne Worklets. Les versions déclarées dans le manifeste mobile suivent Expo SDK 58. `@react-native/metro-config` est une dépendance de développement du mobile à la version de React Native `0.88.2`, pour satisfaire le pair de Worklets sans dérive vers les outils `0.89`. Le projet charge `expo/metro-config`. L’autolinking résout les trois bibliothèques sur Android et iOS pour les profils standard et qualification. Les six cartes Hermes de J3-A.1 ne contiennent aucune source de ces trois bibliothèques. [Manifeste mobile](../../apps/mobile/package.json) · [Table Expo 58.1.3](https://github.com/expo/expo/blob/expo%4058.1.3/packages/expo/bundledNativeModules.json)
 
 Pour toute nouvelle dépendance ou décision structurante, vérifier les pratiques recommandées, la stabilité des API publiques, la maintenance, la sécurité, les performances, la compatibilité effective et le coût de remplacement. Retenir la version stable compatible qui apporte les correctifs nécessaires. Une API privée ou dépréciée exige une exception motivée et arbitrée. [Règles permanentes](../../AGENTS.md#architecture-et-implémentation)
 

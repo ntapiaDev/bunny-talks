@@ -161,12 +161,15 @@ def check_pod_settings(settings, *, crypto=False):
 
 def check_bundle_sources(sources, *, crypto=False, initialization=False):
     check(isinstance(sources, list) and all(isinstance(name, str) for name in sources), "bundle-sources-invalid")
-    sources = [name.replace("\\", "/") for name in sources]
+    sources = ["/" + name.replace("\\", "/").removeprefix("./") for name in sources]
     fixture_sources = {
         name.rsplit("/qualification/", 1)[1]
-        for name in ("/" + item for item in sources)
+        for name in sources
         if "/qualification/" in name
     }
+    if initialization or crypto:
+        check(not any("/src/app/" in name or "/expo-router/" in name for name in sources),
+              "qualification-router-js-entry")
     if initialization:
         check(fixture_sources == {
             release.INITIALIZATION_ENTRY.removeprefix("qualification/"),
@@ -175,23 +178,22 @@ def check_bundle_sources(sources, *, crypto=False, initialization=False):
             "initialization/initial-device-qualification-runtime.ts",
             "initialization/initial-device-qualification-diagnostics.ts",
         }, "initialization-js-entry")
-        check(all(any(name.endswith("/" + suffix) or name == suffix for name in sources)
-                  for suffix in ("src/product/App.tsx", "src/vault/bootstrap/initial-device-application.ts")),
+        check(any(name.endswith("/src/vault/bootstrap/initial-device-application.ts") for name in sources),
               "initialization-product-sources")
         return
     if crypto:
         check(
             fixture_sources == CRYPTO_SOURCES
-            and not any(name.endswith("src/product/App.tsx")
-                        or any(marker.decode() in name for marker in CRYPTO_QUALIFICATION_MARKERS)
+            and not any(any(marker.decode() in name for marker in CRYPTO_QUALIFICATION_MARKERS)
                         for name in sources),
             "laboratory-js-entry",
         )
         return
-    check(any(name in ("index.ts", "./index.ts") or ("/" + name).endswith("/apps/mobile/index.ts")
-              for name in sources)
-          and any(name.endswith("src/product/App.tsx") for name in sources), "standard-js-entry")
-    check(not any("/qualification/" in "/" + name for name in sources), "qualification-js-entry")
+    check(any(name == "/index.ts" or name.endswith("/apps/mobile/index.ts") for name in sources)
+          and all(any(name.endswith(suffix) for name in sources)
+                  for suffix in ("/expo-router/entry.js", "/src/app/_layout.tsx", "/src/app/index.tsx")),
+          "standard-js-entry")
+    check(not fixture_sources, "qualification-js-entry")
     check(not any(any(marker.decode() in name for marker in CRYPTO_QUALIFICATION_MARKERS)
                   for name in sources), "crypto-qualification-js-entry")
 

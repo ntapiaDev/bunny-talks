@@ -1,4 +1,6 @@
-# J3-A.0 — Qualification différentielle Android Expo 58
+# Qualifications Android Expo 58
+
+## J3-A.0 — Qualification différentielle
 
 Campagne locale du 14 décembre 2026 autorisée sur une instance jetable de l’AVD de qualification, avec données exclusivement synthétiques. Révision productrice commune `3eea4872f106a643518d4bd791bea830c816369b`. La comparaison directe avec la révision revue `93b4d1cd900412995dcca526479b12fd25d64a17` et les sources locales contrôlées confirme la compatibilité des entrées Android. Le patch ajouté concerne le podspec Apple. Le lockfile répercute son empreinte et les autres écarts de l’arbre publié concernent le pilote iOS et la documentation.
 
@@ -61,3 +63,52 @@ Le profil de qualification a été recréé et migré par les commandes gardées
 Le SHA-256 du relevé normalisé des chemins, types et empreintes SQLite vaut `95474243da74cd89f2cb8108620177bd84620c0de7373f70d4ab035ff65bb8de` avant et après. Le SHA-256 de la sortie brute de l’oracle SQL vaut `5b1484e9685aeff926f9bd848768ca9725dba2457a1caab370fc7c43306dc0e2` pour les deux relevés. La preuve partielle couvre l’arbre SQLite restant, les lignes SQL sélectionnées et le trafic arrivé au récepteur. Les écritures Keystore, les émissions hors de ce périmètre, les restaurations effectives, les appareils physiques, HIBP Android indépendant et les garanties Argon2 hors des scénarios acceptés restent hors qualification de cette reprise.
 
 Le récepteur et son SMTP, PostgreSQL, l’émulateur et le serveur ADB détenus ont été arrêtés. Les ports WSL du banc sont libres. Les répertoires temporaires Linux et Windows, les copies d’APK et les relevés privés ont été supprimés. Le volume de qualification recréé est conservé avec les seules données synthétiques de la campagne. La configuration privée, les certificats, les sorties préparées, `.tmp/workspace.lock` et `.tmp/workspace-ready` sont conservés.
+
+## J3-A.1 — Android Standard Debug
+
+Passage local du 15 décembre 2026 sur la révision productrice `3b002e22634207e995fefa9b6ea696d58d16ef74`. Le lockfile producteur a pour SHA-256 `7f2d4b73b00e1930e28d0909e6624ba8983f0ba9ac2bdaaf4809d75a96887bb0`. La recette maintenue a compilé une seule fois le profil `standard` Debug x86_64 avec un worker Gradle. La revue indépendante est favorable au passage fonctionnel. L’acceptation définitive et la clôture du jalon restent soumises au développeur.
+
+### Candidate et observation
+
+- **Outils.** Node `24.24.0`, pnpm `10.34.10`, JDK `17.0.21.1`, Gradle `9.4.1`, AGP `9.2.1`, Kotlin effectif `2.2.10`, NDK `27.1.12297006` et CMake `3.22.1`. Le SDK Linux WSL fournit la plateforme `android-37.0` et Build Tools `37.0.0`. L’APK déclare `compileSdk 37`, `targetSdk 36` et `minSdk 24`. Le SDK Windows fournit à `Pixel_8` son image Android API 37 x86_64.
+- **Socle.** Expo `58.1.3`, React Native `0.88.2`, React `19.3.0`, Expo Router `58.1.0`, Expo CLI `58.1.25`, Expo Dev Client `58.0.23` et Dev Launcher `58.1.1`. Metro sert le bundle de développement Hermes sur `8082`. [Versions mobiles](../../../../apps/mobile/package.json)
+- **Identité.** `fr.bunnytalks.mobile`, version `0.1.0`, code 1, profil `standard`. SHA-256 APK `0bfae3e2dbc13fdc64003efbbf2bcfaa8d816ce8a58349cfa940e35b8926bc15`. Signature APK v2 valide, certificat `CN=Android Debug`, SHA-256 `fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c`. L’APK et son `report.json` sont dans le sous-répertoire `standard-<sha256>` du cache Android prévu. L’installateur a confirmé la même empreinte sur les octets relus sur `Pixel_8`. [Recette de publication et d’installation](../../local-development.md#construire-un-apk-android)
+
+| Observation                | Verdict et témoin                                                                                                                                                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Compilation et inspection  | `PASS`. Gradle en 12 min 41 s, 505 tâches exécutées. Recette complète avec inspection et publication en 12 min 52 s. APK Debug x86_64 sans bundle embarqué ni configuration HTTPS de qualification. Les DEX contiennent les classes d’Expo Router, Linking, Status Bar, Screens, Gesture Handler, Reanimated et Worklets. |
+| Installation               | `PASS`. Remplacement du seul paquet standard dont le signataire a été vérifié avant l’installation. Empreinte du binaire installé identique à la candidate publiée.                                                                                                                                                       |
+| Démarrage et zones sûres   | `PASS`. Expo Dev Launcher a demandé `ACCESS_LOCAL_NETWORK`, accordée au client Debug pour Metro. Chargement de `apps/mobile/index.ts` avec `src/app` comme racine des routes. Le texte « Bunny Talks » commence à y=132 px, à la limite inférieure de l’inset de la barre d’état.                                         |
+| Cycle de vie et navigation | `PASS`. Retour au premier plan sur le même PID, fermeture et réouverture sur un autre PID. Ouvertures ciblées de `/` et d’un chemin inconnu. L’écran `Unmatched Route` est affiché et Retour ramène à la racine. Le schéma non ciblé en présence de plusieurs profils reste `NOT_RUN`.                                    |
+| Fast Refresh               | `PASS`. Affichage du libellé provisoire puis du libellé d’origine, avec le même PID et la même activité. `src/app/index.tsx` restauré octet pour octet, SHA-256 `8ef459c2ebaa12f4a7f4137661c184037c21060bb4aa5d7dc38043d120b85a37`.                                                                                       |
+
+Au second démarrage à froid, `am start -W` mesure un `TotalTime` de 3,010 s pour l’activité. Le libellé a été confirmé en 12,277 s, interrogation de l’interface comprise. Le premier bundling de l’entrée Android enregistré par Metro dure 27,088 s et le bundling enregistré à la réouverture dure 119 ms. Une lecture de `dumpsys meminfo -s` après la réouverture donne 275 738 Kio de PSS, soit environ 269 Mio. Ces valeurs décrivent une observation Debug avec Metro sur émulateur.
+
+### Réserves de démarrage
+
+**Dev Launcher.** La trace rapporte `Failed to hide splash screen`, suivi de `ClassNotFoundException: expo.modules.splashscreen.SplashScreenManager` dans `DevLauncherController$Companion.initialize$expo_dev_launcher_debug`, ligne 518. C’est la ligne du `Class.forName` dans Dev Launcher `58.1.1`. Le `catch` de la ligne 524 journalise l’exception à la ligne suivante et l’initialisation du contrôleur se poursuit à partir de la ligne 528. `expo-splash-screen` est absent du lockfile. La trace apparaît au lancement et à la réouverture, avec affichage et scénarios fonctionnels, sans effet bloquant observé. L’intégration éventuelle du module relève du travail sur l’écran de démarrage de Bunny UI. [Distribution de Dev Launcher 58.1.1](https://www.npmjs.com/package/expo-dev-launcher/v/58.1.1)
+
+**Manifeste Metro.** Le journal contient le message `Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.` Expo CLI `58.1.25` l’émet dans le `catch` de `resolveManifestAssets` dans `start/server/middleware/resolveAssets.js`. Cette étape attend le schéma de configuration avant de résoudre les URL des ressources. Le serveur de développement appelle cette étape sans le mode strict et poursuit la génération du manifeste. La commande maintenue fixe `EXPO_OFFLINE=1`. Dans le client REST Expo, un appel réseau qui atteint `wrapFetchWithOffline` reçoit alors un signal déjà annulé. Une lecture du schéma sans réponse exploitable en cache est une explication cohérente. Le journal ne donne ni pile pour cette annulation, ni état du cache au moment de la requête, ni durée de la résolution. Les avertissements apparaissent avant des chargements réussis. Leur contribution aux temps observés reste indéterminée. [Distribution d’Expo CLI 58.1.25](https://www.npmjs.com/package/@expo/cli/v/58.1.25) · [Commande Metro](../../../../scripts/workspace.sh)
+
+### Taille de l’APK
+
+Les deux APK comparés sont Standard Debug x86_64, avec le même paquet, la même version, le même signataire et un bundle servi par Metro. L’ancien `standard.apk` a pour SHA-256 `46f3e65eb0580f95414ab41d315f2440d5c9f9adf5de4021e6517bc2ba4faa35` et déclare `compileSdk 36`. Cette comparaison porte sur les fichiers existants. La révision productrice de l’ancien APK n’est pas attestée ici, et le changement de socle empêche d’isoler tout l’écart comme un coût de Router.
+
+| Poste                                  | Ancien APK, octets ZIP | Nouvel APK, octets ZIP |       Écart ZIP | Écart décompressé |
+| -------------------------------------- | ---------------------: | ---------------------: | --------------: | ----------------: |
+| Bibliothèques natives                  |             47 614 376 |             73 905 160 |     +26 290 784 |       +26 290 784 |
+| DEX                                    |             19 174 138 |             20 269 303 |      +1 095 165 |        +3 057 128 |
+| Ressources, assets et manifeste        |              4 147 179 |              4 168 659 |         +21 480 |           +49 457 |
+| Autres entrées                         |                169 836 |                169 922 |             +86 |               +97 |
+| Structure ZIP, alignement et signature |                374 485 |                438 555 |         +64 070 |                 — |
+| **APK**                                |         **71 480 014** |         **98 951 599** | **+27 471 585** |                 — |
+
+- **Nouvelles bibliothèques.** +22 295 392 octets ZIP. Reanimated ajoute 8 976 520 octets et Worklets 5 289 824. Screens ajoute 4 225 568 octets et Gesture Handler 1 704 752 lorsque les bibliothèques Codegen correspondantes sont incluses. Le reste provient de bibliothèques Expo Modules et du Codegen de Safe Area. Les bibliothèques natives de ces deux APK sont stockées sans compression.
+- **Bibliothèques déjà présentes.** +3 995 392 octets nets. Les principaux écarts sont `libappmodules.so` (+2 931 528), `libreactnative.so` (+604 600), `libhermesvm.so` (+315 384), `libnative-filters.so` (+240 256) et `libexpo-sqlite.so` (−237 680).
+- **Attribution à Router.** Le nouveau DEX contient `ExpoRouterModule`. L’inventaire ZIP ne fournit aucune bibliothèque dédiée à Router. Les DEX et bibliothèques partagées mêlent plusieurs dépendances. Les APK ne permettent pas de chiffrer isolément la part compressée de Router, ni de répartir précisément l’écart DEX entre les modules.
+
+### État final et suite
+
+Metro et l’instance `Pixel_8` sont arrêtés. La redirection ADB créée pour la campagne a été retirée. L’installation standard est conservée sur `Pixel_8`. Le projet Android temporairement généré dans le checkout dédié a été retiré après l’inspection. Le checkout, son installation privée, les caches, les sorties réutilisables et les verrous restent disponibles. Le projet Android du checkout quotidien et son témoin de préparation sont conservés. Le relevé ci-dessus consolide les preuves utiles de la campagne.
+
+Android Standard Release et iOS standard restent `NOT_RUN`. Le report proposé vise le premier état significatif de Bunny UI sur les deux plateformes, sous réserve d’une validation indépendante et de la couverture, sur les binaires Release, du démarrage, du premier plan, des zones sûres, du graphe embarqué, des schémas et de la navigation. Les autorisations de build restent distinctes. Le client Debug pourra servir à J3-A.2 après acceptation. [Périmètre des candidates standard](../../mobile-qualification-prerequisites.md#preuves-mutualisables-et-limites)

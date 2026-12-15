@@ -10,6 +10,7 @@ const packages = path.join(repository, 'packages');
 const entry = path.join(mobile, 'index.ts');
 const api = path.join(repository, 'apps/api');
 const sourceRoot = path.join(mobile, 'src');
+const routeRoot = path.join(sourceRoot, 'app');
 const bootstrapDirectory = path.join(sourceRoot, 'vault', 'bootstrap');
 const bootstrapFacade = path.join(bootstrapDirectory, 'initial-device-application.ts');
 const bootstrapRuntime = path.join(bootstrapDirectory, 'expo-bootstrap-runtime.ts');
@@ -180,9 +181,15 @@ describe('mobile architecture boundaries', () => {
       }
     }
   });
-  it('keeps mobile and qualification imports out of the API and resolves their local targets', () => {
+  it('resolves local imports and keeps qualification independent of the product router', () => {
     for (const file of [...workspaceFiles, ...qualificationFiles]) {
-      for (const specifier of imports(file)) localTarget(file, specifier);
+      for (const specifier of imports(file)) {
+        const target = localTarget(file, specifier);
+        if (qualificationFiles.has(file)) {
+          expect(specifier, file).not.toMatch(/^expo-router(?:\/|$)/u);
+          if (target) expect(isInside(target, routeRoot), file).toBe(false);
+        }
+      }
     }
   });
   it('reserves native Argon2id for the shared provider and synthetic admission probe', () => {
@@ -258,11 +265,7 @@ describe('mobile architecture boundaries', () => {
     }
   });
   it('installs native randomness before loading the application', () => {
-    expect(imports(entry)).toEqual([
-      './src/shared/crypto/random-provider',
-      'expo',
-      './src/product/App',
-    ]);
+    expect(imports(entry)).toEqual(['./src/shared/crypto/random-provider', 'expo-router/entry']);
     expect(imports(path.join(qualification, 'ios/initialization-entry.tsx'), false)[0]).toBe(
       '../../src/shared/crypto/random-provider',
     );
@@ -408,6 +411,7 @@ describe('mobile architecture boundaries', () => {
       }
     }
     visitProduct(entry);
+    for (const route of files(routeRoot)) visitProduct(route);
   });
   it.each([
     ['initialization', ['./initialization/InitializationApp']],

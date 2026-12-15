@@ -1,10 +1,9 @@
 import '../../src/shared/crypto/random-provider';
 import { registerRootComponent } from 'expo';
 import { Settings } from 'react-native';
-import App from '../../src/product/App';
 
 const phase: unknown = Settings.get('BunnyInitializationPhase');
-registerRootComponent(App);
+registerRootComponent(() => null);
 
 if (phase !== undefined) {
   void import('./initialization')

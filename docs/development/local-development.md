@@ -33,6 +33,8 @@ Les commandes internes `build`, `prisma:generate`, `start` et les suites pnpm fi
 
 `pnpm dev:metro --initialization` ouvre Expo sur 8083 en boucle locale avec le profil Initialization HTTPS. Fast Refresh s’applique aux sources mobiles sur le client compatible. Les modifications ordinaires des sources mobiles ne nécessitent aucune préparation des packages. Arrêter Metro par `Ctrl+C` avant de reconstruire les sorties partagées.
 
+Les profils générés Android et iOS partagent les schémas `bunnytalks` et `exp+bunny-talks`. Lorsque plusieurs profils cohabitent, cibler l’activité ou l’identifiant d’application dans les recettes de lancement. Les ports Metro distincts séparent les serveurs. La résolution d’une URI non ciblée sur des installations coexistantes reste à observer avant tout parcours entrant métier.
+
 ## Validation générale et PostgreSQL
 
 Privilégier les suites ciblées au quotidien et les workflows hébergés pour les campagnes exhaustives. Pour un passage exceptionnel local, le développeur prépare un checkout propre et distinct, avec `pnpm install --frozen-lockfile --ignore-scripts`, les prérequis du workflow correspondant et aucun fichier `.env` local. Résoudre le moteur Prisma dans ce checkout avec `pnpm --filter @bunny-talks/api exec prisma --version` avant la campagne. `pnpm check all` et `pnpm check postgres` exécutent les mêmes phases en local et dans les workflows. Elles compilent dans le checkout préparé.
@@ -106,7 +108,7 @@ Après revue et autorisation, le développeur enregistre le même [workflow Andr
 
 Pour `initialization-https`, renseigner la variable Actions `ANDROID_INITIALIZATION_CA_PEM` avec le seul certificat public de la CA utilisée par le récepteur local. Avant installation, rapprocher `caSha256` dans le relevé de l’empreinte obtenue localement avec `openssl x509 -in ca.pem -noout -fingerprint -sha256`. La recette hébergée utilise un worker Gradle et un budget initial de 30 minutes.
 
-Télécharger `app.apk` et `report.json` depuis l’artefact privé identifié par le profil, le SHA source et le run. Récupérer le SHA-256 de l’APK dans le journal producteur pour `-ExpectedSha256`. Avant une mise à jour, comparer le signataire à celui de l’APK installé et suivre les contrôles de remplacement ci-dessous. Les signatures Debug sont réservées au développement et à la qualification. Récupérer la candidate dans les sept jours et les diagnostics d’échec dans la journée. [Installation sur l’AVD de qualification](#qualification-windows-sur-un-avd-dédié)
+Télécharger `app.apk` et `report.json` depuis l’artefact privé identifié par le profil, le SHA source et le run. Récupérer le SHA-256 de l’APK dans le journal producteur pour `-ExpectedSha256`. Avant une mise à jour, comparer le signataire à celui de l’APK installé et suivre les contrôles de remplacement ci-dessous. Les signatures Debug sont réservées au développement et à la qualification. Récupérer la candidate dans les sept jours et les diagnostics d’échec dans la journée. [Installation sur un AVD temporaire](#qualification-windows-sur-un-avd-temporaire)
 
 ## Installer et lancer depuis PowerShell Windows
 
@@ -150,19 +152,19 @@ Pour comparer l’APK en place après une installation incertaine, relever le ch
 
 Une redirection existante vers un autre port doit rester en place jusqu’à décision de son propriétaire. Pour libérer une règle détenue, revérifier l’AVD, le transport et `reverse --list`, puis utiliser `reverse --remove tcp:8082` sur le même transport. L’écoute ADB reverse peut être ouverte sur toutes les interfaces de l’AVD. Cette limite est acceptée sur l’AVD de développement dédié sans données réelles. [Écoute AOSP](https://android.googlesource.com/platform/packages/modules/adb/+/f4965b77c694689c08855076eaf983c8e88646f9/socket_spec.cpp#343) · [Clôture WSL](milestone-history.md#j2-bis--acceptations)
 
-### Qualification Windows sur un AVD dédié
+### Qualification Windows sur un AVD temporaire
 
-Pour un scénario qui modifie l’état local, démarrer une instance jetable de `Bunny_Talks_Qualification_API_37`. En E2, la déclaration de cet AVD pointait vers le dossier persistant `Pixel_8_2.avd`. Avec la déclaration d’origine, `-datadir` seul a laissé démarrer l’AVD avec les utilisateurs et paquets existants. La qualification a repris avec une déclaration distincte qui pointe vers un dossier temporaire contenant uniquement une copie de `config.ini` au premier démarrage. [Répertoires Android](https://developer.android.com/tools/variables)
+`Pixel_8` est le seul AVD permanent. Pour une qualification qui requiert une installation vierge, créer une instance au nom unique à partir de sa configuration et de la même image système. Créer une déclaration distincte dans un répertoire temporaire et copier uniquement `config.ini` dans le dossier de données de l’instance. Les images de données, la carte SD et les snapshots du Pixel 8 restent dans son dossier d’origine. En E2, la déclaration persistante combinée à `-datadir` seul avait laissé démarrer l’AVD avec les utilisateurs et paquets existants. [Répertoires Android](https://developer.android.com/tools/variables)
 
-Confirmer que l’AVD d’origine est arrêté. Dans PowerShell Windows, utiliser le répertoire d’enregistrement des AVD de l’installation locale dans `$Registry` et le même SDK que `$Adb`.
+Confirmer que `Pixel_8` est arrêté. Dans PowerShell Windows, adapter `$Registry` au répertoire qui contient `Pixel_8.ini` et utiliser le même SDK Windows que `$Adb`. Avant de lancer la recette, vérifier que le `config.ini` source ne désigne aucun fichier de données inscriptible du Pixel 8, par exemple via `sdcard.path` ou un chemin d’image de données.
 
 ```powershell
-$Name = 'Bunny_Talks_Qualification_API_37'
 $Registry = Join-Path $env:USERPROFILE '.android\avd'
-$SourceIni = Get-Content -LiteralPath (Join-Path $Registry "$Name.ini") -Encoding UTF8 -ErrorAction Stop
+$SourceIni = Get-Content -LiteralPath (Join-Path $Registry 'Pixel_8.ini') -Encoding UTF8 -ErrorAction Stop
 $SourceData = ($SourceIni -like 'path=*') -replace '^path=', ''
 $Target = $SourceIni -like 'target=*'
-$RunAvd = Join-Path $env:TEMP ('BunnyE2-' + [guid]::NewGuid().ToString('N'))
+$Name = 'Bunny_Qualification_' + [guid]::NewGuid().ToString('N')
+$RunAvd = Join-Path $env:TEMP $Name
 $Data = Join-Path $RunAvd "$Name.avd"
 New-Item -ItemType Directory -Path $Data -ErrorAction Stop | Out-Null
 Copy-Item -LiteralPath (Join-Path $SourceData 'config.ini') -Destination $Data -ErrorAction Stop
@@ -179,12 +181,12 @@ try {
 }
 ```
 
-Avant toute installation, vérifier dans les sorties `-verbose` et les fichiers générés que les images de données utilisées sont sous `$Data`. Relever le serial et le transport réels avec `devices -l`, puis confirmer le nom avec `emu avd name` sur ce serial. Sur ce transport, attendre `getprop sys.boot_completed` à `1`, vérifier API 37 et ABI `x86_64`, puis contrôler avec `pm list users` et `pm list packages --user 0 fr.bunnytalks.mobile` que seul l’utilisateur 0 existe et qu’aucun des deux paquets Bunny Talks n’est présent. Arrêter cette instance en cas d’écart. En fin de passage, arrêter l’instance détenue sur son serial et confirmer sa sortie avant de supprimer le seul `$RunAvd`. [Options du démarrage](https://developer.android.com/studio/run/emulator-commandline)
+Avant toute installation, vérifier dans les sorties `-verbose` et les fichiers générés que les images de données utilisées sont sous `$Data`. Relever le serial et le transport réels avec `devices -l`, puis vérifier que `emu avd name` sur ce serial renvoie `$Name`. Sur ce transport, attendre `getprop sys.boot_completed` à `1`, vérifier API 37 et ABI `x86_64`, puis contrôler avec `pm list users` et `pm list packages --user 0 fr.bunnytalks.mobile` que seul l’utilisateur 0 existe et qu’aucun paquet Bunny Talks n’est présent. Arrêter cette instance en cas d’écart. En fin de passage, arrêter l’instance détenue sur son serial et confirmer sa sortie avant de supprimer le seul `$RunAvd`. [Options du démarrage](https://developer.android.com/studio/run/emulator-commandline)
 
 Contrôler la provenance, le signataire de la candidate et son SHA-256 par recoupement indépendant. Sur un AVD persistant, Android partage le binaire du paquet entre les utilisateurs. Pour une mise à jour autorisée, vérifier la portée et le signataire déjà installé, puis ajouter `-Replace -PreviousSha256 $PreviousSha` avec l’empreinte attestée de l’APK en place.
 
 ```powershell
-$Installed = & $Installer -AdbPath $Adb -Serial $Serial -Avd Bunny_Talks_Qualification_API_37 -Api 37 `
+$Installed = & $Installer -AdbPath $Adb -Serial $Serial -Avd $Name -Api 37 `
     -Profile initialization-https -Qualification -Apk $Apk -BuildInfo $BuildInfo -ExpectedSha256 $CandidateSha
 if ($LASTEXITCODE -ne 0) { throw 'Vérifier l’état installé avant de poursuivre.' }
 $Transport = $Installed.Transport

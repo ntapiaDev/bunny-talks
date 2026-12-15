@@ -24,7 +24,13 @@
           "useSQLCipher": true
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-router",
+        {
+          "sitemap": false
+        }
+      ]
     ]
   }
 }

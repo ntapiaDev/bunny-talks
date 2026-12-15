@@ -59,6 +59,7 @@ it('resolves the standard Expo identity, minimum iOS and ATS settings', () => {
   expect(config.scheme).toBe('bunnytalks');
   expect(config.sdkVersion).toBe('58.0.0');
   expect(config.extra?.eas?.projectId).toBeUndefined();
+  expect(config.extra?.router?.sitemap).toBe(false);
   expect(config.ios.bundleIdentifier).toBe('fr.bunnytalks.mobile');
   expect(config.android.package).toBe('fr.bunnytalks.mobile');
   expect(ios.podfileProperties).toMatchObject({
@@ -66,6 +67,9 @@ it('resolves the standard Expo identity, minimum iOS and ATS settings', () => {
     'expo.sqlite.useSQLCipher': 'true',
   });
   expect(ios.infoPlist.BunnyApplicationHttpsOrigin).toBeUndefined();
+  expect(ios.infoPlist.NSUserActivityTypes).toContain(
+    '$(PRODUCT_BUNDLE_IDENTIFIER).expo.index_route',
+  );
   expect(ios.infoPlist.NSAppTransportSecurity).toEqual({ NSAllowsArbitraryLoads: false });
   expect(JSON.stringify(config.plugins)).not.toContain('qualification');
 });
@@ -96,6 +100,7 @@ it('resolves a dedicated iOS Initialization origin', () => {
   });
   const plist = config._internal.modResults.ios.infoPlist;
   expect(config.ios.bundleIdentifier).toBe('fr.bunnytalks.mobile.cryptoinitialization');
+  expect(plist.NSUserActivityTypes).toContain('$(PRODUCT_BUNDLE_IDENTIFIER).expo.index_route');
   expect(plist.BunnyApplicationHttpsOrigin).toBe('https://localhost:30443');
   expect(plist.NSAppTransportSecurity).toEqual({ NSAllowsArbitraryLoads: false });
   vi.stubEnv('BUNNY_IOS_INITIALIZATION', '1');

@@ -16,6 +16,13 @@ spec = importlib.util.spec_from_file_location("inspection", script)
 inspection = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(inspection)
 
+STANDARD_SOURCES = [
+    "apps/mobile/index.ts",
+    "node_modules/expo-router/entry.js",
+    "apps/mobile/src/app/_layout.tsx",
+    "apps/mobile/src/app/index.tsx",
+]
+
 
 def release_fixture(root):
     material = root / "inspection"
@@ -44,7 +51,7 @@ def release_fixture(root):
         }},
     ]))
     sources = material / "bundle-sources.json"
-    sources.write_text(json.dumps(["apps/mobile/index.ts", "apps/mobile/src/product/App.tsx"]))
+    sources.write_text(json.dumps(STANDARD_SOURCES))
     return app, material, settings, sources
 
 
@@ -204,10 +211,20 @@ class StandardInspectionTest(unittest.TestCase):
             inspection.check_pod_settings(settings)
 
     def test_refuses_qualification_bundle_sources(self):
-        sources = ["apps/mobile/index.ts", "apps/mobile/src/product/App.tsx"]
-        inspection.check_bundle_sources(sources)
+        inspection.check_bundle_sources(STANDARD_SOURCES)
+        for source in STANDARD_SOURCES:
+            with self.subTest(source=source), self.assertRaisesRegex(inspection.CheckFailed, "standard-js-entry"):
+                inspection.check_bundle_sources([item for item in STANDARD_SOURCES if item != source])
         with self.assertRaisesRegex(inspection.CheckFailed, "qualification-js-entry"):
-            inspection.check_bundle_sources(sources + ["apps/mobile/qualification/android/initialization-entry.tsx"])
+            inspection.check_bundle_sources(STANDARD_SOURCES + ["apps/mobile/qualification/android/initialization-entry.tsx"])
+
+    def test_refuses_router_sources_in_qualification_bundles(self):
+        for flag in ("crypto", "initialization"):
+            for source in STANDARD_SOURCES[1:]:
+                with self.subTest(flag=flag, source=source), self.assertRaisesRegex(
+                    inspection.CheckFailed, "qualification-router-js-entry"
+                ):
+                    inspection.check_bundle_sources([source], **{flag: True})
 
     def test_refuses_crypto_qualification_sources(self):
         for marker in (
@@ -215,12 +232,12 @@ class StandardInspectionTest(unittest.TestCase):
             "packages/crypto/backup/tests/fixtures/account-vault-v1.json",
         ):
             with self.subTest(marker=marker), self.assertRaisesRegex(inspection.CheckFailed, "crypto-qualification-js-entry"):
-                inspection.check_bundle_sources(["apps/mobile/index.ts", "apps/mobile/src/product/App.tsx", marker])
+                inspection.check_bundle_sources(STANDARD_SOURCES + [marker])
 
     def test_crypto_bundle_allowlist_keeps_product_and_https_entries_out(self):
         required = ["apps/mobile/qualification/" + name for name in sorted(inspection.CRYPTO_SOURCES)]
         inspection.check_bundle_sources(required, crypto=True)
-        for sources in (required[1:], required + ["apps/mobile/src/product/App.tsx"],
+        for sources in (required[1:],
                         required + ["apps/mobile/qualification/android/crypto/diagnostics.ts"],
                         required + ["packages/crypto/backup/tests/fixtures/account-vault-v1.json"],
                         required + ["apps/mobile/qualification/ios/initialization-entry.tsx"]):

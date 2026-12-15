@@ -1,4 +1,4 @@
-# Pilotage courant — J3-A.0 clos
+# Pilotage courant — J3-A.1 clos
 
 J1, J2 et J2 bis sont définitivement clos. Le développeur confirme la fusion de la PR #2 dans `main` et la référence technique interne `v0.1.0` sur le commit de fusion `cddda20677d31927027396071c28f189eedbb3d1`. Les preuves historiques gardent leurs verdicts et leur portée. [Clôture de J2 bis](milestone-history.md#clôture-définitive-de-j2-bis) · [Bilan des preuves](milestone-history.md#e4-et-bilan-de-j2-bis) · [Conservation des audits](../audits/README.md)
 
@@ -10,4 +10,8 @@ J1, J2 et J2 bis sont définitivement clos. Le développeur confirme la fusion d
 
 **Échéance migrations.** Consolider les migrations avant la première bêta avec données à conserver, avec preuve d’équivalence du schéma PostgreSQL effectif. [Feuille de route](../product/roadmap.md#j13--qualification-finale-et-publication-v1)
 
-**Prochaine étape.** J3-A.1 prévoit l’intégration d’Expo Router et la qualification des candidates standard. Son engagement attend une autorisation distincte du développeur. [Découpage de J3](../product/roadmap.md#j3--première-application-et-création-de-compte)
+**J3-A.1 est définitivement clos.** Le développeur accepte l’intégration d’Expo Router 58.1.0, les vérifications hors compilation native, le passage Android Standard Debug et le checkout dédié après revue indépendante finale favorable sur `2c5b7458ca0356ed56dc08a5a3c4a1cea9a8625d`. Le client installé sur `Pixel_8` est accepté pour le développement de J3-A.2. [Clôture et réserves](milestone-history.md#clôture-définitive-de-j3-a1) · [Relevé Android Standard Debug](evidence/android-sdk58/README.md#j3-a1--android-standard-debug)
+
+**Qualifications différées.** Android Standard Release et iOS standard restent `NOT_RUN`. Leur report au premier état significatif de Bunny UI est accepté, avec les garanties initiales, une autorisation distincte pour les builds et une revue indépendante. Les restrictions d’activation et les réserves historiques demeurent applicables. [Portée du report](milestone-history.md#clôture-définitive-de-j3-a1)
+
+**Prochaine étape.** J3-A.2 couvre Bunny UI, le thème et la localisation. Son engagement attend une autorisation distincte du développeur. [Découpage de J3](../product/roadmap.md#j3--première-application-et-création-de-compte)
