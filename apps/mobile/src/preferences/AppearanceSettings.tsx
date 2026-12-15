@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { FeedbackBanner, radii, spacing, useTheme } from '@bunny-talks/bunny-ui';
+import { FeedbackBanner, radii, spacing, typography, useTheme } from '@bunny-talks/bunny-ui';
 import { useAppearanceSettings } from './AppearanceProvider';
 
 const choices = [
@@ -14,12 +14,12 @@ export function AppearanceSettings() {
 
   return (
     <View style={[styles.group, { backgroundColor: colors.surface }]}>
-      <Text role="heading" style={[styles.label, { color: colors.text }]}>
+      <Text role="heading" style={[typography.sectionHeading, { color: colors.text }]}>
         Appearance
       </Text>
       {preference === null ? (
         <>
-          <Text style={{ color: colors.textSecondary }}>
+          <Text style={[typography.body, { color: colors.textSecondary }]}>
             Saved appearance is unavailable. The system appearance is active temporarily.
           </Text>
           <SettingButton label="Retry" onPress={retry} />
@@ -69,7 +69,11 @@ function SettingButton({
       style={[styles.button, { backgroundColor: selected ? colors.primary : colors.surfaceMuted }]}
     >
       <Text
-        style={[selected && styles.label, { color: selected ? colors.onPrimary : colors.text }]}
+        style={[
+          selected === undefined ? typography.button : typography.label,
+          selected && typography.selectedLabel,
+          { color: selected ? colors.onPrimary : colors.text },
+        ]}
       >
         {label}
       </Text>
@@ -80,5 +84,4 @@ function SettingButton({
 const styles = StyleSheet.create({
   group: { gap: spacing.sm, padding: spacing.md, borderRadius: radii.md },
   button: { minHeight: 48, justifyContent: 'center', padding: spacing.md, borderRadius: radii.sm },
-  label: { fontWeight: '600' },
 });

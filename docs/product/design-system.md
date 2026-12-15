@@ -173,7 +173,18 @@ Les espacements de `xs` à `xxl` valent 4, 8, 12, 16, 24 et 32. Les arrondis de 
 
 Conserver des sources graphiques originales et réutilisables, ainsi que les informations nécessaires à leur maintenance et à leurs droits d'utilisation. Privilégier une source vectorielle pour le logo et des icônes cohérentes. Le choix du format des illustrations dépend de leur complexité, du rendu, du poids, du coût de décodage, de la mémoire et de leur fréquence d'utilisation. Ne pas imposer le SVG aux illustrations complexes si un format matriciel optimisé est plus approprié.
 
-Limiter les ressources et variantes de polices nécessaires à l'interface générale. Une police principale soigneusement choisie, éventuellement complétée par une police identitaire, est l'orientation initiale ; les ressources créatives des Lettres et Petits mots restent distinctes. Les familles et variantes exactes ne sont pas arrêtées.
+Nunito donne leur identité aux titres, actions et libellés courts. Nunito Sans sert aux textes courants, descriptions, messages et métadonnées. Les styles réutilisables et partagés entre les deux apparences sont définis dans [`typography.ts`](../../packages/bunny-ui/src/styles/typography.ts). Les textes conservent l’agrandissement natif. Les polices créatives des Lettres et Petits mots restent distinctes.
+
+Bunny UI possède quatre fichiers TTF statiques et leurs licences SIL OFL 1.1 originales sous [`src/assets/fonts/`](../../packages/bunny-ui/src/assets/fonts/). Les fichiers sont repris tels quels des distributions officielles.
+
+| Fichier                   | Version | Taille en octets | Distribution                                                                                                                                 |
+| ------------------------- | ------- | ---------------: | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Nunito-SemiBold.ttf`     | 3.601   |          154 524 | [Google Fonts, révision `57661967`](https://github.com/google/fonts/tree/57661967c8617c151bfbb804945cf64b21d5dad6/ofl/nunito)                |
+| `Nunito-Bold.ttf`         | 3.601   |          154 140 | [Google Fonts, révision `57661967`](https://github.com/google/fonts/tree/57661967c8617c151bfbb804945cf64b21d5dad6/ofl/nunito)                |
+| `NunitoSans-Regular.ttf`  | 3.101   |          141 600 | [Projet Nunito Sans, révision `058bd7a2`](https://github.com/googlefonts/NunitoSans/tree/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf) |
+| `NunitoSans-SemiBold.ttf` | 3.101   |          142 424 | [Projet Nunito Sans, révision `058bd7a2`](https://github.com/googlefonts/NunitoSans/tree/058bd7a2f33d6ad5ef1df985b3db403622016a8c/fonts/ttf) |
+
+Les quatre variantes totalisent 592 688 octets bruts. Les fichiers variables officiels comparés totalisent 848 172 octets à la [révision Google Fonts `8b0a1d0f`](https://github.com/google/fonts/tree/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl). Les deux ensembles couvrent les accents et ligatures français et la ponctuation courante vérifiés. L’espace fine insécable et les emojis s’appuient sur le repli de la plateforme. L’enregistrement d’une entrée par variante statique permet de sélectionner le fichier voulu dès Android API 24. Le regroupement dynamique par famille ne charge qu’une seule variante sur Android API 24 à 28. [Chargement des polices dans le produit](../development/mobile-architecture.md#typographie-du-produit-standard)
 
 ## 5. Mobile First et plateformes
 
@@ -265,7 +276,7 @@ Le document est enrichi progressivement lorsque des décisions graphiques sont r
 Les orientations précédentes sont acceptées. Restent volontairement ouverts :
 
 - Le logo final, ses déclinaisons, l'icône d'application, les illustrations, les motifs et le langage iconographique définitifs.
-- Les associations chromatiques propres aux futurs écrans, les typographies, dimensions spécialisées, effets et contrastes à qualifier à mesure de leur adoption.
+- Les associations chromatiques propres aux futurs écrans, leurs styles typographiques spécialisés, dimensions, effets et contrastes à qualifier à mesure de leur adoption.
 - Les maquettes détaillées, variantes, états et catalogue des éléments communs.
 - Les compositions des espaces, ressources créatives et adaptations graphiques précises des modes clair et sombre.
 - Les durées, courbes et modalités d'animation, les usages haptiques précis et les budgets de performance.

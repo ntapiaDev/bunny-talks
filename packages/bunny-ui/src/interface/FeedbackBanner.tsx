@@ -3,6 +3,7 @@ import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from '
 import { radii } from '../styles/shapes';
 import { spacing } from '../styles/spacing';
 import { useTheme } from '../styles/theme';
+import { typography } from '../styles/typography';
 
 export function FeedbackBanner({
   message,
@@ -49,7 +50,7 @@ export function FeedbackBanner({
         {message}
       </Text>
       <Pressable role="button" onPress={() => setVisible(false)} style={styles.dismiss}>
-        <Text style={{ color: colors.errorText }}>{dismissLabel}</Text>
+        <Text style={[typography.label, { color: colors.errorText }]}>{dismissLabel}</Text>
       </Pressable>
     </View>
   );
@@ -64,6 +65,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },
-  message: { flex: 1 },
-  dismiss: { minHeight: 48, minWidth: 48, justifyContent: 'center' },
+  message: { ...typography.emphasizedBody, flex: 1 },
+  dismiss: { minHeight: 48, minWidth: 48, flexShrink: 1, justifyContent: 'center' },
 });

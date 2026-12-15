@@ -158,6 +158,17 @@ function localTarget(file, specifier) {
     // Metro consumes literal JSON assets. Their contents are not module specifiers.
     if (candidate.endsWith('.json') && statSync(candidate, { throwIfNoEntry: false })?.isFile())
       return candidate;
+    if (candidate.endsWith('.ttf') && statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
+      const owner = packageRoots.find((root) => isInside(file, path.join(root, 'src')));
+      const assets = owner && path.join(owner, 'src/assets');
+      if (assets && isInside(candidate, assets)) {
+        expect(
+          isInside(realpathSync(candidate), path.join(realpathSync(owner), 'src/assets')),
+          context,
+        ).toBe(true);
+        return candidate;
+      }
+    }
     throw new Error(`${context}: unresolved internal module`);
   }
   if (specifier.startsWith('@bunny-talks/')) {

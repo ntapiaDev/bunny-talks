@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { useTheme } from '../styles/theme';
+import { typography } from '../styles/typography';
 
 export function ScreenHeading({ children }: { children: ReactNode }) {
   const { colors } = useTheme();
@@ -12,5 +13,5 @@ export function ScreenHeading({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  heading: { fontWeight: '600' },
+  heading: typography.screenHeading,
 });
