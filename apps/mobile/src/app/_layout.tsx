@@ -6,6 +6,8 @@ import { AppearanceProvider } from '../preferences/AppearanceProvider';
 
 export { StartupError as ErrorBoundary } from '../localization/StartupError';
 
+export const unstable_settings = { anchor: 'index' };
+
 void SplashScreen.preventAutoHideAsync().catch(() => {
   console.warn('Could not hold the native splash screen.');
 });

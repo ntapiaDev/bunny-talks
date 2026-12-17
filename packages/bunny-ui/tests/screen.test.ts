@@ -12,6 +12,10 @@ vi.mock('react-native', () => ({
 it('uses a bounded scroll view with a flexible centered column and an optional maximum', () => {
   const normal: ReactElement<ScrollViewProps> = Screen({ children: 'Preferences' });
   const capped: ReactElement<ScrollViewProps> = Screen({ children: 'Preferences', maxWidth: 480 });
+  const filled: ReactElement<ScrollViewProps> = Screen({
+    children: 'Introduction',
+    fillViewport: true,
+  });
   const contentStyle = ({ props }: ReactElement<ScrollViewProps>): ViewStyle =>
     Object.assign({}, ...(props.contentContainerStyle as (ViewStyle | false)[]));
 
@@ -20,4 +24,5 @@ it('uses a bounded scroll view with a flexible centered column and an optional m
   expect(normal.props.style).toMatchObject({ flex: 1 });
   expect(contentStyle(normal)).toEqual({ alignSelf: 'center', width: '100%', padding: spacing.lg });
   expect(contentStyle(capped)).toEqual({ ...contentStyle(normal), maxWidth: 480 });
+  expect(contentStyle(filled)).toEqual({ ...contentStyle(normal), flexGrow: 1 });
 });

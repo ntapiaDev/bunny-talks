@@ -10,6 +10,25 @@ export const en = {
     start: 'Get started',
     signIn: 'Sign in',
   },
+  onboarding: {
+    back: 'Back',
+    skip: 'Skip',
+    next: 'Next',
+    createAccount: 'Create my account',
+    progress: 'Step {{current}} of {{total}}',
+    discover: {
+      title: 'Discover',
+      description: 'Find the people you know or get to know someone new at your own pace.',
+    },
+    correspond: {
+      title: 'Keep in touch',
+      description: 'Chat, write letters, and leave little notes for each other.',
+    },
+    share: {
+      title: 'Share',
+      description: 'Keep your memories together and choose your next movie.',
+    },
+  },
   appearance: {
     title: 'Appearance',
     system: 'System',

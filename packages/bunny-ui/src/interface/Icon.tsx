@@ -7,7 +7,7 @@ export type IconName = keyof typeof icons;
 
 type IconProps = {
   name: IconName;
-  tone?: 'text' | 'textSecondary';
+  tone?: 'text' | 'textSecondary' | 'primary' | 'onPrimary';
   label?: string;
 };
 

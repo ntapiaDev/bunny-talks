@@ -10,6 +10,25 @@ export const fr = {
     start: 'Commencer',
     signIn: 'Se connecter',
   },
+  onboarding: {
+    back: 'Retour',
+    skip: 'Passer',
+    next: 'Suivant',
+    createAccount: 'Créer mon compte',
+    progress: 'Étape {{current}} sur {{total}}',
+    discover: {
+      title: 'Découvrir',
+      description: 'Retrouvez vos proches ou faites connaissance à votre rythme.',
+    },
+    correspond: {
+      title: 'Correspondre',
+      description: 'Discutez, écrivez des lettres et laissez-vous des petits mots.',
+    },
+    share: {
+      title: 'Partager',
+      description: 'Gardez vos souvenirs à deux et choisissez votre prochain film.',
+    },
+  },
   appearance: {
     title: 'Apparence',
     system: 'Système',

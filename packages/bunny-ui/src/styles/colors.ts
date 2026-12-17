@@ -96,6 +96,7 @@ type ThemeColors = Readonly<{
   disabledOutline: string;
   errorBackground: string;
   errorText: string;
+  accents: Readonly<Record<'sage' | 'pink' | 'lavender', string>>;
 }>;
 
 export const colors = {
@@ -110,6 +111,7 @@ export const colors = {
     disabledOutline: palette.blue[350],
     errorBackground: palette.red[50],
     errorText: palette.red[150],
+    accents: { sage: palette.sage[100], pink: palette.pink[100], lavender: palette.lavender[100] },
   },
   dark: {
     background: palette.neutral[400],
@@ -122,5 +124,6 @@ export const colors = {
     disabledOutline: palette.neutral[300],
     errorBackground: palette.red[200],
     errorText: palette.red[100],
+    accents: { sage: palette.sage[350], pink: palette.pink[350], lavender: palette.lavender[350] },
   },
 } as const satisfies Readonly<Record<'light' | 'dark', ThemeColors>>;

@@ -1,6 +1,7 @@
 export { Button } from './interface/Button';
 export { Icon } from './interface/Icon';
 export { IconButton } from './interface/IconButton';
+export { ProgressIndicator } from './interface/ProgressIndicator';
 export { Screen } from './interface/Screen';
 export { ScreenHeading } from './interface/ScreenHeading';
 export { touchTargetSize } from './styles/layout';

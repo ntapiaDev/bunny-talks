@@ -2,7 +2,9 @@ import type { ReactElement } from 'react';
 import type { PressableProps, TextStyle, ViewStyle } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
 import { Button } from '../src/interface/Button';
+import { Icon } from '../src/interface/Icon';
 import { colors } from '../src/styles/colors';
+import { touchTargetSize } from '../src/styles/layout';
 import type { ThemeMode } from '../src/styles/theme';
 
 const theme = vi.hoisted(() => ({ mode: 'light' as ThemeMode }));
@@ -13,6 +15,8 @@ vi.mock('react-native', () => ({
   Text: 'Text',
 }));
 
+vi.mock('../src/assets/icons/catalog', () => ({ icons: { arrowRight: 1 } }));
+
 vi.mock('../src/styles/theme', async () => {
   const { colors } = await import('../src/styles/colors');
   return { useTheme: () => ({ colors: colors[theme.mode] }) };
@@ -21,13 +25,13 @@ vi.mock('../src/styles/theme', async () => {
 type ButtonElement = ReactElement<
   PressableProps & {
     style: (state: { pressed: boolean }) => (ViewStyle | false)[];
-    children: ReactElement<{ style: (TextStyle | false)[] }>;
+    children: [ReactElement<{ style: (TextStyle | false)[] }>, ReactElement | false];
   }
 >;
 
 function appearance(button: ButtonElement, pressed = false) {
   const style = Object.assign({}, ...button.props.style({ pressed })) as ViewStyle;
-  const text = Object.assign({}, ...button.props.children.props.style) as TextStyle;
+  const text = Object.assign({}, ...button.props.children[0].props.style) as TextStyle;
   return { background: style.backgroundColor, border: style.borderColor, label: text.color };
 }
 
@@ -52,7 +56,50 @@ it('exposes an accessible action and delegates activation and disabling to Press
   });
 });
 
+it('gives a trailing icon the action tone without adding a separate accessibility label', () => {
+  const props = { label: 'Next', variant: 'primary', endIcon: 'arrowRight' } as const;
+  const active: ButtonElement = Button({ ...props, onPress: vi.fn() });
+  const disabled: ButtonElement = Button({ ...props, disabled: true });
+
+  expect(active.props.children[1]).toMatchObject({ type: Icon, props: { tone: 'onPrimary' } });
+  expect(disabled.props.children[1]).toMatchObject({
+    type: Icon,
+    props: { tone: 'textSecondary' },
+  });
+  expect(active.props.accessibilityLabel).toBe('Next');
+  expect(active.props.children[1] && active.props.children[1].props).not.toHaveProperty('label');
+});
+
 describe.each(['light', 'dark'] as const)('in the %s theme', (mode) => {
+  it('keeps a text action touchable with a distinct pressed and disabled appearance', () => {
+    theme.mode = mode;
+    const active: ButtonElement = Button({ label: 'Skip', variant: 'text', onPress: vi.fn() });
+    const disabled: ButtonElement = Button({ label: 'Skip', variant: 'text', disabled: true });
+    const palette = colors[mode];
+
+    expect(appearance(active)).toEqual({
+      background: 'transparent',
+      border: undefined,
+      label: palette.primary,
+    });
+    expect(appearance(active, true).background).toBe(palette.surfaceMuted);
+    expect(appearance(disabled, true)).toEqual({
+      background: 'transparent',
+      border: undefined,
+      label: palette.textSecondary,
+    });
+    expect(disabled.props).toMatchObject({
+      role: 'button',
+      accessibilityLabel: 'Skip',
+      accessibilityState: { disabled: true },
+      disabled: true,
+    });
+    expect(Object.assign({}, ...active.props.style({ pressed: false }))).toMatchObject({
+      minHeight: touchTargetSize,
+      minWidth: touchTargetSize,
+    });
+  });
+
   it.each([
     ['primary', 'primary', 'text', 'surfaceMuted'],
     ['secondary', 'background', 'surfaceMuted', 'background'],

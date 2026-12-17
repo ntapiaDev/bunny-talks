@@ -13,6 +13,7 @@ import {
 } from '@bunny-talks/bunny-ui';
 import { welcomeIllustration } from '@bunny-talks/bunny-ui/welcome-illustration';
 import { stackedWordmark } from '@bunny-talks/bunny-ui/wordmark';
+import { registrationProgress } from '../registration/steps';
 
 const actionsGap = spacing.sm;
 const actionsOverlap = spacing.xxl + spacing.sm;
@@ -131,7 +132,16 @@ export default function Index() {
               )}
             </View>
             <View style={styles.actions}>
-              <Button variant="primary" label={t(($) => $.welcome.start)} disabled />
+              <Button
+                variant="primary"
+                label={t(($) => $.welcome.start)}
+                onPress={() =>
+                  router.navigate({
+                    pathname: '/onboarding/[step]',
+                    params: { step: registrationProgress.introduction[0] },
+                  })
+                }
+              />
               <Button variant="secondary" label={t(($) => $.welcome.signIn)} disabled />
             </View>
           </>
