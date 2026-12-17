@@ -6,8 +6,13 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "icon": "./assets/brand/icon.png",
     "android": {
-      "package": "fr.bunnytalks.mobile"
+      "package": "fr.bunnytalks.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/icon-adaptive-foreground.png",
+        "backgroundColor": "#B4CEF6"
+      }
     },
     "ios": {
       "bundleIdentifier": "fr.bunnytalks.mobile",
@@ -82,8 +87,12 @@
       [
         "expo-splash-screen",
         {
+          "image": "./assets/brand/splash-light.png",
+          "imageWidth": 140,
+          "resizeMode": "contain",
           "backgroundColor": "#EDF3FA",
           "dark": {
+            "image": "./assets/brand/splash-dark.png",
             "backgroundColor": "#182231"
           }
         }

@@ -108,7 +108,7 @@ Consigner les observations avec le SHA-256 du binaire installé. Le rendu iOS, A
 
 ### Observer la localisation FR/EN sur Pixel_8
 
-Utiliser le client Standard Debug déjà installé, produit sur `7c1133f436b53ca3c9e37b305826b59ed2ed0227` avec le SHA-256 `df73f0a481cd2bb0cb974164bf999791dc73a3d2be83bdd8b51a8062cc56ac8b`. Ouvrir le produit avec Metro 8082 selon la procédure existante.
+Utiliser le client Standard Debug installé et ouvrir le produit avec Metro 8082 selon la procédure existante. Les observations initiales de localisation ont été réalisées sur la candidate des fondations natives. [Relevé historique](evidence/android-sdk58/README.md#observations-de-la-localisation)
 
 1. Avant le premier choix manuel, vérifier que la langue effective est indiquée comme sélectionnée, visuellement et dans l’état radio accessible. Vérifier le repli anglais si la liste système ne contient ni français ni anglais, puis revenir au produit après un changement système pendant le mode automatique.
 2. Appuyer sur la langue déjà sélectionnée. Changer la langue du système et relancer avec Metro local accessible. Vérifier que le choix confirmé s’applique dès le premier écran. Basculer ensuite entre Français et English en gardant l’écran ouvert et vérifier que le choix d’apparence est conservé.

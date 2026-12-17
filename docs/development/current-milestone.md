@@ -1,5 +1,7 @@
 # Pilotage courant — J3-A.2
 
+**L’identité visuelle native est définitivement acceptée.** Le développeur clôt le lot `feat(mobile): add branded app icon and splash` après l’inspection statique de la candidate Android Standard Debug et ses observations sur `Pixel_8`. Le léger déplacement du symbole en fin de splash est accepté et sera réexaminé lors de la prochaine qualification Android Standard Release utile. Le prochain lot est `feat(mobile): display the Bunny Talks wordmark`. [Relevé de la candidate](evidence/android-sdk58/README.md#j3-a2--identité-visuelle-native-android-standard-debug) · [Ressources graphiques](../product/design-system.md#43-ressources-graphiques)
+
 J1, J2 et J2 bis sont définitivement clos. Le développeur confirme la fusion de la PR #2 dans `main` et la référence technique interne `v0.1.0` sur le commit de fusion `cddda20677d31927027396071c28f189eedbb3d1`. Les preuves historiques gardent leurs verdicts et leur portée. [Clôture de J2 bis](milestone-history.md#clôture-définitive-de-j2-bis) · [Bilan des preuves](milestone-history.md#e4-et-bilan-de-j2-bis) · [Conservation des audits](../audits/README.md)
 
 **J3-A.0 est définitivement clos.** Le développeur accepte le lot de maintenance après revue indépendante finale favorable sur `8aa7863a2781934c55266e78b9675cc8fe8b667e`. Le libellé du commit de maintenance reste `chore: update dependencies and development tooling`. [Historique de clôture](milestone-history.md#clôture-définitive-de-j3-a0)
