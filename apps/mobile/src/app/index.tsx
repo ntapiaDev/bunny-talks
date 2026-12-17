@@ -1,14 +1,14 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button,
   IconButton,
   spacing,
+  Text,
   touchTargetSize,
-  typography,
   useTheme,
 } from '@bunny-talks/bunny-ui';
 import { welcomeIllustration } from '@bunny-talks/bunny-ui/welcome-illustration';
@@ -74,13 +74,7 @@ export default function Index() {
             fadeDuration={0}
             style={styles.wordmark}
           />
-          <Text
-            style={[
-              typography.emphasizedBody,
-              styles.slogan,
-              { color: colors.text, maxWidth: sloganWidth },
-            ]}
-          >
+          <Text variant="emphasizedBody" style={[styles.slogan, { maxWidth: sloganWidth }]}>
             {t(($) => $.welcome.slogan)}
           </Text>
         </View>

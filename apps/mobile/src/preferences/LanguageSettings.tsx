@@ -1,14 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
-import { Button, FeedbackBanner, typography, useTheme } from '@bunny-talks/bunny-ui';
+import { Button, FeedbackBanner, Radio, Section, Text } from '@bunny-talks/bunny-ui';
 import {
   chooseLanguage,
   getLanguagePreference,
   retryLanguagePreference,
   subscribeLanguagePreference,
 } from './language';
-import { PreferenceGroup, PreferenceRadio } from './PreferenceControls';
 
 const choices = [
   ['fr', 'Français'],
@@ -17,16 +15,13 @@ const choices = [
 
 export function LanguageSettings() {
   const { t, i18n } = useTranslation();
-  const { colors } = useTheme();
   const language = useSyncExternalStore(subscribeLanguagePreference, getLanguagePreference);
 
   return (
-    <PreferenceGroup title={t(($) => $.language.title)}>
+    <Section title={t(($) => $.language.title)}>
       {language.status === 'unavailable' ? (
         <>
-          <Text style={[typography.body, { color: colors.textSecondary }]}>
-            {t(($) => $.language.unavailable)}
-          </Text>
+          <Text tone="textSecondary">{t(($) => $.language.unavailable)}</Text>
           <Button
             variant="neutral"
             label={t(($) => $.common.retry)}
@@ -36,7 +31,7 @@ export function LanguageSettings() {
       ) : (
         <>
           {choices.map(([value, name]) => (
-            <PreferenceRadio
+            <Radio
               key={value}
               label={name}
               selected={i18n.resolvedLanguage === value}
@@ -46,12 +41,13 @@ export function LanguageSettings() {
           ))}
           {language.writeStatus === 'failed' && (
             <FeedbackBanner
+              key={language.writeFailure}
               message={t(($) => $.language.saveFailure)}
               dismissLabel={t(($) => $.common.dismiss)}
             />
           )}
         </>
       )}
-    </PreferenceGroup>
+    </Section>
   );
 }

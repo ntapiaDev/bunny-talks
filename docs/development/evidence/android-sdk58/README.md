@@ -134,7 +134,7 @@ Le développeur a observé le lot de localisation servi par Metro sur cette cand
 
 La revue indépendante de `495f969d309972fe531b75278166b57de05e4052` est favorable. Par rapport à `d49a266`, elle relève un solde de +16 lignes de code produit, +22 lignes de tests et +9 lignes de documentation pour le correctif accepté. Le lot `feat(mobile): introduce application localization` est définitivement clos. Ces révisions concernent le produit servi par Metro et la revue du correctif. La révision productrice de l’APK reste `7c1133f436b53ca3c9e37b305826b59ed2ed0227`.
 
-Les observations rapportées ne couvrent pas la persistance du choix de langue après relance, le suivi d’un changement de langue système ni la conservation du contexte JavaScript pendant Fast Refresh. Les qualifications Android Standard Release et iOS standard restent `NOT_RUN`. La synchronisation de la préférence linguistique du compte est prévue en J3-B.
+Les observations rapportées ne couvrent pas la persistance du choix de langue après relance, le suivi d’un changement de langue système ni la conservation du contexte JavaScript pendant Fast Refresh. Les qualifications Android Standard Release et iOS standard restent `NOT_RUN`. Lors de ce relevé, la synchronisation de la préférence linguistique du compte était envisagée pour J3-B. [Périmètre courant](../../current-milestone.md#périmètre-de-j3-b-et-découpage-proposé)
 
 ## J3-A.2 — Identité visuelle native Android Standard Debug
 
@@ -215,3 +215,41 @@ Les deux vérifications TypeScript, ESLint, Prettier et les 30 tests ciblés pas
 Le dernier comparatif sur la même candidate couvre les deux formulaires en français, en jour et en nuit, à 411 × 914 et 320 × 571 dp. Les images gagnent 32 dp de largeur et conservent leurs proportions. Le fondu Cocon atténue les bords des WebP sans modifier les ressources. À taille normale, les actions principales sont visibles à l’ouverture au format courant. Le défilement donne accès aux actions et aux liens réciproques en compact, ainsi qu’au lien de connexion depuis le formulaire 4/7 au format courant.
 
 À 320 × 571 dp et à 150 %, le champ actif reste visible à l’ouverture du clavier et les liens réciproques sont accessibles par défilement. Les allers-retours avec des données synthétiques réinitialisent les e-mails, les mots de passe et leur masquage, ainsi que la date et la case des conditions. Un seul retour système ramène à la bienvenue après plusieurs remplacements depuis celle-ci. Depuis le carrousel, le passage par l’inscription puis la connexion conserve Partager comme destination de la flèche Retour. Le typecheck mobile, ESLint, Prettier et les 20 tests ciblés d’architecture et de catalogues passent.
+
+Le développeur clôt définitivement `feat(mobile): add login and registration forms` à la suite de la revue de `3e4dd721351d8b2afc27f3cfbb0711ba13d1f026`. Cette révision identifie le JavaScript revu. La révision productrice de l’APK réutilisé reste `bb23145b86f68a3129c84016ce5a73a8dbabdc50`. Le collage par le menu natif, l’autoremplissage par un gestionnaire, TalkBack, Android Standard Release et iOS standard restent `NOT_RUN`. L’optimisation graphique des illustrations reste différée.
+
+### Consolidation des primitives frontend
+
+Sur la même candidate Standard Debug avec Metro, cinq paires de captures en français clair à 411 × 914 dp et à taille de texte normale ont été comparées pixel par pixel hors barres système. La zone produit est identique pour la bienvenue, Partager, les préférences au repos, la connexion et l’inscription 4/7.
+
+À 320 × 571 dp et à 150 %, les champs focalisés et l’action Continuer restent accessibles avec le clavier. Dans la connexion, la modification d’un mot de passe valide efface l’avis de soumission. Dans l’inscription, décocher puis recocher les conditions laisse cet avis effacé. Dans les deux cas, une nouvelle soumission valide peut le réafficher. Deux remplacements entre formulaires réinitialisent les brouillons, puis un seul retour système ramène à la bienvenue.
+
+Les radios reflètent le choix de l’anglais et du mode sombre. Après un passage par la connexion, les choix restent cochés dans les préférences. La route introuvable affiche son titre et permet de revenir à la bienvenue. La langue, l’apparence, la taille et les réglages de texte et de clavier initiaux ont été restaurés.
+
+Les deux typechecks, ESLint, Prettier et 56 tests ciblés passent. Avec doubles React Native, les contrôles couvrent notamment les titres accessibles, la sélection des radios et la visibilité du choix désactivé, les paramètres de saisie natifs, le secours au démarrage et le chemin de clavier choisi par `Screen`. Les mesures de mémoire, de fluidité et d’autonomie et les qualifications différées gardent leur statut.
+
+#### Vérifications de la seconde consolidation
+
+Sur la même candidate Android Standard Debug avec Metro, les préférences occupent une colonne centrée de 480 dp dans une fenêtre d’environ 549 dp. La largeur interne relevée est de 448 dp après les marges. À 320 × 571 dp et à 200 %, l’ouverture de `/+not-found` montre le titre et le bouton de retour en entier. L’appui ramène à la bienvenue. La taille et l’échelle de texte initiales ont été restaurées.
+
+À 411 × 914 dp en français clair, la comparaison avant et après est identique pixel par pixel hors barres système pour les préférences au repos, la connexion et la troisième étape du carrousel. Sur l’inscription, l’écart se limite à la bande de 11 pixels du bord droit, occupée par l’indicateur de défilement. L’arbre Android expose le lien Mot de passe oublié comme désactivé. Suivant ouvre l’étape 3/7 et Créer mon compte ouvre l’étape 4/7.
+
+Les deux typechecks, ESLint, Prettier et 69 tests ciblés ont réussi. Les échecs successifs d’écriture de la langue sont vérifiés avec un stockage simulé. Chaque échec reçoit une clé de bandeau distincte, même avec le même message. Un test du composant vérifie que la retraduction du même avis après fermeture le laisse masqué.
+
+Les lecteurs d’écran, le collage par le menu natif, l’autoremplissage par un gestionnaire de mots de passe, Android Standard Release, iOS standard et les mesures représentatives de fluidité, de mémoire et d’autonomie restent `NOT_RUN` pour ce périmètre. Les observations portent sur le JavaScript servi par Metro et la candidate Android Standard Debug produite sur `bb23145b86f68a3129c84016ce5a73a8dbabdc50`.
+
+#### Corrections ciblées après revue
+
+Sur `Pixel_8` avec la même candidate Android Standard Debug et Metro, la route introuvable composée avec `Screen` affiche le titre et le bouton de retour à 320 × 571 dp, texte à 200 %. L’appui ramène à la bienvenue. À la même taille et à 150 %, l’inscription accepte des saisies synthétiques valides dans les trois champs. Après défilement, l’appui sur Continuer avec le clavier ouvert et la case décochée ferme le clavier. L’arbre Android expose alors le message à côté de la case et celle-ci répond à l’appui. Les réglages de taille, de texte et de clavier ont été restaurés.
+
+Dans la session Metro en cours, une exception synthétique avant l’initialisation a affiché le secours localisé. Un appui sur Réessayer a rétabli l’affichage du carrousel à l’étape 3/7. Le diagnostic a été retiré et le layout restauré octet pour octet. Le retrait du splash à froid n’a pas été rejoué lors de cet essai.
+
+Les deux typechecks, ESLint, Prettier et 14 tests ciblés passent. Avec doubles, ils couvrent notamment le secours avec l’apparence sombre enregistrée, le retrait du splash, le réessai, la fermeture du bandeau et son retour d’appui jour et nuit. Le contraste calculé de la paire de couleurs du bandeau reste de 5,30:1 en clair et 6,92:1 en sombre lorsque les rôles sont inversés.
+
+Cette observation Android Debug ne tranche pas la contribution propre d’`adjustResize`, de `KeyboardAvoidingView` ou de la mesure native. Les qualifications standard, lecteurs d’écran, collage natif, gestionnaires de mots de passe et mesures représentatives restent `NOT_RUN`. [Périmètre des qualifications standard](../../mobile-qualification-prerequisites.md#qualifications-standard-après-la-consolidation-de-bunny-ui)
+
+#### Saisie de la date de naissance
+
+Sur le même client Android Standard Debug avec Metro, le champ d’inscription présente le clavier numérique. La frappe de chiffres synthétiques insère les deux séparateurs et le neuvième chiffre est ignoré. Un retour arrière placé après une barre oblique franchit le séparateur. Le retour arrière suivant efface le chiffre adjacent. Deux corrections au milieu de la date ont abouti à la valeur attendue sans perdre le focus. Le réglage clavier initial a été restauré.
+
+Les deux vérifications TypeScript, ESLint, Prettier et 20 tests ciblés passent. Les tests vérifient notamment la normalisation d’une valeur collée avec ou sans séparateurs, dont la date ISO complète, et la validation calendaire des dates invalides et bissextiles. Le menu natif de collage n’a pas été exercé pour cet essai. Les qualifications standard et les autres limites historiques conservent leur statut.

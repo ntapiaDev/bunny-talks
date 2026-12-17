@@ -21,6 +21,7 @@ let pendingWrite: Promise<boolean> | undefined;
 const AppearanceContext = createContext<{
   preference: AppearancePreference | null;
   writeStatus: 'idle' | 'pending' | 'failed';
+  writeFailure: number;
   choose: (value: AppearancePreference) => void;
   retry: () => void;
 } | null>(null);
@@ -45,7 +46,7 @@ export function AppearanceProvider({
   const { t } = useTranslation();
   const [appearance, setAppearance] = useState(getAppearance);
   const [write, setWrite] = useState(pendingWrite);
-  const [writeFailed, setWriteFailed] = useState(false);
+  const [writeFailure, setWriteFailure] = useState(0);
   const scheme = useColorScheme();
   const preference = appearance.status === 'ready' ? appearance.preference : null;
   const mode = resolveAppearanceMode(appearance, scheme);
@@ -62,7 +63,7 @@ export function AppearanceProvider({
     void write.then((saved) => {
       if (!active) return;
       setAppearance(getAppearance());
-      setWriteFailed(!saved);
+      setWriteFailure((previous) => (saved ? 0 : previous + 1));
       setWrite(undefined);
     });
     return () => {
@@ -93,7 +94,8 @@ export function AppearanceProvider({
         preference,
         choose,
         retry,
-        writeStatus: write ? 'pending' : writeFailed ? 'failed' : 'idle',
+        writeStatus: write ? 'pending' : writeFailure ? 'failed' : 'idle',
+        writeFailure,
       }}
     >
       <ThemeProvider mode={mode}>

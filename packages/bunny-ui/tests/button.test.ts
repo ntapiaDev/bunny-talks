@@ -43,15 +43,12 @@ it('exposes an accessible action and delegates activation and disabling to Press
 
   expect(enabled.type).toBe('Pressable');
   expect(enabled.props).toMatchObject({
-    accessible: true,
     role: 'button',
     accessibilityLabel: 'Continue',
-    accessibilityState: { disabled: false },
     disabled: false,
     onPress,
   });
   expect(disabled.props).toMatchObject({
-    accessibilityState: { disabled: true },
     disabled: true,
   });
 });
@@ -91,7 +88,6 @@ describe.each(['light', 'dark'] as const)('in the %s theme', (mode) => {
     expect(disabled.props).toMatchObject({
       role: 'button',
       accessibilityLabel: 'Skip',
-      accessibilityState: { disabled: true },
       disabled: true,
     });
     expect(Object.assign({}, ...active.props.style({ pressed: false }))).toMatchObject({

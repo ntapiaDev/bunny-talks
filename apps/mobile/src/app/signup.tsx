@@ -3,27 +3,29 @@ import type { ComponentRef } from 'react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TextInput } from 'react-native';
-import { Keyboard, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import {
   Button,
   Checkbox,
+  DateField,
   FormLink,
+  Inline,
   PasswordField,
   spacing,
+  Stack,
+  Text,
   TextField,
-  typography,
-  useTheme,
 } from '@bunny-talks/bunny-ui';
 import { loginEmailSchema } from '@bunny-talks/validation';
 import { evaluateNewPassword } from '../auth/password-policy';
 import { AccessFormScreen } from '../registration/AccessFormScreen';
-import { checkBirthDate, formatBirthDate } from '../registration/birth-date';
+import { checkBirthDate } from '../registration/birth-date';
+import { emailInput } from '../registration/email-input';
 import { registrationProgress } from '../registration/steps';
 
 export default function Signup() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { colors } = useTheme();
   const emailField = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordField = useRef<ComponentRef<typeof TextInput>>(null);
   const birthField = useRef<ComponentRef<typeof TextInput>>(null);
@@ -37,6 +39,10 @@ export default function Signup() {
   const invalidPassword = !valid;
   const birthStatus = checkBirthDate(birthDate, new Date());
 
+  function clearSubmissionNotice() {
+    if (submission === 'unavailable') setSubmission('idle');
+  }
+
   function submit() {
     setSubmission(
       invalidEmail || invalidPassword || birthStatus !== 'valid' || !acceptedTerms
@@ -46,7 +52,7 @@ export default function Signup() {
     if (invalidEmail) emailField.current?.focus();
     else if (invalidPassword) passwordField.current?.focus();
     else if (birthStatus !== 'valid') birthField.current?.focus();
-    else if (acceptedTerms) Keyboard.dismiss();
+    else Keyboard.dismiss();
   }
 
   return (
@@ -64,16 +70,17 @@ export default function Signup() {
         ref={emailField}
         label={t(($) => $.access.email)}
         placeholder={t(($) => $.access.emailPlaceholder)}
-        inputMode="email"
+        {...emailInput}
         autoComplete="email"
-        returnKeyType="next"
-        submitBehavior="submit"
         onSubmitEditing={() => passwordField.current?.focus()}
         value={email}
-        onChangeText={setEmail}
+        onChangeText={(value) => {
+          setEmail(value);
+          clearSubmissionNotice();
+        }}
         error={submission === 'invalid' && invalidEmail ? t(($) => $.access.emailError) : undefined}
       />
-      <View style={styles.password}>
+      <Stack gap={spacing.xs}>
         <PasswordField
           ref={passwordField}
           label={t(($) => $.access.password)}
@@ -84,7 +91,10 @@ export default function Signup() {
           submitBehavior="submit"
           onSubmitEditing={() => birthField.current?.focus()}
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(value) => {
+            setPassword(value);
+            clearSubmissionNotice();
+          }}
           hint={t(($) => $.access.passwordRules)}
           error={
             submission === 'invalid' && invalidPassword
@@ -93,23 +103,24 @@ export default function Signup() {
           }
         />
         {password.length > 0 && (
-          <Text style={[typography.secondary, { color: colors.textSecondary }]}>
+          <Text variant="secondary" tone="textSecondary">
             {t(($) => $.access.passwordCriteria, { met, total })}
             {'\n'}
             {t(($) => $.access.passwordAdvice)}
           </Text>
         )}
-      </View>
-      <TextField
+      </Stack>
+      <DateField
         ref={birthField}
         label={t(($) => $.access.birthDate)}
         placeholder={t(($) => $.access.birthPlaceholder)}
-        inputMode="numeric"
         autoComplete="birthdate-full"
         returnKeyType="done"
         value={birthDate}
-        onChangeText={setBirthDate}
-        onEndEditing={({ nativeEvent }) => setBirthDate(formatBirthDate(nativeEvent.text))}
+        onChangeText={(value) => {
+          setBirthDate(value);
+          clearSubmissionNotice();
+        }}
         hint={t(($) => $.access.birthHint)}
         error={
           submission === 'invalid' && birthStatus !== 'valid'
@@ -118,36 +129,29 @@ export default function Signup() {
         }
       />
       <View>
-        <View style={styles.terms}>
+        <Inline gap={spacing.xs}>
           <Checkbox
             label={t(($) => $.access.accept)}
             accessibilityLabel={t(($) => $.access.acceptTerms)}
             checked={acceptedTerms}
-            onChange={setAcceptedTerms}
+            onChange={(checked) => {
+              setAcceptedTerms(checked);
+              clearSubmissionNotice();
+            }}
           />
           <FormLink label={t(($) => $.access.terms)} disabled />
-        </View>
+        </Inline>
         {submission === 'invalid' && !acceptedTerms && (
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[typography.secondary, { color: colors.errorText }]}
-          >
+          <Text accessibilityLiveRegion="polite" variant="secondary" tone="errorText">
             {t(($) => $.access.termsError)}
           </Text>
         )}
       </View>
-      {submission === 'unavailable' &&
-        !invalidEmail &&
-        !invalidPassword &&
-        birthStatus === 'valid' &&
-        acceptedTerms && (
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[typography.secondary, { color: colors.textSecondary }]}
-          >
-            {t(($) => $.access.signupUnavailable)}
-          </Text>
-        )}
+      {submission === 'unavailable' && (
+        <Text accessibilityLiveRegion="polite" variant="secondary" tone="textSecondary">
+          {t(($) => $.access.signupUnavailable)}
+        </Text>
+      )}
       <Button
         variant="primary"
         label={t(($) => $.access.continue)}
@@ -157,8 +161,3 @@ export default function Signup() {
     </AccessFormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  password: { gap: spacing.xs },
-  terms: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.xs },
-});

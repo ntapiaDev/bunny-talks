@@ -9,38 +9,46 @@ export function Checkbox({
   label,
   accessibilityLabel = label,
   checked,
+  disabled = false,
   onChange,
 }: {
   label: string;
   accessibilityLabel?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   const { colors } = useTheme();
+  const markColors = disabled
+    ? { borderColor: colors.disabledOutline, backgroundColor: colors.surfaceMuted }
+    : checked
+      ? { borderColor: colors.primary, backgroundColor: colors.primary }
+      : { borderColor: colors.textSecondary, backgroundColor: colors.surface };
 
   return (
     <Pressable
       role="checkbox"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked }}
+      disabled={disabled}
       onPress={() => onChange(!checked)}
       style={({ pressed }) => [
         styles.checkbox,
-        pressed && { backgroundColor: colors.surfaceMuted },
+        pressed && !disabled && { backgroundColor: colors.surfaceMuted },
       ]}
     >
-      <View
+      <View style={[styles.mark, markColors]}>
+        {checked && <Icon name="check" tone={disabled ? 'textSecondary' : 'onPrimary'} />}
+      </View>
+      <Text
         style={[
-          styles.mark,
-          {
-            borderColor: checked ? colors.primary : colors.textSecondary,
-            backgroundColor: checked ? colors.primary : colors.surface,
-          },
+          typography.body,
+          styles.label,
+          { color: disabled ? colors.textSecondary : colors.text },
         ]}
       >
-        {checked && <Icon name="check" tone="onPrimary" />}
-      </View>
-      <Text style={[typography.body, styles.label, { color: colors.text }]}>{label}</Text>
+        {label}
+      </Text>
     </Pressable>
   );
 }

@@ -1,23 +1,6 @@
-import type { ComponentRef, ReactNode } from 'react';
-import { useRef } from 'react';
-import type { ScrollView } from 'react-native';
-import {
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import {
-  FormLink,
-  Screen,
-  ScreenHeading,
-  spacing,
-  typography,
-  useTheme,
-} from '@bunny-talks/bunny-ui';
+import type { ReactNode } from 'react';
+import { Image, StyleSheet, View } from 'react-native';
+import { FormLink, Inline, Screen, spacing, Stack, Text, useTheme } from '@bunny-talks/bunny-ui';
 import { accessIllustrations } from '@bunny-talks/bunny-ui/access-illustrations';
 import { AccessHeader } from './AccessHeader';
 
@@ -36,32 +19,13 @@ export function AccessFormScreen({
 }) {
   const { mode, colors } = useTheme();
   const artwork = accessIllustrations[illustration];
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const edgeFade = [
     `linear-gradient(${colors.background}, transparent 6%, transparent 94%, ${colors.background})`,
     `linear-gradient(to right, ${colors.background}, transparent 4%, transparent 96%, ${colors.background})`,
   ].join(', ');
 
-  // Android can move focus before the keyboard reduces the available space.
-  function revealFocusedInput() {
-    const viewport = scroll.current;
-    const input = TextInput.State.currentlyFocusedInput();
-    if (!viewport || !input) return;
-    viewport.measureInWindow((_left, top) => {
-      if (TextInput.State.currentlyFocusedInput() === input) {
-        viewport.scrollResponderScrollNativeHandleToKeyboard(input, top + spacing.lg, true);
-      }
-    });
-  }
-
-  const screen = (
-    <Screen
-      ref={scroll}
-      maxWidth={480}
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
-      onKeyboardDidShow={Platform.OS === 'android' ? revealFocusedInput : undefined}
-    >
+  return (
+    <Screen keyboard="form">
       <AccessHeader current={current} />
       <View style={{ aspectRatio: artwork.aspectRatio }}>
         <Image
@@ -77,38 +41,21 @@ export function AccessFormScreen({
           style={[StyleSheet.absoluteFill, { backgroundImage: edgeFade }]}
         />
       </View>
-      <View style={styles.form}>
-        <ScreenHeading centered>{title}</ScreenHeading>
+      <Stack gap={spacing.md} style={styles.form}>
+        <Text variant="screenHeading" align="center">
+          {title}
+        </Text>
         {children}
-        <View style={styles.alternate}>
-          <Text style={[typography.body, styles.centered, { color: colors.text }]}>
-            {alternateAction.prompt}
-          </Text>
+        <Inline gap={spacing.xs} centered>
+          <Text align="center">{alternateAction.prompt}</Text>
           <FormLink label={alternateAction.label} onPress={alternateAction.onPress} />
-        </View>
-      </View>
+        </Inline>
+      </Stack>
     </Screen>
-  );
-
-  return Platform.OS === 'android' ? (
-    <KeyboardAvoidingView behavior="padding" style={styles.viewport}>
-      {screen}
-    </KeyboardAvoidingView>
-  ) : (
-    screen
   );
 }
 
 const styles = StyleSheet.create({
-  viewport: { flex: 1 },
   artwork: { width: '100%', height: '100%' },
-  form: { marginTop: spacing.md, gap: spacing.md },
-  alternate: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'center',
-    columnGap: spacing.xs,
-  },
-  centered: { textAlign: 'center' },
+  form: { marginTop: spacing.md },
 });

@@ -4,17 +4,15 @@ import { radii } from '../styles/shapes';
 import { spacing } from '../styles/spacing';
 import { useTheme } from '../styles/theme';
 import { typography } from '../styles/typography';
-import type { ButtonAction } from './Button';
+import type { PressAction } from './PressAction';
 
-export function FormLink({ label, disabled = false, onPress }: ButtonAction & { label: string }) {
+export function FormLink({ label, disabled = false, onPress }: PressAction & { label: string }) {
   const { colors } = useTheme();
 
   return (
     <Pressable
-      accessible
       role="link"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [

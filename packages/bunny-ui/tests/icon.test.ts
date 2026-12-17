@@ -59,10 +59,8 @@ it.each(['light', 'dark'] as const)('provides a labelled icon action in the %s t
 
   expect(enabled.type).toBe('Pressable');
   expect(enabled.props).toMatchObject({
-    accessible: true,
     role: 'button',
     accessibilityLabel: 'Settings',
-    accessibilityState: { disabled: false },
     disabled: false,
     onPress,
   });
@@ -74,7 +72,7 @@ it.each(['light', 'dark'] as const)('provides a labelled icon action in the %s t
   });
   expect(appearance(enabled, true).backgroundColor).toBe(colors[mode].surfaceMuted);
 
-  expect(disabled.props).toMatchObject({ accessibilityState: { disabled: true }, disabled: true });
+  expect(disabled.props).toMatchObject({ disabled: true });
   expect(disabled.props.children.props).toEqual({ name: 'settings', tone: 'textSecondary' });
   expect(appearance(disabled, false).backgroundColor).toBe(colors[mode].surfaceMuted);
   expect(appearance(disabled, true)).toEqual(appearance(disabled, false));

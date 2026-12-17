@@ -53,7 +53,7 @@ export const fr = {
     passwordAdvice: 'Pour plus de robustesse, choisis une phrase de passe longue et unique.',
     birthDate: 'Date de naissance',
     birthPlaceholder: 'JJ/MM/AAAA',
-    birthHint: 'Jour, mois, année, en 8 chiffres. 18 ans minimum. Ta date reste privée.',
+    birthHint: '18 ans minimum. Ta date de naissance reste privée.',
     birthError: 'Saisis une date de naissance valide au format JJ/MM/AAAA.',
     underage: 'Tu dois avoir au moins 18 ans pour créer un compte.',
     accept: 'J’accepte les',

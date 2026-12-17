@@ -346,7 +346,7 @@ Le centre intégré présente les événements récents et leur historique, avec
 
 Les notifications visent les appareils de confiance autorisés et éligibles. Les notifications devenues inutiles sont actualisées ou retirées lorsque le système le permet. Gérer les jetons push par appareil, de leur enregistrement à leur invalidation, selon ses droits actuels. Les appareils révoqués ne reçoivent plus de nouvelles notifications privées ni de secrets permettant de les déchiffrer.
 
-Les alertes de sécurité (ajout ou révocation d’appareil, récupération, changement sensible, activité inhabituelle) restent consultables indépendamment du push. Le silencieux d’une relation ne les masque pas. La langue utilisée est celle du compte (§ 14). Les notifications passives ne prolongent pas la session (§ 3).
+Les alertes de sécurité (ajout ou révocation d’appareil, récupération, changement sensible, activité inhabituelle) restent consultables indépendamment du push. Le silencieux d’une relation ne les masque pas. L’application affiche les alertes dans la langue de l’installation. Les alertes expédiées par le serveur suivent les règles de leur canal (§ 14.6). Les notifications passives ne prolongent pas la session (§ 3).
 
 La réception temps réel, le push et la synchronisation peuvent perdre, dupliquer, retarder ou réordonner des événements. Dédupliquer entre ces voies et réconcilier automatiquement à la reprise et à la reconnexion, y compris après une période hors ligne ou un téléphone éteint. Chaque responsabilité, dont les événements, les lectures et leurs compteurs, conserve une source de référence cohérente. La réception peut être différée tant que le téléphone est hors connexion, éteint ou soumis à des restrictions du système.
 
@@ -560,7 +560,7 @@ Avant lancement, des procédures adaptées aux ressources réelles doivent couvr
 
 ### 14.1. Langue de l'interface
 
-Le français et l'anglais bénéficient d'une couverture équivalente en V1 (interfaces, notifications, sécurité, paramètres et parcours). Au premier lancement, l'application utilise la langue du téléphone si elle est prise en charge ; sinon l'anglais constitue la langue de repli. La langue peut être changée manuellement et, après connexion, la préférence est commune au compte et synchronisée entre les appareils. En l'absence de connexion, la dernière préférence connue reste utilisable.
+Le français et l'anglais bénéficient d'une couverture équivalente en V1 (interfaces, notifications, sécurité, paramètres et parcours). La langue de l’interface est propre à chaque installation, comme l’apparence. En l’absence de choix manuel, l’application suit la première langue système prise en charge, avec l’anglais en repli. Le choix manuel est conservé localement et s’applique dès le lancement, hors ligne et quel que soit le compte utilisé. Chaque appareil garde son propre réglage.
 
 Tous les messages visibles ou annoncés utilisent la langue active de l’interface, y compris les erreurs, les messages de récupération et de démarrage et les libellés accessibles. Si la préférence de langue est indisponible, utiliser la langue du système si elle est prise en charge, puis l’anglais. Les responsabilités techniques exposent des états ou des identifiants indépendants de la traduction. Les composants de présentation reçoivent les textes localisés. Les exceptions, messages SQLite et réponses brutes du serveur restent dans les diagnostics techniques selon les règles de protection applicables et ne sont jamais présentés directement. Le lot de localisation couvrira aussi les textes provisoires déjà visibles ou annoncés dans le réglage de l’apparence.
 
@@ -582,11 +582,15 @@ L'utilisateur pourra basculer entre l'original et une traduction clairement iden
 
 ### 14.4. Formats régionaux et fuseaux horaires
 
-Les dates, heures, nombres, unités et conventions locales (dont le premier jour de la semaine) suivent les paramètres régionaux et le fuseau horaire de chaque appareil. Ils restent indépendants de la langue du compte. Les événements associés à un instant sont distingués des dates civiles sans heure, notamment les anniversaires. Les fuseaux de référence, récurrences et changements d'heure doivent rester cohérents ; changer de fuseau sur un appareil ne modifie pas involontairement les événements définis.
+Les dates, heures, nombres, unités et conventions locales (dont le premier jour de la semaine) suivent les paramètres régionaux et le fuseau horaire de chaque appareil. Ils restent indépendants de la langue de l’interface. Les événements associés à un instant sont distingués des dates civiles sans heure, notamment les anniversaires. Les fuseaux de référence, récurrences et changements d'heure doivent rester cohérents ; changer de fuseau sur un appareil ne modifie pas involontairement les événements définis.
 
 ### 14.5. Qualité et évolutivité
 
 Les interfaces acceptent des longueurs de texte différentes, caractères et conventions linguistiques appropriés ; les recherches et tris tiennent compte de ces particularités. Les futures langues de droite à gauche peuvent être anticipées sans être déclarées prises en charge en V1. Traductions, terminologie et règles communes sont mutualisées entre Android et iOS. L'application respecte la diversité culturelle et ne classe pas la valeur des personnes selon leur langue ou leur origine.
+
+### 14.6. Langue des communications envoyées par le serveur
+
+Le serveur peut recevoir la langue nécessaire à un message transactionnel dans l’opération qui le déclenche. Une langue transmise pour cet envoi sert au choix du message, avec l’anglais en repli. Pour une alerte émise sans demande en cours, déterminer au jalon du canal si une langue doit être conservée pour la destination. Pour le courriel, une éventuelle langue de correspondance relève de l’adresse vérifiée et son actualisation requiert une action autorisée. Le réglage de l’interface reste sous l’autorité de l’installation.
 
 ## 15. Expérience utilisateur et accessibilité
 

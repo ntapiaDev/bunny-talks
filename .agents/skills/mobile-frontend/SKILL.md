@@ -15,11 +15,13 @@ Appliquer [AGENTS.md](../../../AGENTS.md). Lire les sections utiles du [cahier d
 
 ## Implémenter simplement
 
-Composants proches du domaine ; extraire vers le design system seulement les responsabilités réellement communes. Props et états explicites, effets maîtrisés ; éviter état dérivé dupliqué, providers globaux, wrappers et abstractions sans besoin. Mutualiser Android/iOS, respecter les comportements natifs utiles. Ne pas introduire de bibliothèque UI, navigation, état, animation ou E2E sans comparer l'existant et le bénéfice.
+Composer les écrans standards avec les primitives de Bunny UI avant de reconstruire des styles, dispositions ou interactions génériques. Mutualiser dès que des consommateurs réels ou des maquettes validées établissent un besoin commun. Les compositions propres aux parcours restent proches de leurs domaines. Les primitives natives restent autorisées lorsqu'elles portent une responsabilité spécifique ou évitent une abstraction inutile. Définir des props et états explicites, maîtriser les effets et éviter les états dérivés dupliqués, providers globaux, wrappers et abstractions spéculatives. Mutualiser Android/iOS, respecter les comportements natifs utiles. Ne pas introduire de bibliothèque UI, navigation, état, animation ou E2E sans comparer l'existant et le bénéfice.
+
+Employer les conventions responsive, typographiques, tactiles, graphiques et clavier définies dans le design system. Centraliser les états récurrents dans les composants concernés, sans reconstruire leur apparence dans chaque écran. Réutiliser les vues existantes plutôt que multiplier les conteneurs. Lorsqu'une primitive évolue, examiner ses consommateurs actuels et supprimer les anciennes implémentations devenues redondantes.
 
 Les écrans délèguent à l'application, jamais aux stores privilégiés ou au Bearer. Ne pas simuler un succès métier ou une garantie crypto indisponible. Les entrées et diagnostics de qualification restent séparés du produit.
 
-Préserver la réactivité et la batterie : listes virtualisées si nécessaire, images dimensionnées, chargement différé, éviter polling, réveils, connexions, allocations et rendus inutiles. Nettoyer abonnements, minuteurs et opérations selon le cycle de vie. Ne pas ajouter de mémorisation systématique sans besoin observé.
+Préserver la réactivité et la batterie : listes virtualisées si nécessaire, images dimensionnées, chargement différé, éviter polling, réveils, connexions, allocations et rendus inutiles. Distinguer ressources graphiques de référence conservées et ressources effectivement référencées par le produit. Nettoyer abonnements, minuteurs et opérations selon le cycle de vie. Ne pas ajouter de mémorisation systématique sans besoin observé.
 
 ## Vérifier
 

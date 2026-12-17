@@ -4,7 +4,12 @@ export type Language = 'fr' | 'en';
 
 type LanguagePreference =
   | { status: 'unavailable' }
-  | { status: 'ready'; preference: Language | null; writeStatus: 'idle' | 'pending' | 'failed' };
+  | {
+      status: 'ready';
+      preference: Language | null;
+      writeStatus: 'idle' | 'pending' | 'failed';
+      writeFailure?: number;
+    };
 
 const key = 'language';
 const listeners = new Set<() => void>();
@@ -54,7 +59,7 @@ export async function chooseLanguage(language: Language): Promise<void> {
   try {
     await getDisplayPreferencesStorage().setItemAsync(key, language);
   } catch {
-    publish({ ...previous, writeStatus: 'failed' });
+    publish({ ...previous, writeStatus: 'failed', writeFailure: (previous.writeFailure ?? 0) + 1 });
     return;
   }
   publish({ status: 'ready', preference: language, writeStatus: 'idle' });

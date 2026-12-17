@@ -1,18 +1,12 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
+import { Button, Icon, radii, Screen, spacing, Text, useTheme } from '@bunny-talks/bunny-ui';
 import {
-  Button,
-  Icon,
-  radii,
-  Screen,
-  ScreenHeading,
-  spacing,
-  typography,
-  useTheme,
-} from '@bunny-talks/bunny-ui';
-import { onboardingIllustrations } from '@bunny-talks/bunny-ui/onboarding-illustrations';
+  onboardingIllustrationRatio,
+  onboardingIllustrations,
+} from '@bunny-talks/bunny-ui/onboarding-illustrations';
 import { AccessHeader } from '../../registration/AccessHeader';
 import { registrationProgress } from '../../registration/steps';
 
@@ -22,7 +16,6 @@ const slides = {
   share: { icon: 'layers', accent: 'lavender' },
 } as const;
 
-const illustrationRatio = 3 / 4;
 const minimumIllustrationHeight = 128;
 const medallionSize = 48;
 const medallionRadius = medallionSize / 2;
@@ -48,19 +41,25 @@ export default function Onboarding() {
   const next = introduction[current];
   const illustrationWidth = Math.min(
     illustrationSlot.width,
-    illustrationSlot.height * illustrationRatio,
+    illustrationSlot.height * onboardingIllustrationRatio,
   );
 
   return (
-    <Screen key={active} maxWidth={480} fillViewport>
+    <Screen key={active} fillViewport>
       <AccessHeader current={current} onSkip={() => router.navigate('/signup')} />
       <View
         style={[
           styles.illustrationSlot,
-          illustrationSlot.width > 0 && { maxHeight: illustrationSlot.width / illustrationRatio },
+          illustrationSlot.width > 0 && {
+            maxHeight: illustrationSlot.width / onboardingIllustrationRatio,
+          },
         ]}
         onLayout={({ nativeEvent: { layout } }) => {
-          setIllustrationSlot({ width: layout.width, height: layout.height });
+          setIllustrationSlot((slot) =>
+            slot.width === layout.width && slot.height === layout.height
+              ? slot
+              : { width: layout.width, height: layout.height },
+          );
         }}
       >
         {illustrationWidth > 0 && (
@@ -72,7 +71,7 @@ export default function Onboarding() {
             fadeDuration={0}
             style={[
               styles.image,
-              { width: illustrationWidth, height: illustrationWidth / illustrationRatio },
+              { width: illustrationWidth, height: illustrationWidth / onboardingIllustrationRatio },
             ]}
           />
         )}
@@ -81,27 +80,20 @@ export default function Onboarding() {
         <View style={[styles.medallion, { backgroundColor: colors.accents[slide.accent] }]}>
           <Icon name={slide.icon} />
         </View>
-        <ScreenHeading centered>{t(($) => $.onboarding[active].title)}</ScreenHeading>
-        <Text style={[typography.body, styles.description, { color: colors.text }]}>
-          {t(($) => $.onboarding[active].description)}
+        <Text variant="screenHeading" align="center">
+          {t(($) => $.onboarding[active].title)}
         </Text>
-        {next ? (
-          <Button
-            variant="primary"
-            label={t(($) => $.onboarding.next)}
-            endIcon="arrowRight"
-            onPress={() =>
-              router.navigate({ pathname: '/onboarding/[step]', params: { step: next } })
-            }
-          />
-        ) : (
-          <Button
-            variant="primary"
-            label={t(($) => $.onboarding.createAccount)}
-            endIcon="arrowRight"
-            onPress={() => router.navigate('/signup')}
-          />
-        )}
+        <Text align="center">{t(($) => $.onboarding[active].description)}</Text>
+        <Button
+          variant="primary"
+          label={t(($) => (next ? $.onboarding.next : $.onboarding.createAccount))}
+          endIcon="arrowRight"
+          onPress={() =>
+            router.navigate(
+              next ? { pathname: '/onboarding/[step]', params: { step: next } } : '/signup',
+            )
+          }
+        />
       </View>
     </Screen>
   );
@@ -131,5 +123,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  description: { textAlign: 'center' },
 });

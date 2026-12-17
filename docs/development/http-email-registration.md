@@ -13,9 +13,7 @@ Après une issue incertaine, le mobile interroge le reçu sans KDF. Avec `missin
 
 Si la fenêtre de lecture du reçu est passée ou si l’intention expirée a déjà été purgée, le refus de preuve laisse la préparation en place. La reprise au-delà de ces fenêtres demanderait un parcours distinct capable de résoudre l’issue avec des preuves encore valides.
 
-Le contrôle serveur historique du mot de passe et son adaptateur HIBP sont retirés du chemin actif. HIBP côté client relève de F.3. Les références qui suivent décrivent le parcours historique et ses preuves.
-
-Cette page décrit le contrat historique, dont le contrôle HIBP serveur obligatoire et la transmission du mot de passe restent en place dans le code examiné. Le contrat J1 vise le contrôle client et la liaison de l’inscription à l’installation. [Contrat cible J1](../security/authentication-j1.md)
+Le chemin actif J1 utilise le credential dérivé et le contrôle HIBP côté client réalisé en F.3. La suite de cette page conserve le contrat 4.4C2A et ses preuves historiques, y compris les anciens corps de requête, le contrôle HIBP serveur et le rejeu de la finalisation. Pour la reprise J1, appliquer la lecture du reçu décrite ci-dessus. [Contrat cible J1](../security/authentication-j1.md)
 
 Ce rapport décrit l’inscription HTTP livrée en 4.4C2A. À cette étape, la connexion HTTP et la création de session relevaient du jalon suivant. La [connexion 4.4C2B](http-login.md) et l’[amorçage initial 4.4C3](http-initial-device-bootstrap.md) ont depuis été ajoutés dans leurs périmètres respectifs.
 

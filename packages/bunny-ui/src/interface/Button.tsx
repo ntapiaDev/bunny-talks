@@ -6,11 +6,9 @@ import { useTheme } from '../styles/theme';
 import { typography } from '../styles/typography';
 import type { IconName } from './Icon';
 import { Icon } from './Icon';
+import type { PressAction } from './PressAction';
 
-export type ButtonAction =
-  { disabled: true; onPress?: never } | { disabled?: boolean; onPress: () => void };
-
-type ButtonProps = ButtonAction & {
+type ButtonProps = PressAction & {
   label: string;
   variant: 'primary' | 'secondary' | 'neutral' | 'text';
   endIcon?: IconName;
@@ -37,10 +35,8 @@ export function Button({ label, variant, endIcon, disabled = false, onPress }: B
 
   return (
     <Pressable
-      accessible
       role="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => {

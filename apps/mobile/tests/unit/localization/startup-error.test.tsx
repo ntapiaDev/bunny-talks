@@ -13,9 +13,10 @@ vi.mock('react-native', () => ({
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 vi.mock('@bunny-talks/bunny-ui', () => ({
   Button: 'Button',
-  ScreenHeading: 'ScreenHeading',
+  Screen: 'Screen',
+  Text: 'Text',
   ThemeProvider: 'ThemeProvider',
-  spacing: { lg: 24 },
+  spacing: { lg: 16 },
   themes: {
     light: { colors: { background: '#EDF3FA' } },
     dark: { colors: { background: '#182231' } },
@@ -46,14 +47,22 @@ it('uses the saved dark appearance and releases the splash when startup fails be
     style: unknown[];
     children: [
       ReactElement<{ barStyle: string }>,
-      ReactElement<{ children: string }>,
-      ReactElement<{ label: string; onPress: () => void }>,
+      ReactElement<{
+        gap: number;
+        children: [
+          ReactElement<{ children: string }>,
+          ReactElement<{ label: string; onPress: () => void }>,
+        ];
+      }>,
     ];
   }>;
-  const [statusBar, message, button] = surface.props.children;
+  const [statusBar, screen] = surface.props.children;
+  const [message, button] = screen.props.children;
   expect(element.props.mode).toBe('dark');
+  expect(surface.type).toBe('SafeAreaView');
   expect(surface.props.style).toContainEqual({ backgroundColor: '#182231' });
   expect(statusBar.props.barStyle).toBe('light-content');
+  expect(screen).toMatchObject({ type: 'Screen', props: { gap: 16 } });
   expect(message.props.children).toBe('Bunny Talks n’a pas pu ouvrir cet écran.');
   expect(button.props.label).toBe('Réessayer');
   expect(JSON.stringify(element)).not.toContain('private initialization diagnostic');

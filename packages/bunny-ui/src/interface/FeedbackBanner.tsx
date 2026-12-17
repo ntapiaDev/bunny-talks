@@ -50,8 +50,21 @@ export function FeedbackBanner({
       <Text accessibilityLiveRegion="polite" style={[styles.message, { color: colors.errorText }]}>
         {message}
       </Text>
-      <Pressable role="button" onPress={() => setVisible(false)} style={styles.dismiss}>
-        <Text style={[typography.label, { color: colors.errorText }]}>{dismissLabel}</Text>
+      <Pressable
+        role="button"
+        onPress={() => setVisible(false)}
+        style={({ pressed }) => [styles.dismiss, pressed && { backgroundColor: colors.errorText }]}
+      >
+        {({ pressed }) => (
+          <Text
+            style={[
+              typography.label,
+              { color: pressed ? colors.errorBackground : colors.errorText },
+            ]}
+          >
+            {dismissLabel}
+          </Text>
+        )}
       </Pressable>
     </View>
   );
@@ -68,6 +81,7 @@ const styles = StyleSheet.create({
   },
   message: { ...typography.emphasizedBody, flex: 1 },
   dismiss: {
+    borderRadius: radii.sm,
     minHeight: touchTargetSize,
     minWidth: touchTargetSize,
     flexShrink: 1,

@@ -11,6 +11,7 @@ import { typography } from '../styles/typography';
 export type TextFieldProps = Pick<
   TextInputProps,
   | 'value'
+  | 'onChange'
   | 'onChangeText'
   | 'onSubmitEditing'
   | 'onEndEditing'
@@ -24,6 +25,7 @@ export type TextFieldProps = Pick<
   | 'secureTextEntry'
   | 'returnKeyType'
   | 'submitBehavior'
+  | 'selection'
   | 'placeholder'
 > & {
   label: string;
@@ -66,8 +68,6 @@ export function TextField({
           accessibilityHint={error ?? hint}
           accessibilityState={{ disabled: !editable }}
           editable={editable}
-          autoCapitalize={input.autoCapitalize ?? 'none'}
-          autoCorrect={input.autoCorrect ?? false}
           placeholderTextColor={colors.textSecondary}
           onFocus={(event) => {
             setFocused(true);

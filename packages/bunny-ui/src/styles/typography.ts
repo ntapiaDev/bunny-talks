@@ -1,7 +1,7 @@
 import type { TextStyle } from 'react-native';
 
 // Use the PostScript names so the same styles can address native embedded faces.
-export const fontFaces = {
+const fontFaces = {
   nunitoSemiBold: 'Nunito-SemiBold',
   nunitoBold: 'Nunito-Bold',
   nunitoSansRegular: 'NunitoSans-Regular',

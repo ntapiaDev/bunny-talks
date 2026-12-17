@@ -148,6 +148,7 @@ it('does not replace an unreadable language and recovers only after a successful
     status: 'ready',
     preference: 'fr',
     writeStatus: 'failed',
+    writeFailure: 1,
   });
   expect(getApplicationLanguage()).toBe('fr');
   await chooseLanguage('en');

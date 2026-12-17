@@ -7,7 +7,7 @@
 
 ## 0. Objet et références
 
-Ce document est la référence des décisions graphiques acceptées pour Bunny Talks. Il définit son identité visuelle, les principes de construction de ses interfaces et la méthode d'évolution du système graphique. La réalisation et la qualification interviendront avec les parcours concernés.
+Ce document est la référence des décisions graphiques acceptées pour Bunny Talks. Il définit son identité visuelle, les principes de construction de ses interfaces et la méthode d'évolution du système graphique. Il décrit aussi les conventions déjà mises en œuvre. Les preuves et leurs limites sont suivies dans le pilotage des parcours concernés.
 
 Le [cahier des charges fonctionnel](project-overview.md) fixe les règles métier et le périmètre de lancement. La [référence d'expérience utilisateur](user-experience.md) décrit les parcours, la navigation et les interactions. Le [pilotage courant](../development/current-milestone.md) décrit l'état des réalisations et qualifications. Les conventions d'architecture et de collaboration restent celles de l'[ADR-005](../architecture/decisions/005-monorepo-organization.md), d'[AGENTS.md](../../AGENTS.md) et de [ChatGPT.md](../../ChatGPT.md). La [feuille de route](roadmap.md) fixe l'ordre de réalisation des parcours qui font évoluer le design system.
 
@@ -33,7 +33,7 @@ Le lapin associe douceur, formes arrondies, expressivité et dessin élégant. U
 
 Les illustrations originales peuvent mêler aplats, légères textures et relief subtil. Le traitement conserve une cohérence de proportions, d'expression et de style entre les déclinaisons. La mascotte reste discrète au quotidien et ne constitue pas un assistant interactif. Les écrans sensibles privilégient la précision et la sobriété.
 
-Le logo définitif, ses déclinaisons, les illustrations et le langage iconographique seront élaborés et validés progressivement. Les explorations graphiques antérieures donnent une direction d'ambiance ; elles ne constituent pas des maquettes contractuelles ni des ressources définitives.
+La variante B de la marque, l’icône, le splash et la direction iconographique fonctionnelle sont validés. Les illustrations des futurs parcours prolongent l’univers du lapin et seront validées avec les écrans concernés. [Ressources de référence](#43-ressources-graphiques)
 
 ### 1.3. Richesse graphique selon les usages
 
@@ -60,9 +60,9 @@ Le contenu et les relations restent au centre. Les illustrations ne doivent pas 
 
 La V1 repose sur un seul thème général Bunny Talks, particulièrement travaillé et illustré. La création d'une identité forte prime sur la multiplication de variantes chromatiques génériques. L'introduction d'autres thèmes généraux reste une évolution possible après la V1, sans infrastructure anticipée.
 
-Le thème signature propose une déclinaison claire et une déclinaison sombre de qualité équivalente, avec choix manuel ou suivi du système. Le mode sombre est une adaptation artistique, non une inversion automatique du mode clair : les surfaces, contrastes, accents, illustrations et éclairages sont ajustés lorsque nécessaire. Les deux modes conservent la même identité de marque.
+Le thème signature Cocon propose une déclinaison claire et une déclinaison sombre de qualité équivalente, avec choix manuel ou suivi du système. Le mode sombre est une adaptation artistique, non une inversion automatique du mode clair : les surfaces, contrastes, accents, illustrations et éclairages sont ajustés lorsque nécessaire. Les deux modes conservent la même identité de marque.
 
-Le mode d'apparence initial suit le système. Chaque installation conserve le choix localement, sans synchronisation serveur. L'apparence correspondante s'applique dès le lancement, avant l'authentification.
+Le mode d'apparence initial suit le système. Chaque installation conserve le choix localement, sans synchronisation serveur. Le premier écran React applique ce choix avant l’authentification. Le splash natif suit l’apparence système. [Démarrage natif](../development/mobile-architecture.md#démarrage-natif-du-produit-standard)
 
 La configuration graphique reste organisée de façon à permettre l'évolution des nuances, des associations de couleurs et l'ajout ultérieur de configurations compatibles sans modification individuelle des composants qui respectent leur contrat.
 
@@ -98,31 +98,11 @@ Trois grands ensembles sont retenus :
 | `interface` | Éléments d'interface transversaux réutilisables, leurs variantes, états et comportements de présentation |
 | `assets`    | Ressources graphiques communes : logo, mascotte, icônes, illustrations et fichiers de polices            |
 
-Organisation indicative à terme :
-
 ```text
 packages/bunny-ui/src/
-├── styles/
-│   ├── colors.ts
-│   ├── typography.ts
-│   ├── spacing.ts
-│   ├── sizes.ts
-│   ├── shapes.ts
-│   ├── effects.ts
-│   └── animations.ts
-├── interface/
-│   ├── buttons/
-│   ├── inputs/
-│   ├── display/
-│   ├── layout/
-│   ├── navigation/
-│   └── feedback/
-└── assets/
-    ├── logo/
-    ├── mascot/
-    ├── icons/
-    ├── illustrations/
-    └── fonts/
+├── styles/      Couleurs, typographie, espacements, dimensions, formes et thème
+├── interface/   Composants communs
+└── assets/      Identité, icônes, illustrations et polices
 ```
 
 Créer les ensembles et subdivisions au premier besoin réel. Le package possède les composants, styles et ressources communs. L’application mobile possède la configuration native, la localisation applicative et les préférences persistées.
@@ -137,19 +117,17 @@ Une subdivision doit apporter un bénéfice réel de responsabilité, compréhen
 
 ### 3.3. Frontières et réutilisation
 
-Le design system fournit des capacités graphiques et des éléments d'interface indépendants du métier. Il ne dépend pas des domaines fonctionnels, de la navigation métier, de l'authentification, de la cryptographie, de la persistance ou des services réseau. Les dépendances vont des domaines et de la composition applicative vers les éléments graphiques communs, et non l'inverse.
+Les écrans standards sont principalement des compositions de composants Bunny UI consommés par l’API publique du package. Les responsabilités graphiques et interactives génériques récurrentes y sont centralisées. Il en va de même dès la première mise en œuvre lorsque des maquettes validées ou des consommateurs réels établissent un usage commun. Les variantes, couleurs et états récurrents sont définis dans les composants. Les styles fournis par les écrans servent principalement au placement.
 
-Les composants d’interface génériques relèvent de `packages/bunny-ui/src/interface/`. Le mobile les consomme par l’export public du package. Les éléments métier restent dans leurs domaines, par exemple l’enveloppe de Lettre ou la bulle de Chat. L’apparence et les interactions génériques d’une barre commune peuvent relever du design system. L’application possède ses destinations et leur orchestration.
+Les compositions propres aux parcours et leur orchestration restent dans le mobile. Les primitives natives conviennent aux dispositions spécifiques, aux intégrations de plateforme et aux exceptions justifiées. Bunny UI reste indépendant des domaines, de leur navigation, de la persistance, de l’authentification, de la cryptographie et du réseau. [Frontières dans le mobile](../development/mobile-architecture.md#navigation-et-composition)
 
-Les styles externes des composants Bunny UI servent principalement à leur placement dans l’écran. Les apparences fonctionnelles récurrentes, notamment les variantes, couleurs et états interactifs, relèvent des composants et des styles du design system.
-
-Mutualiser les comportements et sémantiques réellement communs, pas la seule ressemblance visuelle. Privilégier des composants simples, composables, aux propriétés explicites, sans abstractions préventives.
+Une abstraction commune doit simplifier une responsabilité identifiée. Préférer des propriétés explicites et réutiliser les vues existantes. Éviter la multiplication des conteneurs, des couches de rendu, des états et des contextes.
 
 ## 4. Configuration graphique et ressources
 
 ### 4.1. Couleurs centralisées
 
-Un fichier `styles/colors.ts` unique regroupe initialement les couleurs de l'interface générale, sans séparation par couleur, nuance ou thème. Il distingue logiquement :
+Le fichier `styles/colors.ts` regroupe les couleurs de l’interface générale. Il distingue logiquement :
 
 - Les valeurs chromatiques disponibles et leurs nuances.
 - Les rôles sémantiques utilisés dans l'interface (fond, surface, texte, action principale, bordure, sélection, avertissement, etc.).
@@ -159,7 +137,7 @@ Les composants et écrans consomment les couleurs selon leur rôle, et non des v
 
 Les configurations sont strictement typées en TypeScript, avec un contrat cohérent entre modes. Modifier une nuance, réassocier un rôle ou ajouter une configuration respectant ce contrat ne doit pas nécessiter de modifier chaque composant. Les contrastes sont vérifiés pour les associations réellement utilisées.
 
-Le thème signature décline le cocon de jour et le cocon de nuit. Les familles de référence sont le bleu pour l’Accueil et le Chat, le pêche pour les Lettres, le rose pour les Petits mots, la sauge pour Découvrir et la lavande pour les Espaces. Les nuances privées sont numérotées par clarté décroissante. Le fond, les surfaces, les textes et la sélection ont leurs propres rôles. Les valeurs de référence et leurs associations sont maintenues dans [`colors.ts`](../../packages/bunny-ui/src/styles/colors.ts). La sélection conserve un état accessible et un traitement visuel distinct de la seule séparation décorative.
+La palette Cocon constitue une référence durable. Elle conserve notamment le bleu pour l’Accueil et le Chat, le pêche pour les Lettres, le rose pour les Petits mots, la sauge pour Découvrir et la lavande pour les Espaces. Les familles et nuances validées pour ces usages futurs restent dans la charte. Les nuances internes sont numérotées par clarté décroissante. Le fond, les surfaces, les textes et la sélection ont leurs propres rôles. [Palette et associations](../../packages/bunny-ui/src/styles/colors.ts)
 
 Les couleurs intrinsèques des illustrations, photos, médias et créations des utilisateurs ne sont pas artificiellement converties en variables de l'interface générale. Les ressources et compositions adaptables utilisent les configurations communes lorsque pertinent.
 
@@ -167,25 +145,27 @@ Les couleurs intrinsèques des illustrations, photos, médias et créations des 
 
 Appliquer la même centralisation aux propriétés récurrentes : familles, tailles et graisses typographiques, interlignes, espacements, dimensions communes, rayons, bordures, ombres, opacités, dégradés, tailles d'icônes et paramètres d'animation.
 
+L’échelle typographique validée constitue une référence durable. Nunito porte les titres, les actions et les libellés courts. Nunito Sans sert aux textes courants, descriptions, messages et métadonnées. `Text` expose les rôles `body`, `emphasizedBody`, `secondary` et `screenHeading` employés par les écrans, avec des couleurs sémantiques et l’agrandissement natif. `screenHeading` et le titre de `Section` sont des titres accessibles. Les autres styles restent internes à Bunny UI, dont `title` et `metadata`, réservés aux besoins établis. Les anciennes implémentations et les exports devenus inutiles peuvent être retirés en conservant les valeurs de référence. Les polices créatives des Lettres et Petits mots restent distinctes. [Échelle typographique](../../packages/bunny-ui/src/styles/typography.ts)
+
 Regrouper les définitions par nature de propriété, selon les responsabilités indiquées en § 3.1. Conserver près de chaque élément les détails propres à son rendu et à sa disposition. Ne pas transformer chaque valeur locale en variable globale ni construire un fichier de configuration universel décrivant le moindre écran.
 
 Les espacements de `xs` à `xxl` valent 4, 8, 12, 16, 24 et 32. Les arrondis de `sm` à `xl` valent 8, 12, 18 et 24. Le contexte React de Bunny UI distribue l’une des deux configurations stables selon le mode effectif fourni par le mobile. Les composants conservent leurs styles statiques dans `StyleSheet` et appliquent les rôles dynamiques sur les seules propriétés concernées. Les effets et dimensions spécialisées suivent les besoins des écrans.
 
 ### 4.3. Ressources graphiques
 
-Conserver des sources graphiques originales et réutilisables, ainsi que les informations nécessaires à leur maintenance et à leurs droits d'utilisation. Privilégier une source vectorielle pour le logo et des icônes cohérentes. Le choix du format des illustrations dépend de leur complexité, du rendu, du poids, du coût de décodage, de la mémoire et de leur fréquence d'utilisation. Ne pas imposer le SVG aux illustrations complexes si un format matriciel optimisé est plus approprié.
+Conserver les ressources graphiques originales et réutilisables, leur provenance et leurs droits d’utilisation. Leur présence dans le dépôt est indépendante de leur inclusion dans les graphes du produit, qui référencent les ressources effectivement utilisées. Les rapports de composition communs aux variantes jour et nuit sont définis auprès des ressources. Le cadrage, le fondu et la place réservée à l’illustration restent propres à chaque composition.
+
+Privilégier une source vectorielle pour le logo et des icônes cohérentes. Le choix du format des illustrations dépend de leur complexité, du rendu, du poids, du coût de décodage, de la mémoire et de leur fréquence d'utilisation. Ne pas imposer le SVG aux illustrations complexes si un format matriciel optimisé est plus approprié.
 
 La variante B est la référence de marque. L’icône isole sa tête, tandis que le logo horizontal montre aussi les pattes. Les PNG d’origine proviennent de `bunny-talks-ressources.zip`, dans le dossier `ressources` du développeur. La tête est détourée à partir de `icone-proposition-b.png` en préservant les pixels clairs à l’intérieur du contour. L’application possède les PNG natifs dans `apps/mobile/assets/brand/`. Le carré opaque et le premier plan adaptatif mesurent 1024 × 1024 px. Le fond de l’icône reprend `#B4CEF6` de la palette existante, et le système applique ses masques.
 
 Les deux symboles du splash utilisent un même masque de 512 × 512 px issu de `symbole-jour.png`. Les couleurs `#42699A` et `#AAC6EB` sont composées sur les fonds Cocon `#EDF3FA` et `#182231`. Le splash suit l’apparence système au lancement et le premier écran React applique la préférence enregistrée. [Démarrage natif](../development/mobile-architecture.md#démarrage-natif-du-produit-standard)
 
-Les deux PNG transparents du logo horizontal proviennent de `logo-proposition-b.png`, dans la même archive d’origine. Bunny UI les conserve dans [`src/assets/brand/`](../../packages/bunny-ui/src/assets/brand/) avec le même cadrage de 704 × 243 px et le même masque de transparence. En mode sombre, seul le lettrage prend la couleur de texte Cocon `#EAEFF6`.
+Les deux PNG transparents du logo horizontal proviennent de `logo-proposition-b.png`, dans la même archive d’origine. Bunny UI les conserve dans [`src/assets/brand/`](../../packages/bunny-ui/src/assets/brand/) avec le même cadrage de 704 × 243 px et le même masque de transparence. En mode sombre, seul le lettrage prend la couleur de texte Cocon `#EAEFF6`. Les variantes horizontales validées et leur provenance sont conservées hors du graphe JavaScript actif tant qu’aucun écran ne les utilise. La bienvenue référence les variantes verticales.
 
 Les deux PNG `wordmark-stacked` de la bienvenue reprennent le lapin et ses pattes au-dessus du lettrage du logo horizontal B. Ils mesurent 480 × 439 px et partagent le même masque de transparence. Le lettrage est conservé pixel pour pixel pour chaque thème et les traits jaunes de la maquette sont omis. Le logo porte le libellé de titre accessible « Bunny Talks ».
 
 L’illustration de bienvenue reprend les deux WebP de `bienvenue et onboarding.zip` sous [`src/assets/welcome/`](../../packages/bunny-ui/src/assets/welcome/). Les fichiers d’origine mesurent 941 × 1671 px en jour et 941 × 1670 px en nuit. Le thème effectif détermine l’illustration et le logo. La composition préserve les proportions de l’image, laisse l’accroche grandir dans le ciel et raccorde l’illustration aux fonds Cocon par les dégradés natifs de React Native. En fenêtre compacte, l’illustration peut se réduire et la zone visible du bureau se raccourcir pour libérer la place des actions. Le défilement prend le relais quand le contenu dépasse la hauteur disponible. [Propriété `backgroundImage` de React Native 0.88](https://reactnative.dev/docs/0.88/view-style-props#backgroundimage)
-
-Nunito donne leur identité aux titres, actions et libellés courts. Nunito Sans sert aux textes courants, descriptions, messages et métadonnées. Les styles réutilisables et partagés entre les deux apparences sont définis dans [`typography.ts`](../../packages/bunny-ui/src/styles/typography.ts). Les textes conservent l’agrandissement natif. Les polices créatives des Lettres et Petits mots restent distinctes.
 
 Bunny UI possède quatre fichiers TTF statiques et leurs licences SIL OFL 1.1 originales sous [`src/assets/fonts/`](../../packages/bunny-ui/src/assets/fonts/). Les fichiers sont repris tels quels des distributions officielles.
 
@@ -216,7 +196,7 @@ Les icônes du carrousel `arrow-right`, `chevron-left`, `compass`, `layers` et `
 
 Le PNG préserve un rendu défini aux tailles prévues et utilise le décodage d’images existant. Il ajoute un fichier par densité et peut perdre en netteté lorsqu’on agrandit la plus grande variante. Un SVG reste net à toute taille et peut être réutilisé directement sur le Web. Son rendu mobile demanderait une prise en charge vectorielle à l’exécution. Une police d’icônes mutualise les glyphes dans un fichier et suit le rendu typographique de chaque plateforme. Elle ajoute la gestion de la police chargée, des correspondances entre noms et glyphes et de leur alignement. La conservation des SVG permet de réévaluer le rendu Web sans changer les usages de `Icon`. Les effets sur le poids livré, la mémoire et l’autonomie restent à mesurer si l’usage le justifie.
 
-`Icon` dessine une icône du catalogue avec un rôle de couleur du thème. Il est décoratif par défaut et peut porter un libellé lorsqu’il véhicule seul une information. `IconButton` compose `Icon` avec un `Pressable` de 48 × 48 dp minimum. Il porte le libellé de l’action, le rôle bouton, le retour d’appui et l’état désactivé visuel et accessible selon les conventions de `Button`. La navigation reste à la charge de l’écran.
+`Icon` dessine une icône du catalogue avec un rôle de couleur du thème. Il est décoratif par défaut et peut porter un libellé lorsqu’il véhicule seul une information. `IconButton` compose `Icon` avec les [conventions des actions](#611-mise-en-page-responsive).
 
 ## 5. Mobile First et plateformes
 
@@ -240,32 +220,28 @@ La navigation, les états et les actions métier suivent la référence UX. Les 
 
 #### 6.1.1. Mise en page responsive
 
-- Partir d’une disposition Flexbox qui suit la largeur et la hauteur disponibles. Employer `spacing.lg` (16 dp) comme marge de page usuelle, et les espacements Bunny UI pour les groupes et actions. Quand une limite de largeur améliore la lecture ou la saisie, centrer le bloc avec une largeur flexible et un maximum adapté à son rôle. Mutualiser ce maximum quand plusieurs écrans attestent le même besoin.
-- Garder les textes et les commandes dans le flux. Prévoir des zones d’appui de référence d’au moins 48 × 48 dp, comme pour les réglages et la fermeture du bandeau. Les boutons s’agrandissent au besoin. Placer les actions à la suite du contenu par défaut. En espace réduit, adapter d’abord les illustrations et les espaces flexibles. Le défilement natif garde le texte et les actions accessibles à la taille choisie par l’utilisateur, y compris avec le clavier ouvert sur les écrans de saisie.
-- Le layout mobile applique la zone sûre au conteneur racine. Ses écrans s’appuient sur cet espace utile, y compris si un bandeau réduit la hauteur disponible. Mesurer un conteneur ou un texte seulement lorsque cette dimension influence réellement le cadrage. Les adaptations suivent l’espace et le contenu. Les dimensions d’illustration respectent le rapport de la source.
-- Bunny UI porte déjà les espacements, les rayons, la typographie et les rôles de couleur. Y intégrer progressivement les marges, largeurs maximales, dimensions minimales ou dispositions d’actions qui se confirment au fil du carrousel, de l’inscription et des autres usages. Le plafond de largeur de la bienvenue, la place du ciel, le cadrage du bureau et le chevauchement de ses boutons relèvent de cette composition.
+Partir d’une disposition Flexbox qui suit l’espace disponible. Garder les textes et les commandes dans le flux et placer les actions à la suite du contenu par défaut. En espace réduit, adapter en priorité les illustrations et les espaces flexibles. Conserver la taille de texte choisie et les cibles tactiles. Le défilement natif est attendu lorsque le contenu ou le texte agrandi dépasse l’espace utile.
 
-`touchTargetSize` définit la référence commune de 48 dp. Elle s’applique aux boutons, aux radios de préférences, à l’icône des préférences et à la fermeture du bandeau. La bienvenue s’en sert aussi pour calculer la hauteur minimale réservée aux actions. Le composant `Button` porte les variantes principale, secondaire, neutre et textuelle. La variante textuelle sert aux actions discrètes comme Passer et utilise un fond au moment de l’appui. Les variantes partagent le même rôle accessible, le retour d’appui et un état désactivé identifiable qui conserve un libellé lisible et les dimensions de la variante active. Les sélecteurs de préférences conservent leur rôle radio et leur état coché.
+`Screen` sert aux écrans standards à contenu limité. Il place dans une `ScrollView` une colonne fluide et centrée, plafonnée à 480 dp, marges intérieures comprises. La marge de chaque côté vaut 16 dp (`spacing.lg`). Son option `gap` règle l’espacement direct de ses enfants et `fillViewport` permet à la colonne d’occuper au moins la hauteur disponible. `Stack` espace les éléments d’une colonne. `Inline` espace et aligne les éléments d’une ligne qui peut se replier. La racine mobile fournit la zone sûre. Les listes longues utilisent directement leur liste virtualisée comme conteneur de défilement. Les compositions spécialisées restent indépendantes de ce plafond. La bienvenue garde son propre conteneur pour le cadrage du ciel, du bureau et des actions. [Défilement natif](https://reactnative.dev/docs/0.88/scrollview)
 
-Les formulaires de connexion et d’inscription 4/7 réutilisent les dimensions et la typographie de `Button`. La référence tactile de 48 dp s’applique également aux champs et aux cases à cocher.
+Les écrans d’erreur standards composent `Screen`, `Text` et `Button`. Le secours au démarrage réutilise ces primitives sous sa propre zone sûre. Il résout lui-même le thème et le texte du catalogue, retire le splash au premier layout de sa surface et conserve l’action de réessai.
 
-`Screen` sert aux écrans standards à contenu limité. Il prend `children`, une largeur maximale facultative et l’option `fillViewport`. Une `ScrollView` de hauteur bornée par la racine héberge une colonne centrée de largeur flexible, avec les marges usuelles. `fillViewport` permet à la colonne d’occuper au moins la hauteur disponible. Ses éléments flexibles peuvent prendre la place restante. Le contenu défile quand il déborde. L’espacement des groupes reste à la composition. Les formulaires peuvent transmettre la référence de défilement et les options natives de clavier de la `ScrollView`. Les préférences utilisent `Screen` et la bienvenue garde sa composition illustrée. Les écrans à liste virtualisée utilisent directement leur liste comme conteneur de défilement. La zone sûre relève de la racine. [Défilement natif](https://reactnative.dev/docs/0.88/scrollview)
+La référence tactile commune est de 48 × 48 dp. Elle s’applique aux boutons, aux liens de formulaire, aux radios, aux cases à cocher, aux champs et à la fermeture des bandeaux. Les contrôles textuels se développent avec leur contenu.
 
-Les trois slides utilisent une seule composition dans `Screen`. Les six WebP du dossier `Onboarding/mobile/` de l’archive `bienvenue et onboarding.zip` sont repris à l’identique dans Bunny UI. L’illustration occupe l’espace flexible à concurrence de la hauteur utile à son rapport 3:4 et s’affiche dans un cadre aux quatre coins arrondis. Le médaillon décoratif est centré sur le bord inférieur de l’illustration. Ses fonds vert sauge, rose pastel et lavande suivent le thème effectif. Le titre centré, le texte et l’action se succèdent sous le médaillon sur le fond Cocon. La hauteur minimale de l’illustration préserve la scène avec le texte agrandi et le défilement prend le relais quand le contenu déborde. Seule l’image du thème et de l’étape courants est affichée.
+- `Button` propose les variantes principale, secondaire, neutre et textuelle. `IconButton` fournit une action à icône seule avec un libellé accessible. Tous deux ont le rôle bouton et un retour visuel à l’appui. `FormLink` conserve le rôle lien et le fond d’appui des actions textuelles. L’état désactivé de ces commandes inhibe l’appui, reste accessible et garde les dimensions et un libellé lisible.
+- `Radio` et `Checkbox` portent leurs rôles et leurs états cochés propres. Un appui sur un contrôle actif donne un retour visuel. Une radio sélectionnée et désactivée garde sa graisse et un contour distinct. Une case à cocher désactivée conserve sa coche lorsqu’elle est cochée. L’état désactivé reste accessible et empêche l’interaction. Les liens adjacents à une case restent indépendants. `Section` fournit une surface titrée aux groupes de réglages.
 
-Les compositions illustrées peuvent centrer `ScreenHeading`. Une icône de fin dans `Button` reste décorative et prend le même rôle de couleur que le libellé, y compris à l’état désactivé.
+`ProgressIndicator` affiche une barre continue au rapport `current / total` et la fraction visible. Il accepte des entiers sûrs avec `total ≥ 1` et `0 ≤ current ≤ total`. Zéro donne une barre vide et le total une barre pleine. Une valeur hors contrat omet l’indicateur. L’écran fournit le libellé accessible localisé.
 
-`ProgressIndicator` affiche une barre continue au rapport `current / total` et la fraction visible. Il accepte des entiers sûrs avec `total ≥ 1` et `0 ≤ current ≤ total`. Zéro donne une barre vide et le total une barre pleine. Une valeur hors contrat omet l’indicateur. L’écran fournit le libellé accessible localisé. Le mobile centralise le total et l’ordre des trois premières étapes. La route porte l’étape courante et la pile gère les retours, avec la bienvenue comme ancre lors d’une ouverture directe. Chaque changement d’étape repart en haut du contenu. `Passer` et `Créer mon compte` ouvrent l’inscription 4/7. Le carrousel et l’inscription partagent l’en-tête de progression. [Progression du parcours](user-experience.md#2-parcours-1--première-ouverture-et-inscription)
+Les trois slides utilisent une seule composition dans `Screen`. Les six WebP du dossier `Onboarding/mobile/` de l’archive `bienvenue et onboarding.zip` sont repris à l’identique dans Bunny UI. L’illustration de rapport 3:4 occupe l’espace flexible, avec quatre coins arrondis et un médaillon décoratif centré sur son bord inférieur. Les fonds vert sauge, rose pastel et lavande des médaillons suivent le thème effectif. Le titre, le texte et l’action se succèdent sous le médaillon sur le fond Cocon. Les formulaires partagent une composition illustrée avec les quatre WebP de connexion et d’inscription de l’archive `bunny-talks-assets.zip`. Un fondu périphérique prolonge le fond Cocon. Chaque composition affiche seulement l’image du thème et de l’étape ou du formulaire courants.
 
-Les formulaires standards gardent les champs, les aides et les actions dans la même colonne défilante. La connexion et l’inscription partagent une composition illustrée à largeur bornée. Les quatre WebP de connexion et d’inscription de l’archive `bunny-talks-assets.zip` sont repris à l’identique dans Bunny UI. L’illustration occupe toute la largeur utile entre les marges de `Screen` et garde les proportions de la source. Un fondu natif limité à sa périphérie prolonge le fond Cocon. L’image, le titre et les champs restent dans le flux vertical. Une seule variante est affichée par écran. Le défilement garde le contenu accessible sur les petits écrans et avec le texte système agrandi.
+`Screen keyboard="form"` active le comportement clavier sur les formulaires. Sur Android, `KeyboardAvoidingView` dégage la zone de défilement. L’événement natif d’ouverture et la position mesurée de la zone défilante permettent de révéler le champ actif, y compris si un bandeau occupe une partie de l’écran. Sur iOS, la `ScrollView` ajuste automatiquement ses marges clavier. Les formulaires définissent l’ordre du focus et leurs messages de validation. Quand les champs d’inscription sont valides et que les conditions restent à accepter, Continuer ferme le clavier et affiche l’erreur près de la case. Un retour de soumission vaut pour la saisie soumise. Une modification l’efface, puis une nouvelle tentative peut le faire apparaître.
 
-Sur Android, `KeyboardAvoidingView` dégage la zone de défilement. À l’ouverture du clavier, l’événement natif permet aussi de remettre le champ actif dans la partie visible après le déplacement initial du focus. La mesure de la position réelle du conteneur tient compte de la zone sûre et d’un éventuel bandeau. Sur iOS, la `ScrollView` ajuste automatiquement ses marges clavier. La racine continue de gérer les zones sûres et chaque formulaire règle l’ordre du focus.
+`TextField` affiche un libellé de 16 sp SemiBold et gère le focus, l’erreur et la saisie désactivée. La correction automatique et la capitalisation suivent le comportement natif par défaut. Les saisies sensibles ou structurées, comme les mots de passe, les e-mails et les dates, déclarent leurs besoins particuliers. `PasswordField` désactive la correction et la capitalisation, propose une commande accessible de visibilité et remasque le mot de passe à la perte de focus ou au passage en arrière-plan.
 
-`TextField` affiche un libellé de 16 sp SemiBold, une bordure chaude de la palette et des coins `radii.lg`. Il conserve ses états de focus, d’erreur et de saisie désactivée. Les callbacks natifs de focus peuvent accompagner le retour visuel du champ. `FormLink` conserve le rôle lien, l’état désactivé et la cible de 48 dp, avec le fond d’appui des actions textuelles. `Checkbox` expose son état coché et laisse les liens adjacents indépendants.
+`DateField` reprend l’apparence, le libellé et les retours de `TextField`. Il conserve le clavier numérique et insère les barres obliques pendant la saisie, dans l’ordre jour, mois, année. Le collage accepte une date avec ou sans séparateurs, ainsi qu’une date ISO complète. Une saisie ou un collage qui dépasse huit chiffres est rejeté en entier. Le formulaire reçoit la valeur mise en forme et vérifie le calendrier et les règles métier.
 
-`PasswordField` compose le même champ avec une commande accessible de visibilité. Le mot de passe est remasqué à la perte de focus ou lorsque l’application quitte le premier plan. La connexion marque l’e-mail comme identifiant de compte pour l’autoremplissage et garde le clavier e-mail. Le type d’autoremplissage distingue le mot de passe existant du nouveau. À l’inscription, le compteur de critères décrit la composition. Un conseil distinct invite à choisir une phrase de passe longue et unique. L’estimation de la résistance effective et la vérification des fuites constituent des responsabilités distinctes. [Convention d’autoremplissage](https://developer.apple.com/documentation/security/enabling-password-autofill-on-a-text-input-view)
-
-Le champ de date conserve le curseur et la sélection natifs pendant l’édition. À la fin de la saisie, une date complète au format reconnu est affichée avec des barres obliques. Les validations de date civile et d’âge relèvent du formulaire d’inscription. Les brouillons vivent dans les composants des routes d’accès et sont libérés au démontage de la route. Le retour sur la route démarre un nouveau brouillon, avec le mot de passe masqué. Les liens réciproques Connexion et Inscription 4/7 remplacent la route courante avec `router.replace`. Le retour rejoint ainsi l’écran d’origine, que l’utilisateur soit arrivé par la bienvenue ou le carrousel. L’arrière-plan masque le mot de passe et garde le brouillon de l’écran en cours. Les chaînes de saisie restent soumises au cycle de vie normal de la mémoire JavaScript et native. [Navigation Expo Router](https://docs.expo.dev/router/basics/navigation/#native-navigation-basics-with-userouter)
+Le bouton de fermeture de `FeedbackBanner` inverse les deux rôles de couleur d’erreur à l’appui, en conservant leur contraste. Une instance correspond à une occurrence d’avis. Le consommateur donne une identité distincte à chaque nouvel échec, y compris si le libellé est identique. Une simple retraduction conserve l’identité de l’occurrence et sa fermeture.
 
 ### 6.2. Accessibilité intégrée
 
@@ -299,9 +275,9 @@ Une confirmation de réussite correspond à un état réellement établi, selon 
 
 La richesse visuelle provient principalement de la composition, des couleurs, des formes et des illustrations, plutôt que d'effets techniques coûteux. Privilégier les dégradés statiques, surfaces colorées, ressources optimisées et réutilisables, styles stables et animations ponctuelles.
 
-Limiter les flous dynamiques, superpositions, ombres complexes, images surdimensionnées, décodages, recalculs, allocations et rendus inutiles. Charger les ressources et médias selon les besoins réels ; ne pas activer les ressources d'un écran ou d'une configuration inutilisée sans justification. Les listes longues bénéficient d'une stratégie de rendu adaptée. Un effet plus coûteux peut être retenu si son bénéfice est réel et son coût acceptable après vérification.
+Limiter les flous dynamiques, les superpositions, les ombres complexes, les images surdimensionnées et les décodages inutiles. Charger les ressources selon l’écran et les réglages effectifs. Activer les comportements spécifiques, comme la gestion clavier, uniquement pour leurs consommateurs. Supprimer les mises à jour provoquées par des mesures identiques et les rendus évitables lorsqu’un déclenchement inutile est identifié. Un effet plus coûteux demande un bénéfice et un coût vérifiés.
 
-Éviter les dépendances graphiques lourdes et les surcouches sans bénéfice démontré. Examiner dès la conception la fluidité, la consommation de batterie, la mémoire, les ressources réseau et le comportement sur les appareils modestes. Proportionner les optimisations aux coûts observés et préserver les garanties de sécurité et de durabilité. Préserver la simplicité des composants et maîtriser la durée de vie des ressources.
+Remplacer les vues existantes par les primitives communes lorsqu’elles portent la même responsabilité. Une suppression retire une responsabilité ou un mécanisme devenu inutile. Une factorisation réduit la maintenance partagée. Une optimisation à l’exécution vise un coût identifié, puis se vérifie dans des conditions comparables. Examiner dès la conception les effets sur la fluidité, la batterie, la mémoire, le réseau et les appareils modestes. Préserver la sécurité, la durabilité et la simplicité.
 
 La qualification progressive doit couvrir des usages représentatifs dans la navigation quotidienne, les longues conversations, la rédaction, les médias, les changements d'apparence et les écrans riches disponibles. Distinguer les estimations de conception, les observations sur émulateur et les mesures comparables en conditions représentatives. Vérifier la réactivité, la stabilité, la mémoire, le réseau et les coûts énergétiques selon le risque, notamment sur des appareils physiques modestes. Adapter l’effort de mesure au besoin du lot.
 
@@ -309,11 +285,9 @@ La qualification progressive doit couvrir des usages représentatifs dans la nav
 
 ### 9.1. Construire le système avec les écrans réels
 
-Poser d’abord l’architecture frontend et la navigation, puis les wireframes qui structurent les parcours. Réaliser les premiers écrans fonctionnels avec les composants génériques nécessaires. Construire ensuite l’identité visuelle avec le développeur et appliquer puis affiner le thème signature avant l’intégration et la qualification des parcours complets. Les fondations fonctionnelles peuvent avancer pendant la conception du logo et de la mascotte.
+Les fondations natives, la navigation, la localisation, le thème Cocon, l’identité de marque et les primitives frontend ont été établis progressivement dans J3-A. Les nouveaux écrans s’appuient sur ces fondations et conservent le français et l’anglais, les deux modes d’apparence, l’accessibilité, l’usage sur petit écran et la fluidité.
 
-Distinguer structure, comportement et apparence. Dès les premiers écrans, centraliser les propriétés communes et exprimer les couleurs d’interface par des rôles sémantiques, même si leurs valeurs restent provisoires. Préserver dès cette étape le français et l’anglais, les modes clair et sombre, l’accessibilité, l’usage sur petit écran et la fluidité.
-
-Concevoir les composants génériques en amont lorsque les maquettes validées établissent leurs usages communs, par exemple pour un bouton, un champ de saisie ou une commande accessible. Définir leur responsabilité, leurs variantes et leurs états à partir de ces usages, puis les éprouver sur les premiers écrans. Ce besoin établi suffit à justifier la mutualisation dès la première intégration. Les comportements et structures hypothétiques restent hors du design system.
+Examiner les composants existants avant d’en créer. Lorsqu’un besoin commun est établi, le mutualiser dès sa première mise en œuvre si cela simplifie le système. Éprouver ses variantes et ses états dans les parcours réels.
 
 Le développement conserve la méthode par parcours complets de bout en bout, définie dans le cahier des charges. Pour chaque parcours pertinent :
 
@@ -336,13 +310,10 @@ Le document est enrichi progressivement lorsque des décisions graphiques sont r
 
 ## 10. Décisions restant à préciser lors des réalisations
 
-Les orientations précédentes sont acceptées. Restent volontairement ouverts :
+Le logo B, l’icône, le splash, les orientations de la palette et de la typographie, la direction iconographique et les compositions initiales sont actés. Les qualifications suivent leur périmètre et leurs preuves. Restent à décider avec les parcours concernés :
 
-- Le logo final, ses déclinaisons, l'icône d'application, les illustrations, les motifs et le langage iconographique définitifs.
-- Les associations chromatiques propres aux futurs écrans, leurs styles typographiques spécialisés, dimensions, effets et contrastes à qualifier à mesure de leur adoption.
-- Les maquettes détaillées, variantes, états et catalogue des éléments communs.
-- Les compositions des espaces, ressources créatives et adaptations graphiques précises des modes clair et sombre.
-- Les durées, courbes et modalités d'animation, les usages haptiques précis et les budgets de performance.
-- Les formats des ressources, leur chargement, la validation graphique et les futurs composants à exposer.
+- Les illustrations et les compositions des futurs parcours, ainsi que l’optimisation graphique des ressources existantes.
+- Les composants spécialisés et les adaptations des futurs modules, notamment leurs associations de couleur, contrastes et styles propres.
+- Les animations, les retours haptiques et les budgets de performance à vérifier sur des configurations représentatives.
 
 Ces points seront traités selon les besoins réels des parcours, sans créer de nouvelle infrastructure par anticipation. Ils ne rouvrent pas les orientations acceptées et ne constituent pas une autorisation de commencer une réalisation, de lever un verrou technique ou de modifier le périmètre métier.

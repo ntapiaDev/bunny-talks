@@ -82,6 +82,8 @@ it('passes keyboard, focus and error accessibility props to a native field', () 
       ref,
     },
   });
+  expect(nativeField.props).not.toHaveProperty('autoCapitalize');
+  expect(nativeField.props).not.toHaveProperty('autoCorrect');
   const focusEvent = { nativeEvent: { target: 12 } } as TextInputFocusEvent;
   const blurEvent = { nativeEvent: { target: 12 } } as TextInputBlurEvent;
   nativeField.props.onFocus?.(focusEvent);
@@ -109,6 +111,8 @@ it('changes visibility and its accessible label while retaining the selected pas
   expect(revealed.props).toMatchObject({
     secureTextEntry: false,
     autoComplete: 'new-password',
+    autoCapitalize: 'none',
+    autoCorrect: false,
     accessory: { props: { label: 'Hide password' } },
   });
   const blurEvent = { nativeEvent: { target: 12 } } as TextInputBlurEvent;
@@ -132,6 +136,28 @@ it('exposes and toggles the controlled checkbox', () => {
   });
   (checkbox.props.onPress as () => void)();
   expect(onChange).toHaveBeenCalledWith(true);
+});
+
+it('keeps a disabled checkbox checked and removes pressed feedback', () => {
+  const checkbox: ReactElement<PressableProps> = Checkbox({
+    label: 'I accept the terms',
+    checked: true,
+    disabled: true,
+    onChange: vi.fn(),
+  });
+  expect(checkbox.props).toMatchObject({
+    role: 'checkbox',
+    accessibilityState: { checked: true },
+    disabled: true,
+  });
+  const { style } = checkbox.props;
+  expect(typeof style === 'function' && style({ pressed: true })).toEqual(
+    typeof style === 'function' && style({ pressed: false }),
+  );
+  expect(checkbox.props.children).toMatchObject([
+    { props: { children: { props: { name: 'check', tone: 'textSecondary' } } } },
+    { props: { style: expect.arrayContaining([{ color: colors.light.textSecondary }]) } },
+  ]);
 });
 
 it('marks a non-editable field as disabled for native input and accessibility', () => {
@@ -170,7 +196,7 @@ it('keeps form link semantics, pressed feedback and the disabled state', () => {
   const active = FormLink({ label: 'Get started', onPress }) as ReactElement<PressableProps>;
   expect(active.props).toMatchObject({
     role: 'link',
-    accessibilityState: { disabled: false },
+    disabled: false,
     onPress,
   });
   expect(
@@ -181,6 +207,5 @@ it('keeps form link semantics, pressed feedback and the disabled state', () => {
   expect(disabled.props).toMatchObject({
     role: 'link',
     disabled: true,
-    accessibilityState: { disabled: true },
   });
 });

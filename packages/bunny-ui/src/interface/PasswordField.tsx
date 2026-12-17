@@ -6,7 +6,7 @@ import { TextField } from './TextField';
 
 type PasswordFieldProps = Omit<
   TextFieldProps,
-  'secureTextEntry' | 'accessory' | 'autoComplete' | 'inputMode'
+  'secureTextEntry' | 'accessory' | 'autoComplete' | 'autoCapitalize' | 'autoCorrect' | 'inputMode'
 > & {
   autoComplete: 'current-password' | 'new-password';
   showLabel: string;
@@ -40,6 +40,8 @@ export function PasswordField({
     <TextField
       {...field}
       editable={editable}
+      autoCapitalize="none"
+      autoCorrect={false}
       secureTextEntry={!revealed}
       onBlur={(event) => {
         setVisible(false);

@@ -470,8 +470,7 @@ L'architecture prévoit dès le départ :
 
 - Français et anglais.
 - Langue d'interface indépendante de la langue des contenus.
-- Préférence linguistique synchronisée.
-- Langue de repli.
+- Choix de la langue d’interface conservé par installation, avec suivi du système et repli anglais selon le [cahier des charges](../product/project-overview.md#141-langue-de-linterface).
 - Traduction des textes système, notifications et communications officielles.
 - Déclaration des langues parlées ou comprises.
 

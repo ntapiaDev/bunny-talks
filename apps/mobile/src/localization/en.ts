@@ -52,8 +52,7 @@ export const en = {
     passwordAdvice: 'For a stronger password, choose a long, unique passphrase.',
     birthDate: 'Date of birth',
     birthPlaceholder: 'DD/MM/YYYY',
-    birthHint:
-      'Day, month, year, using 8 digits. You must be 18 or over. Your date of birth stays private.',
+    birthHint: 'You must be 18 or over. Your date of birth stays private.',
     birthError: 'Enter a valid date of birth in DD/MM/YYYY format.',
     underage: 'You must be at least 18 to create an account.',
     accept: 'I accept the',

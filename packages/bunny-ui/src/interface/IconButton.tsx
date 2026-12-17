@@ -1,13 +1,12 @@
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Pressable, StyleSheet } from 'react-native';
 import { touchTargetSize } from '../styles/layout';
-import { radii } from '../styles/shapes';
 import { useTheme } from '../styles/theme';
-import type { ButtonAction } from './Button';
 import type { IconName } from './Icon';
 import { Icon } from './Icon';
+import type { PressAction } from './PressAction';
 
-type IconButtonProps = ButtonAction & {
+type IconButtonProps = PressAction & {
   icon: IconName;
   label: string;
   style?: StyleProp<ViewStyle>;
@@ -18,10 +17,8 @@ export function IconButton({ icon, label, disabled = false, onPress, style }: Ic
 
   return (
     <Pressable
-      accessible
       role="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
@@ -39,7 +36,7 @@ const styles = StyleSheet.create({
   button: {
     width: touchTargetSize,
     height: touchTargetSize,
-    borderRadius: radii.xl,
+    borderRadius: touchTargetSize / 2,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,28 +1,11 @@
 const minimumAge = 18;
 
-function birthDateParts(input: string) {
-  const text = input.trim();
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(text);
-  if (iso) return { day: iso[3], month: iso[2], year: iso[1] };
-
-  const separated = /^(\d{2})\s*([./-])\s*(\d{2})\s*\2\s*(\d{4})$/u.exec(text);
-  if (separated) return { day: separated[1], month: separated[3], year: separated[4] };
-
-  const digits = /^(\d{2})(\d{2})(\d{4})$/u.exec(text);
-  return digits ? { day: digits[1], month: digits[2], year: digits[3] } : undefined;
-}
-
-export function formatBirthDate(input: string): string {
-  const parts = birthDateParts(input);
-  return parts ? `${parts.day}/${parts.month}/${parts.year}` : input;
-}
-
 export function checkBirthDate(input: string, today: Date): 'valid' | 'invalid' | 'underage' {
-  const parts = birthDateParts(input);
+  const parts = /^(\d{2})\/(\d{2})\/(\d{4})$/u.exec(input);
   if (!parts) return 'invalid';
-  const day = Number(parts.day);
-  const month = Number(parts.month);
-  const year = Number(parts.year);
+  const day = Number(parts[1]);
+  const month = Number(parts[2]);
+  const year = Number(parts[3]);
   const date = new Date(0);
   date.setUTCFullYear(year, month - 1, day);
 
