@@ -93,6 +93,7 @@ type ThemeColors = Readonly<{
   textSecondary: string;
   primary: string;
   onPrimary: string;
+  disabledOutline: string;
   errorBackground: string;
   errorText: string;
 }>;
@@ -106,6 +107,7 @@ export const colors = {
     textSecondary: palette.neutral[300],
     primary: palette.blue[400],
     onPrimary: palette.neutral[50],
+    disabledOutline: palette.blue[350],
     errorBackground: palette.red[50],
     errorText: palette.red[150],
   },
@@ -117,6 +119,7 @@ export const colors = {
     textSecondary: palette.neutral[250],
     primary: palette.blue[300],
     onPrimary: palette.neutral[400],
+    disabledOutline: palette.neutral[300],
     errorBackground: palette.red[200],
     errorText: palette.red[100],
   },

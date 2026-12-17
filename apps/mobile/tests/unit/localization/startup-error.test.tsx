@@ -12,6 +12,7 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 vi.mock('@bunny-talks/bunny-ui', () => ({
+  Button: 'Button',
   ScreenHeading: 'ScreenHeading',
   ThemeProvider: 'ThemeProvider',
   spacing: { lg: 24 },
@@ -25,9 +26,6 @@ vi.mock('../../../src/preferences/AppearanceProvider', () => ({
 }));
 vi.mock('../../../src/preferences/display-preferences', () => ({
   getDisplayPreferencesStorage: () => ({ getItemSync: () => 'dark' }),
-}));
-vi.mock('../../../src/preferences/PreferenceControls', () => ({
-  PreferenceButton: 'PreferenceButton',
 }));
 vi.mock('../../../src/localization/i18n', () => ({
   initializeLocalization: () => {

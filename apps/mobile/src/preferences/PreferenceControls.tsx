@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { radii, spacing, typography, useTheme } from '@bunny-talks/bunny-ui';
+import { radii, spacing, touchTargetSize, typography, useTheme } from '@bunny-talks/bunny-ui';
 
 export function PreferenceGroup({ title, children }: { title: string; children: ReactNode }) {
   const { colors } = useTheme();
@@ -14,31 +14,30 @@ export function PreferenceGroup({ title, children }: { title: string; children: 
   );
 }
 
-export function PreferenceButton({
+export function PreferenceRadio({
   label,
   selected,
   disabled = false,
   onPress,
 }: {
   label: string;
-  selected?: boolean;
+  selected: boolean;
   disabled?: boolean;
   onPress: () => void;
 }) {
   const { colors } = useTheme();
   return (
     <Pressable
-      role={selected === undefined ? 'button' : 'radio'}
+      role="radio"
       accessibilityLabel={label}
-      accessibilityState={selected === undefined ? { disabled } : { disabled, checked: selected }}
+      accessibilityState={{ disabled, checked: selected }}
       disabled={disabled}
       onPress={onPress}
       style={[styles.button, { backgroundColor: selected ? colors.primary : colors.surfaceMuted }]}
     >
       <Text
         style={[
-          selected === undefined ? typography.button : typography.label,
-          selected && typography.selectedLabel,
+          selected ? typography.selectedLabel : typography.label,
           { color: selected ? colors.onPrimary : colors.text },
         ]}
       >
@@ -50,5 +49,11 @@ export function PreferenceButton({
 
 const styles = StyleSheet.create({
   group: { gap: spacing.sm, padding: spacing.md, borderRadius: radii.md },
-  button: { minHeight: 48, justifyContent: 'center', padding: spacing.md, borderRadius: radii.sm },
+  button: {
+    minHeight: touchTargetSize,
+    minWidth: touchTargetSize,
+    justifyContent: 'center',
+    padding: spacing.md,
+    borderRadius: radii.sm,
+  },
 });

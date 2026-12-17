@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { touchTargetSize } from '../styles/layout';
 import { radii } from '../styles/shapes';
 import { spacing } from '../styles/spacing';
 import { useTheme } from '../styles/theme';
@@ -66,5 +67,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   message: { ...typography.emphasizedBody, flex: 1 },
-  dismiss: { minHeight: 48, minWidth: 48, flexShrink: 1, justifyContent: 'center' },
+  dismiss: {
+    minHeight: touchTargetSize,
+    minWidth: touchTargetSize,
+    flexShrink: 1,
+    justifyContent: 'center',
+  },
 });

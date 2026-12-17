@@ -1,10 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet } from 'react-native';
-import { ScreenHeading, spacing } from '@bunny-talks/bunny-ui';
+import { Button, ScreenHeading, spacing } from '@bunny-talks/bunny-ui';
 import { AppearanceSettings } from '../preferences/AppearanceSettings';
 import { LanguageSettings } from '../preferences/LanguageSettings';
-import { PreferenceButton } from '../preferences/PreferenceControls';
 
 export default function Preferences() {
   const router = useRouter();
@@ -15,7 +14,8 @@ export default function Preferences() {
       <ScreenHeading>{t(($) => $.common.preferences)}</ScreenHeading>
       <LanguageSettings />
       <AppearanceSettings />
-      <PreferenceButton
+      <Button
+        variant="neutral"
         label={t(($) => $.common.returnHome)}
         onPress={() => {
           if (router.canGoBack()) router.back();

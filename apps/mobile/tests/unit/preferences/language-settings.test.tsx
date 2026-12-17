@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { en } from '../../../src/localization/en';
 import { getLanguagePreference } from '../../../src/preferences/language';
 import { LanguageSettings } from '../../../src/preferences/LanguageSettings';
-import type { PreferenceButton } from '../../../src/preferences/PreferenceControls';
+import type { PreferenceRadio } from '../../../src/preferences/PreferenceControls';
 
 const setItemAsync = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('../../../src/preferences/display-preferences', () => ({
@@ -21,20 +21,21 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('react-native', () => ({ Text: 'Text' }));
 vi.mock('@bunny-talks/bunny-ui', () => ({
+  Button: 'Button',
   FeedbackBanner: 'FeedbackBanner',
   typography: {},
   useTheme: () => ({ colors: {} }),
 }));
 vi.mock('../../../src/preferences/PreferenceControls', () => ({
-  PreferenceButton: 'PreferenceButton',
+  PreferenceRadio: 'PreferenceRadio',
   PreferenceGroup: 'PreferenceGroup',
 }));
 
 it('marks the active automatic language as selected and saves it when pressed', async () => {
   const screen = LanguageSettings();
-  type Button = React.ReactElement<React.ComponentProps<typeof PreferenceButton>>;
+  type Radio = React.ReactElement<React.ComponentProps<typeof PreferenceRadio>>;
   const optionGroup = screen.props.children as React.ReactElement<{
-    children: [Button[], unknown];
+    children: [Radio[], unknown];
   }>;
   const [choices] = optionGroup.props.children;
   expect(choices.map(({ props }) => [props.label, props.selected])).toEqual([

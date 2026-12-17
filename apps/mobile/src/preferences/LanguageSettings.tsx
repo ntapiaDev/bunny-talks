@@ -1,14 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
-import { FeedbackBanner, typography, useTheme } from '@bunny-talks/bunny-ui';
+import { Button, FeedbackBanner, typography, useTheme } from '@bunny-talks/bunny-ui';
 import {
   chooseLanguage,
   getLanguagePreference,
   retryLanguagePreference,
   subscribeLanguagePreference,
 } from './language';
-import { PreferenceButton, PreferenceGroup } from './PreferenceControls';
+import { PreferenceGroup, PreferenceRadio } from './PreferenceControls';
 
 const choices = [
   ['fr', 'Français'],
@@ -27,12 +27,16 @@ export function LanguageSettings() {
           <Text style={[typography.body, { color: colors.textSecondary }]}>
             {t(($) => $.language.unavailable)}
           </Text>
-          <PreferenceButton label={t(($) => $.common.retry)} onPress={retryLanguagePreference} />
+          <Button
+            variant="neutral"
+            label={t(($) => $.common.retry)}
+            onPress={retryLanguagePreference}
+          />
         </>
       ) : (
         <>
           {choices.map(([value, name]) => (
-            <PreferenceButton
+            <PreferenceRadio
               key={value}
               label={name}
               selected={i18n.resolvedLanguage === value}

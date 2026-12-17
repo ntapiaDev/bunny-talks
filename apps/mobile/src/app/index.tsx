@@ -11,15 +11,21 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { radii, spacing, typography, useTheme } from '@bunny-talks/bunny-ui';
+import {
+  Button,
+  radii,
+  spacing,
+  touchTargetSize,
+  typography,
+  useTheme,
+} from '@bunny-talks/bunny-ui';
 import { welcomeIllustration } from '@bunny-talks/bunny-ui/welcome-illustration';
 import { stackedWordmark } from '@bunny-talks/bunny-ui/wordmark';
 
-const buttonMinHeight = 48;
 const actionsGap = spacing.sm;
 const actionsOverlap = spacing.xxl + spacing.sm;
 // Text can grow beyond this reservation inside the scrollable page.
-const minimumActionsHeight = 2 * buttonMinHeight + actionsGap + spacing.xl - actionsOverlap;
+const minimumActionsHeight = 2 * touchTargetSize + actionsGap + spacing.xl - actionsOverlap;
 const skyFraction = 0.3;
 // Below this point, both illustrations show the empty front of the desk.
 const sceneFraction = 0.76;
@@ -142,30 +148,8 @@ export default function Index() {
               )}
             </View>
             <View style={styles.actions}>
-              <Pressable
-                accessible
-                role="button"
-                disabled
-                style={[styles.button, { backgroundColor: colors.primary }]}
-              >
-                <Text style={[typography.button, styles.buttonLabel, { color: colors.onPrimary }]}>
-                  {t(($) => $.welcome.start)}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessible
-                role="button"
-                disabled
-                style={[
-                  styles.button,
-                  styles.outline,
-                  { borderColor: colors.primary, backgroundColor: colors.background },
-                ]}
-              >
-                <Text style={[typography.button, styles.buttonLabel, { color: colors.primary }]}>
-                  {t(($) => $.welcome.signIn)}
-                </Text>
-              </Pressable>
+              <Button variant="primary" label={t(($) => $.welcome.start)} disabled />
+              <Button variant="secondary" label={t(($) => $.welcome.signIn)} disabled />
             </View>
           </>
         )}
@@ -189,8 +173,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: spacing.xs,
     right: spacing.lg,
-    width: 48,
-    height: 48,
+    width: touchTargetSize,
+    height: touchTargetSize,
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: radii.xl,
@@ -212,14 +196,4 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
     gap: actionsGap,
   },
-  button: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: buttonMinHeight,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderRadius: radii.xl,
-  },
-  buttonLabel: { textAlign: 'center' },
-  outline: { borderWidth: 1 },
 });

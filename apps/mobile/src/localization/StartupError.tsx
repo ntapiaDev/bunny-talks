@@ -2,9 +2,8 @@ import type { ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar, StyleSheet, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ScreenHeading, spacing, ThemeProvider, themes } from '@bunny-talks/bunny-ui';
+import { Button, ScreenHeading, spacing, ThemeProvider, themes } from '@bunny-talks/bunny-ui';
 import { getAppearance, resolveAppearanceMode } from '../preferences/appearance';
-import { PreferenceButton } from '../preferences/PreferenceControls';
 import { en } from './en';
 import { fr } from './fr';
 import { getApplicationLanguage } from './language-selection';
@@ -21,7 +20,7 @@ export function StartupError({ retry }: ErrorBoundaryProps) {
       >
         <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
         <ScreenHeading>{messages.errors.startup}</ScreenHeading>
-        <PreferenceButton label={messages.common.retry} onPress={() => void retry()} />
+        <Button variant="neutral" label={messages.common.retry} onPress={() => void retry()} />
       </SafeAreaView>
     </ThemeProvider>
   );

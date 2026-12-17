@@ -1,8 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
-import { FeedbackBanner, typography, useTheme } from '@bunny-talks/bunny-ui';
+import { Button, FeedbackBanner, typography, useTheme } from '@bunny-talks/bunny-ui';
 import { useAppearanceSettings } from './AppearanceProvider';
-import { PreferenceButton, PreferenceGroup } from './PreferenceControls';
+import { PreferenceGroup, PreferenceRadio } from './PreferenceControls';
 
 const choices = ['system', 'light', 'dark'] as const;
 
@@ -18,12 +18,12 @@ export function AppearanceSettings() {
           <Text style={[typography.body, { color: colors.textSecondary }]}>
             {t(($) => $.appearance.unavailable)}
           </Text>
-          <PreferenceButton label={t(($) => $.common.retry)} onPress={retry} />
+          <Button variant="neutral" label={t(($) => $.common.retry)} onPress={retry} />
         </>
       ) : (
         <>
           {choices.map((value) => (
-            <PreferenceButton
+            <PreferenceRadio
               key={value}
               label={t(($) => $.appearance[value])}
               selected={preference === value}

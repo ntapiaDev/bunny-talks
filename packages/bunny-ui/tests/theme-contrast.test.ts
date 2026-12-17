@@ -35,6 +35,12 @@ it.each(['light', 'dark'] as const)(
       ['unselected option', contrast(text, surfaceMuted)],
       ['settings feedback', contrast(textSecondary, surface)],
       ['selected option', contrast(onPrimary, primary)],
+      ['pressed primary action', contrast(onPrimary, text)],
+      ['secondary action', contrast(primary, background)],
+      ['pressed secondary action', contrast(primary, surfaceMuted)],
+      ['disabled primary action', contrast(textSecondary, surfaceMuted)],
+      ['disabled secondary action', contrast(textSecondary, background)],
+      ['disabled neutral action', contrast(textSecondary, surface)],
       ['error message and dismissal', contrast(errorText, errorBackground)],
     ] as const) {
       expect(ratio, label).toBeGreaterThanOrEqual(4.5);
