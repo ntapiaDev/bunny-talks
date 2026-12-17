@@ -5,8 +5,6 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import {
   Button,
   Icon,
-  IconButton,
-  ProgressIndicator,
   radii,
   Screen,
   ScreenHeading,
@@ -15,6 +13,7 @@ import {
   useTheme,
 } from '@bunny-talks/bunny-ui';
 import { onboardingIllustrations } from '@bunny-talks/bunny-ui/onboarding-illustrations';
+import { AccessHeader } from '../../registration/AccessHeader';
 import { registrationProgress } from '../../registration/steps';
 
 const slides = {
@@ -34,7 +33,7 @@ export default function Onboarding() {
   const { t } = useTranslation();
   const { colors, mode } = useTheme();
   const [illustrationSlot, setIllustrationSlot] = useState({ width: 0, height: 0 });
-  const { introduction, total } = registrationProgress;
+  const { introduction } = registrationProgress;
   const index = introduction.findIndex((entry) => entry === step);
   const active = introduction[index];
 
@@ -54,24 +53,7 @@ export default function Onboarding() {
 
   return (
     <Screen key={active} maxWidth={480} fillViewport>
-      <View style={styles.navigation}>
-        <IconButton
-          icon="chevronLeft"
-          label={t(($) => $.onboarding.back)}
-          onPress={() => {
-            if (router.canGoBack()) router.back();
-            else router.replace('/');
-          }}
-        />
-        <View style={styles.progress}>
-          <ProgressIndicator
-            current={current}
-            total={total}
-            label={t(($) => $.onboarding.progress, { current, total })}
-          />
-        </View>
-        <Button variant="text" label={t(($) => $.onboarding.skip)} disabled />
-      </View>
+      <AccessHeader current={current} onSkip={() => router.navigate('/signup')} />
       <View
         style={[
           styles.illustrationSlot,
@@ -117,7 +99,7 @@ export default function Onboarding() {
             variant="primary"
             label={t(($) => $.onboarding.createAccount)}
             endIcon="arrowRight"
-            disabled
+            onPress={() => router.navigate('/signup')}
           />
         )}
       </View>
@@ -126,13 +108,6 @@ export default function Onboarding() {
 }
 
 const styles = StyleSheet.create({
-  navigation: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  progress: { flex: 1 },
   illustrationSlot: {
     flexGrow: 1,
     flexBasis: 0,

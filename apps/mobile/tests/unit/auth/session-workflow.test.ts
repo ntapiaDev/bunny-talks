@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { acceptsNewPassword } from '../../../src/auth/credential';
+import { acceptsNewPassword } from '../../../src/auth/password-policy';
 import { createSessionPersistence } from '../../../src/auth/sessions/session-persistence';
 import {
   createSessionWorkflow,

@@ -1,17 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { decodeFixedBase64Url, encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
-import { credentialDescriptorSchema, loginSchema } from '@bunny-talks/validation';
-
-export function acceptsNewPassword(password: string): boolean {
-  return (
-    loginSchema.shape.password.safeParse(password).success &&
-    [...password].length >= 12 &&
-    /\p{Lu}/u.test(password) &&
-    /\p{Ll}/u.test(password) &&
-    /\p{Nd}/u.test(password) &&
-    /[\p{P}\p{S}]/u.test(password)
-  );
-}
+import { credentialDescriptorSchema } from '@bunny-talks/validation';
 
 export function descriptorForSalt(salt: string) {
   return credentialDescriptorSchema.parse({ version: 1, profile: 'argon2id-64m-t3-p4-v19', salt });

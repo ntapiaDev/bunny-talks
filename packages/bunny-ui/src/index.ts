@@ -1,9 +1,13 @@
 export { Button } from './interface/Button';
+export { Checkbox } from './interface/Checkbox';
+export { FormLink } from './interface/FormLink';
 export { Icon } from './interface/Icon';
 export { IconButton } from './interface/IconButton';
+export { PasswordField } from './interface/PasswordField';
 export { ProgressIndicator } from './interface/ProgressIndicator';
 export { Screen } from './interface/Screen';
 export { ScreenHeading } from './interface/ScreenHeading';
+export { TextField } from './interface/TextField';
 export { touchTargetSize } from './styles/layout';
 export { radii } from './styles/shapes';
 export { spacing } from './styles/spacing';

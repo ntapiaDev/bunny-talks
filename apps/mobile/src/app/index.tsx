@@ -142,7 +142,11 @@ export default function Index() {
                   })
                 }
               />
-              <Button variant="secondary" label={t(($) => $.welcome.signIn)} disabled />
+              <Button
+                variant="secondary"
+                label={t(($) => $.welcome.signIn)}
+                onPress={() => router.navigate('/login')}
+              />
             </View>
           </>
         )}

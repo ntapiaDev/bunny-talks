@@ -1,7 +1,7 @@
 import { sha1 } from '@noble/hashes/legacy.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { HttpTransport } from '../shared/http/application-http';
-import { acceptsNewPassword } from './credential';
+import { acceptsNewPassword } from './password-policy';
 
 type RangeLookup = (prefix: string, signal: AbortSignal) => ReturnType<HttpTransport>;
 type Result = 'clear' | 'compromised' | 'unavailable' | 'invalid' | 'cancelled';

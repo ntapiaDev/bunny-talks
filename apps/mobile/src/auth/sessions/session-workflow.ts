@@ -21,7 +21,8 @@ import {
   sessionRecoveryResponseSchema,
 } from '@bunny-talks/validation';
 import { isHttpRequestNotSent, isHttpStatus } from '../../shared/http/application-http';
-import { acceptsNewPassword, descriptorForSalt, installationCommitment } from '../credential';
+import { descriptorForSalt, installationCommitment } from '../credential';
+import { acceptsNewPassword } from '../password-policy';
 import type { InstallationGeneration, InstallationJournal } from './installation-session-journal';
 import { operationId } from './installation-session-journal';
 import type { createSessionPersistence } from './session-persistence';

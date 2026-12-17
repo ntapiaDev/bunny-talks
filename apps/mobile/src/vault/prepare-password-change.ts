@@ -6,7 +6,8 @@ import { rewrapAccountVaultWithCredential } from '@bunny-talks/crypto-backup';
 import { decodeFixedBase64Url, encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
 import type { PasswordChange } from '@bunny-talks/validation';
 import { passwordChangeSchema, vaultReadStateSchema } from '@bunny-talks/validation';
-import { acceptsNewPassword, descriptorForSalt } from '../auth/credential';
+import { descriptorForSalt } from '../auth/credential';
+import { acceptsNewPassword } from '../auth/password-policy';
 
 /** Internal preparation. The existing protected store owner confirms the candidate before submission. */
 export async function prepareMobilePasswordChange(
