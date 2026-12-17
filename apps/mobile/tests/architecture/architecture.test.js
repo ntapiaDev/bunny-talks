@@ -155,8 +155,11 @@ function localTarget(file, specifier) {
       (module) => workspaceFiles.has(module) || (inQualification && qualificationFiles.has(module)),
     );
     if (target) return target;
-    // Metro consumes literal JSON assets. Their contents are not module specifiers.
-    if (candidate.endsWith('.json') && statSync(candidate, { throwIfNoEntry: false })?.isFile())
+    // Metro consumes these files as assets, without module imports to follow.
+    if (
+      /\.(json|png)$/u.test(candidate) &&
+      statSync(candidate, { throwIfNoEntry: false })?.isFile()
+    )
       return candidate;
     throw new Error(`${context}: unresolved internal module`);
   }

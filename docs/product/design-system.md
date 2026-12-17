@@ -177,6 +177,8 @@ La variante B est la référence de marque. L’icône isole sa tête, tandis qu
 
 Les deux symboles du splash utilisent un même masque de 512 × 512 px issu de `symbole-jour.png`. Les couleurs `#42699A` et `#AAC6EB` sont composées sur les fonds Cocon `#EDF3FA` et `#182231`. Le splash suit l’apparence système au lancement et le premier écran React applique la préférence enregistrée. [Démarrage natif](../development/mobile-architecture.md#démarrage-natif-du-produit-standard)
 
+Les deux PNG transparents du logo horizontal proviennent de `logo-proposition-b.png`, dans la même archive d’origine. Bunny UI les conserve dans [`src/assets/brand/`](../../packages/bunny-ui/src/assets/brand/) avec le même cadrage de 704 × 243 px et le même masque de transparence. En mode sombre, seul le lettrage prend la couleur de texte Cocon `#EAEFF6`. L’écran actuel choisit la variante selon le thème effectif et affiche le logo sur 264 dp au maximum avec le libellé de titre accessible « Bunny Talks ».
+
 Nunito donne leur identité aux titres, actions et libellés courts. Nunito Sans sert aux textes courants, descriptions, messages et métadonnées. Les styles réutilisables et partagés entre les deux apparences sont définis dans [`typography.ts`](../../packages/bunny-ui/src/styles/typography.ts). Les textes conservent l’agrandissement natif. Les polices créatives des Lettres et Petits mots restent distinctes.
 
 Bunny UI possède quatre fichiers TTF statiques et leurs licences SIL OFL 1.1 originales sous [`src/assets/fonts/`](../../packages/bunny-ui/src/assets/fonts/). Les fichiers sont repris tels quels des distributions officielles.
