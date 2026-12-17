@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./welcome-illustration": "./src/assets/welcome/illustration.ts",
     "./wordmark": "./src/assets/brand/wordmark.ts"
   },
   "scripts": {

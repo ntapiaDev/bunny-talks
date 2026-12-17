@@ -3,6 +3,12 @@ export const fr = {
     dismiss: 'Fermer',
     retry: 'Réessayer',
     returnHome: 'Revenir à l’accueil',
+    preferences: 'Préférences',
+  },
+  welcome: {
+    slogan: 'Un petit monde où il fait bon se retrouver.',
+    start: 'Commencer',
+    signIn: 'Se connecter',
   },
   appearance: {
     title: 'Apparence',

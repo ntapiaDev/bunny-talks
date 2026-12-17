@@ -151,3 +151,19 @@ Candidate x86_64 produite le 17 décembre 2026 sur `bb23145b86f68a3129c84016ce5a
 Le lot `feat(mobile): display the Bunny Talks wordmark` a été observé sur `Pixel_8` avec la candidate Standard Debug ci-dessus et Metro 8082. Lors du passage du clair au sombre, les deux variantes se sont affichées dans le même cadre de 693 × 239 px, avec le même processus Android. L’arbre d’accessibilité Android expose le libellé « Bunny Talks ». Le choix initial `Système` a été rétabli.
 
 Le développeur valide définitivement les variantes jour et nuit, leur intégration dans Bunny UI et les observations sur `Pixel_8`. L’annonce effective avec TalkBack reste `NOT_RUN`. Les qualifications Android Standard Release et iOS standard restent différées. [Ressources graphiques](../../../product/design-system.md#43-ressources-graphiques)
+
+### Observations de l’écran de bienvenue
+
+Le lot `feat(mobile): add welcome screen` a été observé sur `Pixel_8` avec la même candidate Standard Debug et Metro 8082. Les quatre combinaisons FR/EN et clair/sombre affichent le logo vertical, le slogan traduit et l’illustration du thème effectif. L’accès Préférences ouvre les réglages existants et les choix sont enregistrés. Les deux actions sont présentes et désactivées dans l’arbre Android.
+
+Lors de la première revue, il fallait défiler pour voir les deux actions à 320 × 571 dp. Après l’ajustement, elles sont entièrement visibles à l’ouverture avec la taille de texte normale, en français sombre et en anglais clair. L’illustration se réduit proportionnellement et le fondu raccourcit le bas du bureau. À 150 %, le slogan français se répartit sur quatre lignes et le défilement permet d’atteindre intégralement les deux actions.
+
+Au format courant en français sombre, la zone illustrée centrale est identique pixel pour pixel sur les captures comparées. Le logo, le slogan et les actions remontent de 8 dp. Ces observations portent sur le client Debug avec Metro. L’annonce TalkBack et les qualifications Android Standard Release et iOS standard restent `NOT_RUN`.
+
+Après la revue de `d00882213d5b3205dbf1611c5f6b8b6b4aabf7f3`, la largeur du slogan dépend de la largeur de la page. Les deux mesures locales rendent compte de la hauteur utile du `ScrollView` et de la hauteur que prend le texte. La scène et les actions s’affichent lorsque ces dimensions sont connues. Dans la capture d’un démarrage à froid en français clair à 320 × 571 dp, les actions occupent leur position finale dès leur première apparition. Le retrait du splash reste lié au premier layout du produit. Les actions restent visibles à la taille normale en français et en anglais, et accessibles par défilement à 150 %.
+
+Le développeur valide définitivement la hauteur minimale de 48 dp et l’intervalle de 8 dp entre les deux actions. Sur `Pixel_8` à 320 × 571 dp, en français clair, les deux actions restent entièrement visibles à l’ouverture avec la taille de texte normale. À 150 %, leur hauteur réelle atteint environ 51 et 53 dp et le défilement donne accès aux deux libellés complets. La typographie et les marges intérieures des boutons sont conservées.
+
+La seconde roue dentée et le libellé « Tools », tronqué sur certaines captures avec le texte agrandi, proviennent du bouton flottant du menu de développement Expo. Le composant natif qui fournit l’icône et ce libellé figure dans `android/src/debug` d’`expo-dev-menu` 58.0.13. La roue dentée de l’écran Bunny Talks ouvre les préférences et porte leur libellé accessible.
+
+Le développeur clôt définitivement le lot `feat(mobile): add welcome screen`. Les observations portent sur `Pixel_8` avec la candidate Android Standard Debug identifiée ci-dessus et Metro 8082. Les deux actions restent désactivées jusqu’au raccordement de leurs parcours. L’annonce avec TalkBack, Android Standard Release et iOS standard restent `NOT_RUN`.

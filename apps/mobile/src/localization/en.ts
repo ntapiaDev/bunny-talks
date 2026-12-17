@@ -3,6 +3,12 @@ export const en = {
     dismiss: 'Dismiss',
     retry: 'Try again',
     returnHome: 'Return to home',
+    preferences: 'Preferences',
+  },
+  welcome: {
+    slogan: 'A little world where it feels good to be together.',
+    start: 'Get started',
+    signIn: 'Sign in',
   },
   appearance: {
     title: 'Appearance',
