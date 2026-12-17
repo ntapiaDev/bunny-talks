@@ -5,10 +5,13 @@ import { spacing } from '../styles/spacing';
 import { useTheme } from '../styles/theme';
 import { typography } from '../styles/typography';
 
-type ButtonProps = {
+export type ButtonAction =
+  { disabled: true; onPress?: never } | { disabled?: boolean; onPress: () => void };
+
+type ButtonProps = ButtonAction & {
   label: string;
   variant: 'primary' | 'secondary' | 'neutral';
-} & ({ disabled: true; onPress?: never } | { disabled?: boolean; onPress: () => void });
+};
 
 const buttonColors = {
   primary: { background: 'primary', pressed: 'text', disabled: 'surfaceMuted', label: 'onPrimary' },

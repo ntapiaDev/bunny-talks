@@ -1,19 +1,11 @@
-import { Link } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Image,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button,
-  radii,
+  IconButton,
   spacing,
   touchTargetSize,
   typography,
@@ -31,6 +23,7 @@ const skyFraction = 0.3;
 const sceneFraction = 0.76;
 
 export default function Index() {
+  const router = useRouter();
   const { t } = useTranslation();
   const { mode, colors } = useTheme();
   const { width } = useWindowDimensions();
@@ -65,22 +58,12 @@ export default function Index() {
           onLayout={(event) => setIntroHeight(event.nativeEvent.layout.height)}
           style={[styles.intro, { minHeight: fullHeight * skyFraction }]}
         >
-          <Link href="/preferences" asChild>
-            <Pressable
-              accessible
-              accessibilityLabel={t(($) => $.common.preferences)}
-              style={{ ...styles.preferences, backgroundColor: colors.surface }}
-            >
-              <Text
-                accessible={false}
-                importantForAccessibility="no"
-                allowFontScaling={false}
-                style={[styles.gear, { color: colors.text }]}
-              >
-                ⚙︎
-              </Text>
-            </Pressable>
-          </Link>
+          <IconButton
+            icon="settings"
+            label={t(($) => $.common.preferences)}
+            onPress={() => router.push('/preferences')}
+            style={styles.preferences}
+          />
           <Image
             accessible
             accessibilityLabel="Bunny Talks"
@@ -173,13 +156,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: spacing.xs,
     right: spacing.lg,
-    width: touchTargetSize,
-    height: touchTargetSize,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: radii.xl,
   },
-  gear: { fontSize: 24 },
   wordmark: {
     width: 124,
     maxWidth: '100%',

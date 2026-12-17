@@ -462,6 +462,8 @@ Préparer les aspects juridiques au fil des choix qui influencent données, droi
 
 Préparer comptes et signatures développeurs, classification, déclarations de collecte/confidentialité, permissions, fiches FR/EN, captures réelles, logo/icônes, assistance, démonstration destinée à la validation, mécanismes de suppression de compte et procédures de publication. Les voies de demande de suppression de compte externes exigées par les stores peuvent nécessiter un site institutionnel léger ; cela ne signifie pas réaliser le client Web public de correspondance. Revalider les règles à la date de soumission.
 
+Vérifier sur les candidats à la publication que les notices de licence applicables aux ressources distribuées sont effectivement incluses. [Notices des ressources Lucide](design-system.md#431-icônes-fonctionnelles-statiques)
+
 Mesurer progressivement calcul API/relais, PostgreSQL, stockage de médias et d'archives, sauvegardes, trafic et restaurations, e-mails, services externes, stores, audits, validation juridique et temps humain. Le stockage cumulé est un risque économique structurant. Étudier quotas, compression, rétention compatible avec les droits et coûts sans détruire arbitrairement l'historique ni affaiblir la confidentialité. La gratuité initiale ne signifie pas stockage illimité à vie. Ne pas rendre payantes les garanties fondamentales de sécurité, confidentialité et accès aux données. Tarifs, quotas précis, fournisseurs, budgets et modèle commercial restent à arbitrer ; pas d'architecture commerciale anticipée.
 
 ## 12. Après la V1

@@ -1,4 +1,7 @@
 export { Button } from './interface/Button';
+export { Icon } from './interface/Icon';
+export { IconButton } from './interface/IconButton';
+export { Screen } from './interface/Screen';
 export { ScreenHeading } from './interface/ScreenHeading';
 export { touchTargetSize } from './styles/layout';
 export { radii } from './styles/shapes';
