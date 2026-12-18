@@ -1,5 +1,9 @@
 import type { LoginInput } from '@bunny-talks/validation';
-import { ApplicationHttpError, isHttpStatus } from '../shared/http/application-http';
+import {
+  ApplicationHttpError,
+  hasHttpPublicCode,
+  isHttpStatus,
+} from '../shared/http/application-http';
 import type { RegistrationPasswordApproval } from './password-check';
 import type {
   RegistrationCompleteInput,
@@ -231,7 +235,11 @@ export function createAuthentication(
         if (outcome && !(error instanceof SessionWorkflowError && error.cause)) return { session };
 
         // A send or a local write may have taken effect. Read only the durable state.
-        outcome ??= { status: isHttpStatus(error, 400) ? 'invalidVerification' : 'unavailable' };
+        outcome ??= {
+          status: hasHttpPublicCode(error, 'INVALID_VERIFICATION')
+            ? 'invalidVerification'
+            : 'unavailable',
+        };
         const local = await owner.readLocalState();
         return {
           ...(error instanceof SessionPersistenceError && { notice: 'storageUnavailable' }),

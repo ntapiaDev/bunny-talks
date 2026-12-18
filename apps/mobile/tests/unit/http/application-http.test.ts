@@ -246,10 +246,32 @@ describe('application HTTP foundation', () => {
     );
   });
 
-  it.each([201, 204, 401, 503])('reports only the unexpected status %i', async (status) => {
+  it.each([
+    [400, 'INVALID_VERIFICATION'],
+    [412, 'TERMS_VERSION_OUTDATED'],
+    [503, 'OUTCOME_UNKNOWN'],
+    [503, 'SERVICE_UNAVAILABLE'],
+  ] as const)('reports the validated error %i/%s', async (status, code) => {
     await expect(
-      client(async () => response('{"error":{"code":"OUTCOME_UNKNOWN"}}', status)).request(request),
-    ).rejects.toEqual(new ApplicationHttpError('status', status));
+      client(async () => response(JSON.stringify({ error: { code } }), status)).request(request),
+    ).rejects.toEqual(new ApplicationHttpError('status', status, code));
+  });
+
+  it.each([
+    response('{"error":{"code":"OUTCOME_UNKNOWN"}}', 201),
+    response('', 204, null),
+    response('{"error":{"code":"OUTCOME_UNKNOWN"}}', 412),
+    response('{"error":{"code":"UNKNOWN_PUBLIC_CODE"}}', 503),
+    response('{"error":{"code":"OUTCOME_UNKNOWN","message":"fixture-private"}}', 503),
+    response('{"error":{"code":"OUTCOME_UNKNOWN"},"debug":true}', 503),
+    response('{"error":{"code":"OUTCOME_UNKNOWN","code":"SERVICE_UNAVAILABLE"}}', 503),
+    response('{"error":{"code":"OUTCOME_UNKNOWN"}}', 503, 'text/plain'),
+    response(new Uint8Array([0xff]), 503),
+    response('{"error":', 503),
+  ])('retains the status without projecting an invalid error body %#', async (result) => {
+    await expect(client(async () => result).request(request)).rejects.toEqual(
+      new ApplicationHttpError('status', result.status),
+    );
   });
 
   it.each([301, 302, 303, 307, 308])('rejects a visible %i without replay', async (status) => {
@@ -375,20 +397,23 @@ describe('application HTTP foundation', () => {
     }
   });
 
-  it('does not accept a result when validation finishes at the deadline', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-    const transport = vi.fn<HttpTransport>(async () => {
-      vi.spyOn(performance, 'now').mockReturnValueOnce(99).mockReturnValueOnce(100);
-      return response();
-    });
-    try {
-      await expect(client(transport).request(request)).rejects.toEqual(
-        new ApplicationHttpError('timeout'),
-      );
-    } finally {
-      vi.restoreAllMocks();
-    }
-  });
+  it.each([response(), response('{"error":{"code":"TERMS_VERSION_OUTDATED"}}', 412)])(
+    'does not accept a result when validation finishes at the deadline %#',
+    async (result) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      const transport = vi.fn<HttpTransport>(async () => {
+        vi.spyOn(performance, 'now').mockReturnValueOnce(99).mockReturnValueOnce(100);
+        return result;
+      });
+      try {
+        await expect(client(transport).request(request)).rejects.toEqual(
+          new ApplicationHttpError('timeout'),
+        );
+      } finally {
+        vi.restoreAllMocks();
+      }
+    },
+  );
 
   it('does not dispatch a request when serialization consumes its entire deadline', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });

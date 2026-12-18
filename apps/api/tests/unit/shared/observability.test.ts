@@ -98,7 +98,11 @@ it('keeps secrets out of TRACE output and metrics while correlating provider and
     const rows = output.map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(rows).toEqual([
       expect.objectContaining({ event: 'http.request_started', level: 'TRACE', route: 'login' }),
-      expect.objectContaining({ event: 'http.error', reason: 'internal' }),
+      expect.objectContaining({
+        event: 'http.error',
+        reason: 'internal',
+        publicCode: 'INTERNAL_ERROR',
+      }),
       expect.objectContaining({ event: 'database.error', reason: 'timeout' }),
       expect.objectContaining({
         event: 'http.request',
@@ -117,9 +121,34 @@ it('keeps secrets out of TRACE output and metrics while correlating provider and
     );
     expect(body).not.toContain(marker);
     expect(body).not.toContain(String(id));
+    expect(body).not.toContain('publicCode');
     expect((await fetch(`${metricBase}/metrics?${marker}`)).status).toBe(404);
   } finally {
     metrics.close();
+    api.close();
+  }
+});
+
+it('counts routine HTTP refusals without logging them and keeps one admission warning', async () => {
+  diagnostics.configure('INFO');
+  output.length = 0;
+  const app = express();
+  app.use(observeHttpRequest);
+  app.get('/v1/session', (_request, response) => response.sendStatus(400));
+  app.post('/v1/session/renew', (_request, response) => response.sendStatus(429));
+  const api = app.listen(0, '127.0.0.1');
+  await once(api, 'listening');
+  try {
+    const base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+    expect((await fetch(base + '/v1/session')).status).toBe(400);
+    expect((await fetch(base + '/v1/session/renew', { method: 'POST' })).status).toBe(429);
+    expect(output.map((line) => JSON.parse(line) as unknown)).toEqual([
+      expect.objectContaining({ event: 'admission.refused', level: 'WARN', reason: 'rate_limit' }),
+    ]);
+    expect(renderMetrics()).toContain(
+      'bunny_api_http_request_duration_seconds_count{route="session",result="refused"} 2',
+    );
+  } finally {
     api.close();
   }
 });

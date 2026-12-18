@@ -2,6 +2,7 @@ import * as Crypto from 'expo-crypto';
 import { createPasswordCheck } from '../../auth/password-check.js';
 import type {
   RegistrationCompleteInput,
+  RegistrationRequestInput,
   RegistrationRetryInput,
 } from '../../auth/registration-workflow.js';
 import { createExpoSessionWorkflow } from '../../auth/sessions/expo-session-workflow.js';
@@ -305,7 +306,7 @@ export function createInitialDeviceApplication(config: {
       return passwordCheck.confirm(password);
     },
     cancelPasswordCheck: passwordCheck.cancel,
-    async requestEmailVerification(input: unknown) {
+    async requestEmailVerification(input: RegistrationRequestInput) {
       if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
       return runOperation(async () => {
         const { status } = await sessions.requestRegistration(input);

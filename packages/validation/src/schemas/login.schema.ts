@@ -30,3 +30,6 @@ export const installationLoginSchema = installationSchema.extend({
   credentialSecret: credentialSecretSchema,
   candidates: sessionCandidatesSchema,
 });
+
+export type InstallationLogin = z.infer<typeof installationLoginSchema>;
+export type LoginDescriptorRequest = z.infer<typeof loginDescriptorRequestSchema>;

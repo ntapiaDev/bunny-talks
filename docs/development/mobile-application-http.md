@@ -4,8 +4,8 @@
 
 | Besoin                   | Routes actuelles                                                                                 |
 | ------------------------ | ------------------------------------------------------------------------------------------------ |
-| Inscription              | `POST /v1/auth/registration/request`, puis `/complete`                                           |
-| Connexion                | `POST /v1/auth/login`                                                                            |
+| Inscription              | `POST /v1/auth/registration/request`, `/prepare`, `/complete` et `/receipt`                      |
+| Connexion                | `POST /v1/auth/login/descriptor`, puis `POST /v1/auth/login`                                     |
 | Session                  | `GET /v1/session`, `POST /v1/session/renew` et `/recover`                                        |
 | Déconnexion              | `POST /v1/session/logout` et `/logout-receipt`. `DELETE /v1/session` reste disponible pour `s1`. |
 | Initialisation du coffre | `POST /v1/vault/bootstrap`, puis `/receipt`                                                      |
@@ -22,11 +22,13 @@ Concevoir chaque futur GET sur URLSession comme une opération sûre et idempote
 
 Le délai est configurable de 1 à 120 000 ms et la taille de 1 à 1 048 576 octets décodés. Le délai total couvre l’attente, les opérations natives éventuelles et la livraison du corps. Le profil natif commun demande `Accept-Encoding: identity`; toute réponse avec corps a un `Content-Length` exact et n’expose ni `Content-Encoding` ni `Transfer-Encoding`. Un 204 doit être vide. Le client vérifie le statut attendu, le type JSON, l’UTF-8 strict et le JSON avant de retourner une valeur `unknown`. Tout consommateur doit encore valider cette valeur selon son schéma métier avant usage. Les erreurs publiques ne propagent ni URL, ni corps, ni en-tête, ni détail natif.
 
+Les codes publics textuels et leurs statuts sont définis dans `contracts`. L’API traduit ses erreurs internes vers le corps fermé `{ "error": { "code": "…" } }`. Le schéma de `validation` reconnaît les codes du contrat. Pour un statut d’erreur reçu, le client conserve le statut et projette `publicCode` seulement après validation du type de contenu, de l’UTF-8 strict, de l’unicité des clés JSON et de la correspondance avec le statut. Un corps invalide, un code inconnu ou un couple incohérent laisse un échec HTTP utilisable pour un retour générique. Les messages localisés relèvent des consommateurs.
+
 Le délai couvre la préparation, le transport et la validation. L’adaptateur ignore toute livraison tardive après expiration ou annulation. Le transport natif doit arrêter effectivement la tâche et libérer son état. Le contrat et ses motifs sont fixés par l’[ADR-004](../architecture/decisions/004-bounded-mobile-api-responses.md).
 
 ## Reprise métier après résultat incertain
 
-Une issue `OUTCOME_UNKNOWN`, un timeout ou une perte de réponse ne prouve pas qu’une écriture a échoué ou a été annulée. Les règles de reprise sont propres à chaque route :
+Une issue `OUTCOME_UNKNOWN`, un timeout ou une perte de réponse laisse une écriture incertaine. Pour l’inscription et l’émission de session, seul un refus préalable applicable avec son couple statut-code validé, ou une non-émission établie, permet d’écarter la première préparation. Un refus de rejeu conserve la préparation antérieure. Un `412` dépourvu de `TERMS_VERSION_OUTDATED` ne retire aucune acceptation. Un `401` de lecture de session dépourvu de `UNAUTHORIZED` suspend la validation sans provoquer de renouvellement. L’amorçage conserve son refus d’autorisation par statut et exige une revalidation en cas de `401`, sans effacer l’opération. Les règles de reprise sont propres à chaque route.
 
 - **Demande d’inscription :** le serveur conserve l’acceptation générique et n’assure pas de renvoi SMTP automatique après panne. Une nouvelle demande est soumise aux fenêtres et quotas de la référence inscription.
 - **Finalisation d’inscription J1-F.2.** Après une issue incertaine, consulter la route `receipt` avec les preuves et les références de la tentative. Le résultat `missing` permet uniquement d’envisager une réémission explicite de la même opération selon le contrat d’inscription. [Contrat de reprise](http-email-registration.md#contrat-synthétique-j1-f2)

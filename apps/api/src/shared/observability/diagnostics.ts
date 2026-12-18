@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import type { Writable } from 'node:stream';
+import type { HttpErrorCode } from '@bunny-talks/contracts';
 
 const levels = { TRACE: 0, DEBUG: 1, INFO: 2, WARN: 3, ERROR: 4, FATAL: 5 } as const;
 type Level = keyof typeof levels;
@@ -40,6 +41,7 @@ type Event =
   | {
       event: 'http.error';
       reason: 'internal' | 'unavailable' | 'outcome_unknown' | 'after_headers';
+      publicCode?: HttpErrorCode;
     }
   | { event: 'admission.refused'; reason: 'rate_limit' | 'busy' }
   | { event: 'database.error'; reason: DatabaseFailure }
@@ -121,6 +123,7 @@ export class JsonDiagnostics {
           'result',
           'phase',
           'reason',
+          'publicCode',
         ],
       ) + '\n';
     for (const output of this.outputs) {

@@ -1,4 +1,7 @@
-import { requireUniqueJsonKeys } from '@bunny-talks/validation';
+import type { HttpErrorCode } from '@bunny-talks/contracts';
+import { httpErrorStatus } from '@bunny-talks/contracts';
+import { httpErrorResponseSchema, requireUniqueJsonKeys } from '@bunny-talks/validation';
+
 type HttpTransportFailure = 'network' | 'timeout' | 'redirect' | 'response' | 'size';
 
 export type HttpFailure =
@@ -8,6 +11,7 @@ export class ApplicationHttpError extends Error {
   public constructor(
     public readonly kind: HttpFailure,
     public readonly status?: number,
+    public readonly publicCode?: HttpErrorCode,
   ) {
     super(`HTTP ${kind}`);
     this.name = 'ApplicationHttpError';
@@ -31,6 +35,16 @@ export function isHttpStatus(error: unknown, ...statuses: number[]): boolean {
     error.kind === 'status' &&
     error.status !== undefined &&
     statuses.includes(error.status)
+  );
+}
+
+export function hasHttpPublicCode(error: unknown, ...codes: HttpErrorCode[]): boolean {
+  return (
+    error instanceof ApplicationHttpError &&
+    error.kind === 'status' &&
+    error.publicCode !== undefined &&
+    httpErrorStatus(error.publicCode) === error.status &&
+    codes.includes(error.publicCode)
   );
 }
 
@@ -75,12 +89,35 @@ export type HttpTransport = (request: {
   retry: 'never';
 }) => Promise<HttpTransportResult>;
 
+function parseJson(body: Uint8Array, contentType: string | null, uniqueJsonKeys: boolean): unknown {
+  if (
+    typeof contentType !== 'string' ||
+    !/^application\/json(?:[ \t]*;[ \t]*charset=utf-8)?[ \t]*$/i.test(contentType)
+  )
+    throw new ApplicationHttpError('response');
+  const json = new TextDecoder('utf-8', { fatal: true }).decode(body);
+  if (uniqueJsonKeys) requireUniqueJsonKeys(json);
+  return JSON.parse(json) as unknown;
+}
+
+function readPublicCode(status: number, body: Uint8Array, contentType: string | null) {
+  if (status < 400) return;
+  try {
+    const parsed = httpErrorResponseSchema.safeParse(parseJson(body, contentType, true));
+    if (parsed.success && httpErrorStatus(parsed.data.error.code) === status)
+      return parsed.data.error.code;
+  } catch {
+    // Keep the HTTP status when the server or an intermediary returns an invalid error body.
+  }
+  return;
+}
+
 function readResponse(
   result: HttpTransportResult,
   expectedStatuses: readonly number[],
   maxResponseBytes: number,
   uniqueJsonKeys: boolean,
-): ApplicationHttpResponse {
+): ApplicationHttpResponse | ApplicationHttpError {
   if (!result || typeof result !== 'object') throw new ApplicationHttpError('response');
   if (result.ok === false) {
     const { kind } = result;
@@ -102,20 +139,14 @@ function readResponse(
   if (status >= 300 && status < 400) throw new ApplicationHttpError('redirect');
   if (!(body instanceof Uint8Array)) throw new ApplicationHttpError('response');
   if (body.byteLength > maxResponseBytes) throw new ApplicationHttpError('size');
-  if (!expectedStatuses.includes(status)) throw new ApplicationHttpError('status', status);
+  if (!expectedStatuses.includes(status))
+    return new ApplicationHttpError('status', status, readPublicCode(status, body, contentType));
   if (status === 204) {
     if (body.byteLength !== 0) throw new ApplicationHttpError('response');
     return { status, body: undefined };
   }
-  if (
-    typeof contentType !== 'string' ||
-    !/^application\/json(?:[ \t]*;[ \t]*charset=utf-8)?[ \t]*$/i.test(contentType)
-  )
-    throw new ApplicationHttpError('response');
   try {
-    const json = new TextDecoder('utf-8', { fatal: true }).decode(body);
-    if (uniqueJsonKeys) requireUniqueJsonKeys(json);
-    return { status, body: JSON.parse(json) as unknown };
+    return { status, body: parseJson(body, contentType, uniqueJsonKeys) };
   } catch {
     throw new ApplicationHttpError('response');
   }
@@ -249,6 +280,7 @@ export function createApplicationHttpClient(config: {
         options.uniqueJsonKeys === true,
       );
       if (performance.now() >= deadline) throw new ApplicationHttpError('timeout');
+      if (response instanceof ApplicationHttpError) throw response;
       return response;
     } finally {
       clearTimeout(timer);

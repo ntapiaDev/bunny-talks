@@ -26,9 +26,19 @@ Les procédures Apple communes et les conditions de réutilisation des preuves s
 
 ## Diagnostic de l’API
 
-Le point d’entrée active une sortie JSON Node de `TRACE` à `FATAL` via `API_LOG_LEVEL`. Par défaut, `INFO` journalise les événements d’exploitation et les fins de requêtes hors liveness. `DEBUG` inclut les sondes simples et `TRACE` inclut le début des requêtes. Les événements structurés utilisent une famille d’URL prédéfinie, un UUID du serveur, un état, le statut HTTP et une durée entière. L’UUID peut servir à rechercher une requête dans Loki. Le nombre de séries HTTP est borné par six familles, quatre résultats et dix seuils finis de latence.
+Le point d’entrée règle le seuil des diagnostics JSON via `API_LOG_LEVEL`. Le profil standard utilise `INFO` par défaut. Les niveaux ont les responsabilités suivantes.
 
-Le filtre HTTP connaît la réponse publique et l’issue inconnue. Les adaptateurs PostgreSQL connaissent les catégories de connexion, délai et contention et ne projettent que des codes autorisés. L’orchestration de l’inscription distingue la vérification SMTP indisponible et la soumission incertaine derrière un 202. Les limites et le fournisseur KDF signalent leurs refus et indisponibilités là où ils sont observables. Les événements sortent des frontières qui possèdent ces informations. Les transactions, réponses, quotas et reçus conservent leur sémantique. Les journaux constituent des diagnostics techniques. Les reçus et les états métier restent les sources des faits durables. [HTTP et métriques](../../apps/api/src/shared/observability/http-diagnostics.ts) · [Projection et débit des diagnostics](../../apps/api/src/shared/observability/diagnostics.ts) · [Distinction audit et diagnostic](../security/threat-model.md#10-journalisation-et-audit)
+| Niveau           | Usage                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `TRACE`, `DEBUG` | Diagnostic ponctuel, dont début des requêtes en `TRACE` et fin du liveness en `DEBUG`.                           |
+| `INFO`           | Démarrages et fins de requêtes réussies hors liveness.                                                           |
+| `WARN`           | Interruptions, dégradations et refus opérationnels significatifs, dont les limites d’admission et la saturation. |
+| `ERROR`          | Défaillances techniques, dont l’issue inconnue et la rupture après en-têtes.                                     |
+| `FATAL`          | Défaillances critiques de démarrage ou du processus. Le lancement de dernier recours écrit sur stderr.           |
+
+Les refus ordinaires alimentent les métriques HTTP agrégées. Sur les parcours intensifs, privilégier les compteurs et histogrammes bornés. Le middleware HTTP possède la mesure de durée et le résumé de requête. Le filtre possède la réponse publique et projette son `publicCode` dans l’événement `http.error` existant lorsque la réponse est classifiée. Les adaptateurs PostgreSQL, SMTP et KDF projettent leurs dégradations là où elles sont observables. L’UUID serveur sert à corréler dans Loki. Le code est un champ JSON interrogeable, sans nouveau label Loki ni dimension Prometheus. Les six familles de routes, quatre résultats et dix seuils finis bornent les séries HTTP.
+
+Les diagnostics techniques utilisent une projection fermée. Les secrets, données privées, contenus utilisateur, corps, en-têtes et exceptions brutes restent hors collecte. Les reçus et les états métier établissent les faits durables. L’audit de sécurité relève de ses propres événements, autorisations et rétention. [HTTP et métriques](../../apps/api/src/shared/observability/http-diagnostics.ts) · [Projection et débit des diagnostics](../../apps/api/src/shared/observability/diagnostics.ts) · [Distinction audit et diagnostic](../security/threat-model.md#10-journalisation-et-audit)
 
 Les écritures asynchrones ont un seuil de 16 Kio. Le limiteur autorise jusqu’à 100 événements par fenêtre d’une seconde, dont une réserve de 20 pour les avertissements ou niveaux supérieurs. Un flux engorgé fait compter les abandons côté Node. Le processus de l’API conserve uniquement des compteurs bornés. Le port `API_METRICS_PORT` reste facultatif et écoute exclusivement sur 127.0.0.1.
 
@@ -52,7 +62,7 @@ Seul Alloy rejoint le réseau du PostgreSQL standard. Le rôle `bunny_observer` 
 | Infrastructure | CPU et mémoire visibles de la VM Linux, espace overlay du collecteur, trafic de son interface, disponibilité, CPU/RSS des services |
 | API            | Débit HTTP, latences p50/p95, erreurs et interruptions, RSS, tas et boucle Node, abandons observables                              |
 | PostgreSQL     | Connexions, commits, rollbacks, verrous en attente, tuples lus et modifiés, taille de la base                                      |
-| Logs           | Période, service, niveau, événement et UUID de corrélation. Explore permet d’interroger les mêmes sources.                         |
+| Logs           | Période, service, niveau, événement, code HTTP public et UUID de corrélation. Explore permet d’interroger les mêmes sources.       |
 
 ### Démarrer et vérifier
 
@@ -67,6 +77,10 @@ Cette initialisation crée les deux fichiers privés dans `~/.config/bunny-talks
 Si Docker Desktop refuse un ancien chemin de montage WSL alors que le chemin source existe sur le montage dédié, identifier le conteneur concerné. Sur décision du développeur, recréer ce seul conteneur avec les mêmes montages persistants. Lors du contrôle final WSL, cette opération a rétabli Alloy avec ses données existantes.
 
 Ouvrir <http://127.0.0.1:13001> et se connecter sous `admin` avec le mot de passe du fichier local `grafana-password` en mode 0600. Dans le dossier **Bunny Talks**, ouvrir **Infrastructure**, **API**, **PostgreSQL** ou **Logs**. Utiliser le mobile comme d’habitude et choisir les 15 dernières minutes pour suivre l’activité. Deux collectes peuvent être nécessaires avant l’affichage des taux. Dans Explore, `ALERTS` affiche les alertes Prometheus en attente ou actives. Enregistrer un tableau personnalisé comme copie pour le conserver dans le stockage de Grafana.
+
+Pour vérifier la chaîne HTTP sur une pile existante, confirmer le profil standard et l’inscription désactivée. Envoyer un JSON invalide à `POST /v1/auth/registration/prepare` et vérifier `400/BAD_REQUEST`. Envoyer ensuite un corps synthétique valide à la même route et vérifier `503/SERVICE_UNAVAILABLE`. Dans **Logs**, filtrer l’événement `http.error` par `SERVICE_UNAVAILABLE` et vérifier le champ JSON. Dans Explore, interroger la métrique `bunny_api_http_request_duration_seconds_count{route="registration"}` après publication et collecte. Le refus ordinaire compte dans la métrique et l’événement technique porte son code public. Relever uniquement les champs du témoin. Le lancement, l’arrêt des services détenus et tout provisionnement sont distincts.
+
+**Vérification du lot contrats HTTP et diagnostics, 18 décembre 2026.** Sur les conteneurs existants du profil standard et l’API compilée avec l’inscription désactivée, le tableau provisionné expose le filtre `publicCode`. La requête Loki via Grafana restitue un `http.error` de niveau `ERROR` portant `SERVICE_UNAVAILABLE` et la fin HTTP 503 du même UUID. Le témoin 400 ne produit aucune ligne de refus. Via Grafana, Prometheus retourne un refus et une erreur pour la famille `registration`, sans dimension `publicCode`. L’essai couvre la chaîne locale de collecte, de stockage et de requête. La navigation manuelle dans Grafana et l’expiration effective restent `NOT_RUN`.
 
 Loki et Prometheus disposent d’une rétention de 24 h. Prometheus limite ses blocs à 96 Mio, séparément de la borne du système de fichiers. Les fichiers de collecte de l’API, les données de Grafana, Loki et Prometheus et les positions de lecture d’Alloy partagent cette borne physique. Le projet Compose `bunny-talks-observability` est réservé à un seul checkout actif par démon Docker. Le dossier persistant reste déterminé par l’UID et la racine du checkout. [Stockage et limites](../../observability/compose.yaml) · [Alertes locales](../../observability/alerts.yaml)
 

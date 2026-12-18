@@ -2,7 +2,12 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DynamicModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { RegistrationPrepare, RegistrationReceiptInput } from '@bunny-talks/validation';
+import type {
+  RegistrationComplete,
+  RegistrationPrepare,
+  RegistrationReceiptInput,
+  RegistrationRequest,
+} from '@bunny-talks/validation';
 import { syntheticRegistrationTermsVersion } from '@bunny-talks/validation';
 import { AppModule } from '../../src/app.module.js';
 import type { PostgresEmailRegistration } from '../../src/auth/registration/postgres-email-registration.js';
@@ -104,7 +109,10 @@ export function registrationInstallation() {
 }
 
 export function registrationRequest(email: string, installation = registrationInstallation()) {
-  return { email, installationCommitment: installation.installationCommitment };
+  return {
+    email,
+    installationCommitment: installation.installationCommitment,
+  } satisfies RegistrationRequest;
 }
 
 export async function preparedRegistration(
@@ -118,7 +126,7 @@ export async function preparedRegistration(
     descriptor,
     operationId: randomUUID(),
     credentialSecret: randomBytes(32).toString('base64url'),
-  };
+  } satisfies RegistrationComplete;
 }
 
 export function registrationReceipt(input: RegistrationReceiptInput): RegistrationReceiptInput {

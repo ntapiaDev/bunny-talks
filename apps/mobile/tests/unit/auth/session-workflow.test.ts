@@ -465,7 +465,17 @@ describe('installation credentials and durable issuance journal', () => {
       const journal = f.values.journal;
       f.post
         .mockResolvedValueOnce({ status: 'missing' })
-        .mockRejectedValueOnce(new ApplicationHttpError('status', status));
+        .mockRejectedValueOnce(
+          new ApplicationHttpError(
+            'status',
+            status,
+            status === 412
+              ? 'TERMS_VERSION_OUTDATED'
+              : status === 409
+                ? 'CONFLICT'
+                : 'TOO_MANY_REQUESTS',
+          ),
+        );
       const replay = application.retryRegistration(retryInput, f.approval);
       if (status === 412) await expect(replay).rejects.toThrow('TERMS_VERSION_OUTDATED');
       else await expect(replay).rejects.toMatchObject({ status });
@@ -535,7 +545,7 @@ describe('installation credentials and durable issuance journal', () => {
     const beforeRefusal = f.get.mock.calls.length;
     f.post
       .mockResolvedValueOnce(descriptor)
-      .mockRejectedValueOnce(new ApplicationHttpError('status', 412));
+      .mockRejectedValueOnce(new ApplicationHttpError('status', 412, 'TERMS_VERSION_OUTDATED'));
     await expect(app.completeRegistration(completionInput, f.approval)).resolves.toEqual({
       status: 'termsVersionOutdated',
     });
@@ -544,6 +554,53 @@ describe('installation credentials and durable issuance journal', () => {
     expect(app.getSnapshot().session).toMatchObject({ stage: 'email-proof' });
     expect(f.read).not.toHaveBeenCalled();
   });
+
+  it.each([
+    new ApplicationHttpError('status', 412),
+    new ApplicationHttpError('status', 400),
+    new ApplicationHttpError('status', 503, 'OUTCOME_UNKNOWN'),
+  ])(
+    'preserves a prepared registration when the refusal is unconfirmed or uncertain (%#)',
+    async (error) => {
+      const f = fixture();
+      const app = createAuthentication(f.create);
+      await app.check();
+      f.post.mockResolvedValueOnce({ status: 'accepted' });
+      await app.requestRegistration({ email: enrollment.email });
+      f.post.mockResolvedValueOnce(descriptor).mockRejectedValueOnce(error);
+      await expect(app.completeRegistration(completionInput, f.approval)).resolves.toEqual({
+        status: 'unavailable',
+      });
+      expect(app.getSnapshot().session).toMatchObject({ stage: 'prepared' });
+      expect(f.values.journal).toContain(completionInput.termsVersion);
+      expect(f.set).toHaveBeenCalledTimes(2);
+      expect(f.post).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it.each([
+    ['BAD_REQUEST', 'unavailable'],
+    ['INVALID_VERIFICATION', 'invalidVerification'],
+  ] as const)(
+    'rolls back a first finalization refused with %s and presents its meaning',
+    async (code, status) => {
+      const f = fixture();
+      const app = createAuthentication(f.create);
+      await app.check();
+      f.post.mockResolvedValueOnce({ status: 'accepted' });
+      await app.requestRegistration({ email: enrollment.email });
+      const waiting = f.values.journal;
+      f.post
+        .mockResolvedValueOnce(descriptor)
+        .mockRejectedValueOnce(new ApplicationHttpError('status', 400, code));
+      await expect(app.completeRegistration(completionInput, f.approval)).resolves.toEqual({
+        status,
+      });
+      expect(app.getSnapshot().session).toMatchObject({ stage: 'email-proof' });
+      expect(f.values.journal).toBe(waiting);
+      expect(f.post).toHaveBeenCalledTimes(3);
+    },
+  );
 
   it('reports the terms refusal while retaining a preparation after an unconfirmed rollback', async () => {
     const f = fixture();
@@ -558,7 +615,7 @@ describe('installation credentials and durable issuance journal', () => {
       .mockRejectedValueOnce(new Error('synthetic unconfirmed rollback'));
     f.post
       .mockResolvedValueOnce(descriptor)
-      .mockRejectedValueOnce(new ApplicationHttpError('status', 412));
+      .mockRejectedValueOnce(new ApplicationHttpError('status', 412, 'TERMS_VERSION_OUTDATED'));
     await expect(app.completeRegistration(completionInput, f.approval)).resolves.toEqual({
       status: 'termsVersionOutdated',
     });
@@ -907,7 +964,7 @@ describe('installation credentials and durable issuance journal', () => {
     const f = fixture();
     const application = createAuthentication(f.create);
     await application.check();
-    f.post.mockRejectedValueOnce(new ApplicationHttpError('status', 401));
+    f.post.mockRejectedValueOnce(new ApplicationHttpError('status', 401, 'UNAUTHORIZED'));
     await application.login(credentials);
     expect(application.getSnapshot()).toEqual({
       session: { status: 'signedOut' },
@@ -921,7 +978,7 @@ describe('installation credentials and durable issuance journal', () => {
     await application.check();
     const pending = f.values.journal;
     f.post.mockResolvedValueOnce({ status: 'missing' });
-    f.post.mockRejectedValueOnce(new ApplicationHttpError('status', 401));
+    f.post.mockRejectedValueOnce(new ApplicationHttpError('status', 401, 'UNAUTHORIZED'));
     await application.login(credentials);
     expect(application.getSnapshot()).toEqual({
       session: { status: 'loginPending' },
@@ -931,6 +988,36 @@ describe('installation credentials and durable issuance journal', () => {
     expect(f.readLoginDescriptor).toHaveBeenCalledTimes(2);
     expect(f.deriveCredential).toHaveBeenCalledTimes(3);
     expect(f.set).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the first login prepared after an unconfirmed 401 and uses the receipt to recover', async () => {
+    const f = fixture();
+    const owner = f.create();
+    const ambiguous = new ApplicationHttpError('status', 401);
+    f.post.mockRejectedValueOnce(ambiguous);
+    await expect(owner.login(credentials)).rejects.toBe(ambiguous);
+    expect(f.values.journal).toContain(credentials.email);
+    expect(f.set).toHaveBeenCalledOnce();
+    f.post.mockResolvedValueOnce({ status: 'missing' });
+    await expect(owner.validateCurrent()).resolves.toMatchObject({ status: 'issuance-pending' });
+    expect(f.post.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/auth/login',
+      '/v1/session/recover',
+    ]);
+  });
+
+  it('blocks validation without renewing after a 401 with no confirmed public code', async () => {
+    const f = fixture();
+    const owner = f.create();
+    f.post.mockImplementationOnce(async (_path, body) => receipt(body));
+    await owner.login(credentials);
+    const journal = f.values.journal;
+    const ambiguous = new ApplicationHttpError('status', 401);
+    f.read.mockRejectedValueOnce(ambiguous);
+    await expect(owner.validateCurrent()).rejects.toBe(ambiguous);
+    expect(f.read).toHaveBeenCalledOnce();
+    expect(f.post.mock.calls.map(([path]) => path)).toEqual(['/v1/auth/login']);
+    expect(f.values.journal).toBe(journal);
   });
 
   it('rejects concurrent emissions and retains the journal if the server response is unavailable', async () => {

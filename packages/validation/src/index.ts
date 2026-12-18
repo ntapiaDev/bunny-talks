@@ -1,5 +1,6 @@
 export * from './schemas/credential.schema.js';
 export * from './schemas/email.schema.js';
+export { httpErrorResponseSchema } from './schemas/http-error.schema.js';
 export * from './schemas/password-change.schema.js';
 export * from './schemas/registration.schema.js';
 export * from './schemas/session.schema.js';
@@ -11,5 +12,9 @@ export {
   loginDescriptorRequestSchema,
   loginSchema,
 } from './schemas/login.schema.js';
-export type { LoginInput } from './schemas/login.schema.js';
+export type {
+  InstallationLogin,
+  LoginDescriptorRequest,
+  LoginInput,
+} from './schemas/login.schema.js';
 export { requireUniqueJsonKeys } from './strict-json.js';

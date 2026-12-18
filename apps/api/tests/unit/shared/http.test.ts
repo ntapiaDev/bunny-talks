@@ -55,6 +55,8 @@ describe('HTTP components (isolated, without authentication claims)', () => {
     [new Error(`SQL /private/path ${token}`), 500, 'INTERNAL_ERROR'],
     [new BadRequestException(token), 400, 'BAD_REQUEST'],
     [new HttpException(token, 418), 500, 'INTERNAL_ERROR'],
+    [new HttpException(token, 412), 500, 'INTERNAL_ERROR'],
+    [new HttpException(token, 422), 500, 'INTERNAL_ERROR'],
     [{ type: 'entity.too.large', body: token }, 413, 'PAYLOAD_TOO_LARGE'],
     [{ type: 'entity.parse.failed', body: token }, 400, 'BAD_REQUEST'],
     [{ type: 'request.aborted', body: token }, 400, 'BAD_REQUEST'],

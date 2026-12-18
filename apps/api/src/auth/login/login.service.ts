@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import type { CredentialDescriptor } from '@bunny-talks/validation';
-import type { installationLoginSchema } from '@bunny-talks/validation';
+import type { InstallationLogin } from '@bunny-talks/validation';
 import { canonicalizeLoginEmail } from '@bunny-talks/validation';
 import { recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
 import { AuthenticationError } from '../authentication-error.js';
@@ -46,7 +46,7 @@ export class LoginService {
     }
   }
 
-  public async login(input: ReturnType<typeof installationLoginSchema.parse>, source: string) {
+  public async login(input: InstallationLogin, source: string) {
     if (!this.dependencies) throw new AuthenticationError('UNAVAILABLE');
     const { credentials, limits, sessions } = this.dependencies;
     const { canonical } = canonicalizeLoginEmail(input.email);

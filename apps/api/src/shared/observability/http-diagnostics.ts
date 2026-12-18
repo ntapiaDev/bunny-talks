@@ -104,8 +104,11 @@ export function observeHttpRequest(request: Request, response: Response, next: N
               : 'success';
       const durationMs = performance.now() - started;
       metrics.observe(context.route, result, durationMs / 1000);
-      if (status === 429)
-        diagnostics.emit('WARN', { event: 'admission.refused', reason: 'rate_limit' });
+      if (result === 'refused') {
+        if (status === 429)
+          diagnostics.emit('WARN', { event: 'admission.refused', reason: 'rate_limit' });
+        return;
+      }
       const level =
         status === 0 || status >= 500 ? 'WARN' : context.route === 'health' ? 'DEBUG' : 'INFO';
       diagnostics.emit(level, {

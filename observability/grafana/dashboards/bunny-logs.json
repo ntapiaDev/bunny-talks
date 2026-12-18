@@ -21,7 +21,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{service=\"${service}\",level=~\"${level:regex}\"} | json | event =~ ${event:json} | requestId =~ ${correlation:json}",
+          "expr": "{service=\"${service}\",level=~\"${level:regex}\"} | json | event =~ ${event:json} | requestId =~ ${correlation:json} | publicCode =~ ${publicCode:json}",
           "datasource": {
             "type": "loki",
             "uid": "bunny-loki"
@@ -29,7 +29,7 @@
           "legendFormat": ""
         }
       ],
-      "description": "Utiliser .* pour tous les événements ou toutes les corrélations.",
+      "description": "Utiliser .* pour tous les événements, toutes les corrélations et les lignes sans code public.",
       "id": 1,
       "gridPos": {
         "x": 0,
@@ -77,6 +77,16 @@
       {
         "name": "correlation",
         "label": "Corrélation (UUID)",
+        "type": "textbox",
+        "query": ".*",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        }
+      },
+      {
+        "name": "publicCode",
+        "label": "Code HTTP public (expression régulière)",
         "type": "textbox",
         "query": ".*",
         "current": {

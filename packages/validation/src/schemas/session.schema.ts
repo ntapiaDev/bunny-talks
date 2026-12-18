@@ -78,3 +78,7 @@ export const sessionRecoveryResponseSchema = z.discriminatedUnion('status', [
 export const sessionLogoutResponseSchema = z.strictObject({
   status: z.enum(['committed', 'missing']),
 });
+
+export type SessionRenew = z.infer<typeof sessionRenewSchema>;
+export type SessionRecover = z.infer<typeof sessionRecoverSchema>;
+export type SessionLogout = z.infer<typeof sessionLogoutSchema>;

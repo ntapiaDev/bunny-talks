@@ -74,10 +74,10 @@ async function fixture(
         return { operationId: context.sessionId, generation: 1, session: identity };
       }
       if (path === '/v1/session/renew' && denySession)
-        throw new ApplicationHttpError('status', 401);
+        throw new ApplicationHttpError('status', 401, 'UNAUTHORIZED');
       expect(path).toBe('/v1/session');
       expect(bearerToken).toBe(sessionToken);
-      if (denySession) throw new ApplicationHttpError('status', 401);
+      if (denySession) throw new ApplicationHttpError('status', 401, 'UNAUTHORIZED');
       return { ...session, credentialRevision, credentialDescriptor: descriptor };
     },
   );

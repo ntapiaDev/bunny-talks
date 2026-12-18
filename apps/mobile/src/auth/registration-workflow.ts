@@ -1,4 +1,10 @@
-import type { CredentialDescriptor } from '@bunny-talks/validation';
+import type {
+  CredentialDescriptor,
+  RegistrationComplete,
+  RegistrationPrepare,
+  RegistrationReceiptInput,
+  RegistrationRequest,
+} from '@bunny-talks/validation';
 import {
   canonicalizeLoginEmail,
   registrationAgeStatus,
@@ -10,7 +16,7 @@ import {
   registrationRequestResponseSchema,
   registrationRetryInputSchema,
 } from '@bunny-talks/validation';
-import { isHttpRequestNotSent, isHttpStatus } from '../shared/http/application-http';
+import { hasHttpPublicCode, isHttpRequestNotSent } from '../shared/http/application-http';
 import { descriptorForSalt, installationCommitment } from './credential';
 import type { RegistrationPasswordApproval } from './password-check';
 import { acceptsNewPassword } from './password-policy';
@@ -66,7 +72,7 @@ export function createRegistrationWorkflow({
           token,
           operationId: prepared.operationId,
           descriptor: descriptorForSalt(prepared.credentialSalt),
-        },
+        } satisfies RegistrationReceiptInput,
         200,
         true,
       ),
@@ -102,7 +108,7 @@ export function createRegistrationWorkflow({
       installation,
       registration: { email },
     } = journal;
-    const verification = { email, installation, token };
+    const verification = { email, installation, token } satisfies RegistrationPrepare;
     const descriptor = existing
       ? descriptorForSalt(existing.credentialSalt)
       : await readDescriptor('/v1/auth/registration/prepare', verification);
@@ -135,16 +141,25 @@ export function createRegistrationWorkflow({
           credentialSecret,
           birthDate: details.birthDate,
           termsVersion: details.termsVersion,
-        },
+        } satisfies RegistrationComplete,
         200,
         true,
       );
     } catch (error) {
       // A refused replay cannot settle the earlier submission.
-      const termsRefused = isHttpStatus(error, 412);
+      const termsRefused = hasHttpPublicCode(error, 'TERMS_VERSION_OUTDATED');
       if (
         !existing &&
-        (isHttpRequestNotSent(error) || isHttpStatus(error, 400, 412, 413, 415, 429))
+        (isHttpRequestNotSent(error) ||
+          termsRefused ||
+          hasHttpPublicCode(
+            error,
+            'BAD_REQUEST',
+            'INVALID_VERIFICATION',
+            'PAYLOAD_TOO_LARGE',
+            'UNSUPPORTED_MEDIA_TYPE',
+            'TOO_MANY_REQUESTS',
+          ))
       ) {
         try {
           await persistence.replaceInstallation(saved, journal);
@@ -191,7 +206,7 @@ export function createRegistrationWorkflow({
               email: address,
               installationCommitment: installationCommitment(installation),
               ...(emailLanguage ? { emailLanguage } : {}),
-            },
+            } satisfies RegistrationRequest,
             202,
             true,
           ),

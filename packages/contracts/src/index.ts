@@ -19,3 +19,6 @@ export type {
   SessionInstallation,
   SessionIssueReceipt,
 } from './session.js';
+
+export type { HttpErrorCode, HttpErrorResponse, HttpErrorStatus } from './http-error.js';
+export { httpErrorCodes, httpErrorStatus, isHttpErrorCode } from './http-error.js';

@@ -5,7 +5,15 @@ import type {
   SessionIssueReceipt,
 } from '@bunny-talks/contracts';
 import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
-import type { CredentialDescriptor, LoginInput } from '@bunny-talks/validation';
+import type {
+  CredentialDescriptor,
+  InstallationLogin,
+  LoginDescriptorRequest,
+  LoginInput,
+  SessionLogout,
+  SessionRecover,
+  SessionRenew,
+} from '@bunny-talks/validation';
 import {
   canonicalizeLoginEmail,
   credentialDescriptorSchema,
@@ -15,7 +23,7 @@ import {
   sessionLogoutResponseSchema,
   sessionRecoveryResponseSchema,
 } from '@bunny-talks/validation';
-import { isHttpRequestNotSent, isHttpStatus } from '../../shared/http/application-http';
+import { hasHttpPublicCode, isHttpRequestNotSent } from '../../shared/http/application-http';
 import { descriptorForSalt } from '../credential';
 import { createRegistrationWorkflow } from '../registration-workflow';
 import type { InstallationGeneration, InstallationJournal } from './installation-session-journal';
@@ -188,7 +196,7 @@ export function createSessionWorkflow(
         ...(journal.pending.kind === 'renew' && journal.current
           ? { previous: previous(journal.current) }
           : {}),
-      },
+      } satisfies SessionRecover,
       200,
     );
     const parsed = sessionRecoveryResponseSchema.safeParse(response);
@@ -234,11 +242,20 @@ export function createSessionWorkflow(
         const credentialSecret = await deriveCredential(credentials.password, descriptor);
         response = await post(
           '/v1/auth/login',
-          { email: credentials.email, descriptor, credentialSecret, ...body },
+          {
+            email: credentials.email,
+            descriptor,
+            credentialSecret,
+            ...body,
+          } satisfies InstallationLogin,
           201,
         );
       } else if (pending.kind === 'renew' && current) {
-        response = await post('/v1/session/renew', { ...previous(current), ...body }, 200);
+        response = await post(
+          '/v1/session/renew',
+          { ...previous(current), ...body } satisfies SessionRenew,
+          200,
+        );
       } else {
         throw new SessionWorkflowError('INVALID_INPUT');
       }
@@ -246,7 +263,15 @@ export function createSessionWorkflow(
       // A refused first attempt can be discarded. A refused replay may race an old request.
       if (
         firstSend &&
-        (isHttpRequestNotSent(error) || isHttpStatus(error, 400, 401, 413, 415, 429))
+        (isHttpRequestNotSent(error) ||
+          hasHttpPublicCode(
+            error,
+            'BAD_REQUEST',
+            'UNAUTHORIZED',
+            'PAYLOAD_TOO_LARGE',
+            'UNSUPPORTED_MEDIA_TYPE',
+            'TOO_MANY_REQUESTS',
+          ))
       ) {
         await persistence.replaceInstallation(journal, {
           state: 'installation',
@@ -254,7 +279,7 @@ export function createSessionWorkflow(
           ...(current ? { current } : {}),
         });
       }
-      if (pending.kind === 'login' && isHttpStatus(error, 401))
+      if (pending.kind === 'login' && hasHttpPublicCode(error, 'UNAUTHORIZED'))
         throw new SessionWorkflowError(firstSend ? 'LOGIN_REFUSED' : 'LOGIN_REPLAY_REFUSED');
       throw error;
     }
@@ -263,16 +288,16 @@ export function createSessionWorkflow(
     return adopt(journal, parsed.data);
   }
 
-  function logoutInput(journal: Logout) {
-    const { installation, refresh, generation, operationId } = journal;
-    return { installation, refresh, generation, operationId };
-  }
-
   async function logoutRequest(
     journal: Logout,
     path: '/v1/session/logout' | '/v1/session/logout-receipt',
   ) {
-    const response = await post(path, logoutInput(journal), 200);
+    const { installation, refresh, generation, operationId } = journal;
+    const response = await post(
+      path,
+      { installation, refresh, generation, operationId } satisfies SessionLogout,
+      200,
+    );
     const parsed = sessionLogoutResponseSchema.safeParse(response);
     if (!parsed.success) throw new SessionWorkflowError('INVALID_RESPONSE');
     if (parsed.data.status !== 'committed') {
@@ -339,7 +364,7 @@ export function createSessionWorkflow(
         current = await sendIssuance(prepared, true);
         dto = await readSession(current, progress);
       } catch (error) {
-        if (!isHttpStatus(error, 401)) throw error;
+        if (!hasHttpPublicCode(error, 'UNAUTHORIZED')) throw error;
         invalid = current.receipt.session;
         return { status: 'invalid' as const, session: invalid };
       }
@@ -355,7 +380,7 @@ export function createSessionWorkflow(
     try {
       return await readSession(current, progress);
     } catch (error) {
-      if (!isHttpStatus(error, 401)) throw error;
+      if (!hasHttpPublicCode(error, 'UNAUTHORIZED')) throw error;
       return;
     }
   }
@@ -423,7 +448,9 @@ export function createSessionWorkflow(
               (await sendIssuance(journal, false, credentials.data)),
           );
         }
-        const descriptor = await readDescriptor('/v1/auth/login/descriptor', { email });
+        const descriptor = await readDescriptor('/v1/auth/login/descriptor', {
+          email,
+        } satisfies LoginDescriptorRequest);
         const prepared = {
           state: 'installation',
           installation:

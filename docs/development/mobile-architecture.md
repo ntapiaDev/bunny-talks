@@ -52,6 +52,8 @@ Le 4/7 compose les champs du brouillon et le 5/7 compose la vérification, la re
 
 La composition produit fournit au formulaire la même capacité temporaire `createPasswordCheck` que les qualifications. Le produit vérifie à la demande avec le transport différé, les qualifications vérifient explicitement. Les deux utilisent la même approbation liée à la valeur exacte. La saisie, la perte de focus de la route et les résultats terminaux bornent sa durée de vie. Le passage à l’application de courrier conserve le brouillon de la route active et le champ masque le mot de passe. Le nominal réalise trois POST Bunny Talks, un contrôle HIBP et une dérivation mobile. La lecture de reçu seule évite le contrôle et la dérivation. [Contrat et reprise](http-email-registration.md#évolution-approuvée-en-conception-pour-j3-b2)
 
+Les workflows typent les corps sortants avec les types déduits des schémas partagés. À la réception, le client HTTP conserve le statut et le code public validé. Les domaines déterminent les effets sur la préparation et fournissent le résultat à traduire. [Contrat HTTP mobile](mobile-application-http.md#client-et-réponse)
+
 ### États et actualisation
 
 Attribuer une source de référence à chaque responsabilité. La racine assemble la navigation, le thème effectif, les traductions et les événements de cycle de vie utiles aux domaines. L’authentification expose l’état métier de la session indépendamment de la commande en cours. Son journal fait foi pour les opérations durables et les résultats serveur validés établissent les droits observés. Les modules de préférences possèdent chacun le choix de l’installation et l’état de son écriture. Le brouillon, le focus, le clavier et la présentation des erreurs restent dans l’écran.
