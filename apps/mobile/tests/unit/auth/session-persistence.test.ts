@@ -6,6 +6,7 @@ import { persistedSessionFixture } from '../../support/auth/persisted-session-fi
 const native = vi.hoisted(() => ({
   entries: new Map<string, string>(),
   marker: false,
+  markerInfo: vi.fn(() => ({ exists: native.marker })),
   exclude: vi.fn(),
   read: vi.fn(async (key: string) => native.entries.get(key) ?? null),
   write: vi.fn(async (key: string, value: string) => {
@@ -28,7 +29,7 @@ vi.mock('expo-file-system', () => ({
   File: class {
     uri = 'file:///fixture/session-installation-v2';
     info() {
-      return { exists: native.marker };
+      return native.markerInfo();
     }
     create() {
       native.marker = true;
@@ -154,7 +155,13 @@ it('opens the new journal independently of historical entries and detects later 
   await expect(persistence.replaceInstallation(null, empty)).rejects.toMatchObject({
     code: 'OUTCOME_UNKNOWN',
   });
+  expect(native.markerInfo.mock.results.slice(-2).map(({ value }) => value)).toEqual([
+    { exists: false },
+    { exists: true },
+  ]);
+  native.markerInfo.mockClear();
   await expect(persistence.readInstallation()).resolves.toEqual(empty);
+  expect(native.markerInfo).toHaveBeenCalledOnce();
   expect(native.exclude).toHaveBeenLastCalledWith('file:///fixture/session-installation-v2');
   expect(native.write).toHaveBeenCalledOnce();
   expect(Object.fromEntries(native.entries)).toMatchObject(historical);

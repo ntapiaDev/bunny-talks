@@ -7,7 +7,7 @@ import {
   onboardingIllustrationRatio,
   onboardingIllustrations,
 } from '@bunny-talks/bunny-ui/onboarding-illustrations';
-import { AccessHeader } from '../../registration/AccessHeader';
+import { AccessHeader } from '../../auth/AccessHeader';
 import { registrationProgress } from '../../registration/steps';
 
 const slides = {
@@ -46,7 +46,11 @@ export default function Onboarding() {
 
   return (
     <Screen key={active} fillViewport>
-      <AccessHeader current={current} onSkip={() => router.navigate('/signup')} />
+      <AccessHeader
+        progress={{ current, total: registrationProgress.total }}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        onSkip={() => router.navigate('/signup')}
+      />
       <View
         style={[
           styles.illustrationSlot,

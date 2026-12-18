@@ -4,6 +4,7 @@ import type {
   SessionInstallation,
   SessionIssueReceipt,
 } from '@bunny-talks/contracts';
+import { maxSessionGeneration } from '@bunny-talks/validation';
 import type { Device, Prisma, PrismaClient, Session } from '../../../generated/prisma/client.js';
 import { recordDatabaseFailure } from '../../shared/observability/diagnostics.js';
 import { AuthenticationError } from '../authentication-error.js';
@@ -14,9 +15,9 @@ import {
   deviceIsUsable,
   futureSkewMs,
   inactivitySeconds,
+  logoutReceiptMs,
   pendingLimit,
   pendingMs,
-  receiptMs,
   renewEarlyMs,
   sessionWithinInactivity,
   submissionMs,
@@ -115,7 +116,7 @@ async function issue(
   if (used!.known) throw new SessionError('CONFLICT');
   if (
     current &&
-    (current.generation === 2147483647 ||
+    (current.generation === maxSessionGeneration ||
       matchesHash(current.tokenHash, candidates.accessHash) ||
       matchesHash(current.refreshHash, candidates.refreshHash))
   )
@@ -384,7 +385,7 @@ export class PostgresSessionIssuance {
           revoked.revokedAt !== null &&
           device.revokedAt?.getTime() === revoked.revokedAt.getTime() &&
           now >= revoked.revokedAt &&
-          now.getTime() - revoked.revokedAt.getTime() < receiptMs
+          now.getTime() - revoked.revokedAt.getTime() < logoutReceiptMs
         )
           return { status: 'committed' as const };
         const current = await currentSession(tx, device);

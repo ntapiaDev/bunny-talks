@@ -37,7 +37,8 @@ export const sessionTokenSchema = opaqueToken('a1');
 export const accessCandidateSchema = sessionTokenSchema;
 export const refreshTokenSchema = opaqueToken('f1');
 export const installationTokenSchema = opaqueToken('i1');
-const generation = z.number().int().min(1).max(2147483647);
+export const maxSessionGeneration = 2_147_483_647;
+const generation = z.number().int().min(1).max(maxSessionGeneration);
 export const sessionCandidatesSchema = z
   .strictObject({
     access: accessCandidateSchema,

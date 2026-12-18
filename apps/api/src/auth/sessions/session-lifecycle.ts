@@ -7,11 +7,11 @@ interface SessionLifetime {
 }
 
 export const inactivitySeconds = 30 * 24 * 60 * 60;
-export const accessMs = 10 * 60_000;
+export const accessMs = 30 * 60_000;
 export const renewEarlyMs = 2 * 60_000;
 export const pendingMs = 24 * 60 * 60_000;
 export const pendingLimit = 8;
-export const receiptMs = 24 * 60 * 60_000;
+export const logoutReceiptMs = 24 * 60 * 60_000;
 export const submissionMs = 15 * 60_000;
 export const futureSkewMs = 2 * 60_000;
 

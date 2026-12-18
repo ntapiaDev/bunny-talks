@@ -134,7 +134,7 @@ Le développeur a observé le lot de localisation servi par Metro sur cette cand
 
 La revue indépendante de `495f969d309972fe531b75278166b57de05e4052` est favorable. Par rapport à `d49a266`, elle relève un solde de +16 lignes de code produit, +22 lignes de tests et +9 lignes de documentation pour le correctif accepté. Le lot `feat(mobile): introduce application localization` est définitivement clos. Ces révisions concernent le produit servi par Metro et la revue du correctif. La révision productrice de l’APK reste `7c1133f436b53ca3c9e37b305826b59ed2ed0227`.
 
-Les observations rapportées ne couvrent pas la persistance du choix de langue après relance, le suivi d’un changement de langue système ni la conservation du contexte JavaScript pendant Fast Refresh. Les qualifications Android Standard Release et iOS standard restent `NOT_RUN`. Lors de ce relevé, la synchronisation de la préférence linguistique du compte était envisagée pour J3-B. [Périmètre courant](../../current-milestone.md#périmètre-de-j3-b-et-découpage-proposé)
+Les observations rapportées ne couvrent pas la persistance du choix de langue après relance, le suivi d’un changement de langue système ni la conservation du contexte JavaScript pendant Fast Refresh. Les qualifications Android Standard Release et iOS standard restent `NOT_RUN`. Lors de ce relevé, la synchronisation de la préférence linguistique du compte était envisagée pour J3-B. [Périmètre courant](../../current-milestone.md#sous-lots-approuvés-de-j3-b)
 
 ## J3-A.2 — Identité visuelle native Android Standard Debug
 

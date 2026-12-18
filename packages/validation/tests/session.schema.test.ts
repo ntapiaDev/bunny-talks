@@ -53,6 +53,15 @@ describe('shared login and session response contracts', () => {
       sessionIssueReceiptSchema.safeParse({ ...receipt, sessionToken: 'fixture' }).success,
     ).toBe(false);
   });
+
+  it('accepts the last PostgreSQL integer generation and rejects its successor', () => {
+    const receipt = { operationId: session.deviceId, generation: 2_147_483_647, session };
+    expect(sessionIssueReceiptSchema.parse(receipt)).toEqual(receipt);
+    expect(
+      sessionIssueReceiptSchema.safeParse({ ...receipt, generation: receipt.generation + 1 })
+        .success,
+    ).toBe(false);
+  });
 });
 
 it('separates installation, access and refresh roles and requires an exact operation pair', () => {

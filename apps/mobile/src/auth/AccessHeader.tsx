@@ -1,37 +1,24 @@
-import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import { Button, IconButton, ProgressIndicator, spacing } from '@bunny-talks/bunny-ui';
-import { registrationProgress } from './steps';
 
 export function AccessHeader({
-  current,
+  progress,
+  onBack,
   onSkip,
 }: {
-  current?: number | undefined;
+  progress?: { current: number; total: number } | undefined;
+  onBack: () => void;
   onSkip?: () => void;
 }) {
-  const router = useRouter();
   const { t } = useTranslation();
-  const { total } = registrationProgress;
 
   return (
     <View style={styles.navigation}>
-      <IconButton
-        icon="chevronLeft"
-        label={t(($) => $.onboarding.back)}
-        onPress={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace('/');
-        }}
-      />
-      {current !== undefined && (
+      <IconButton icon="chevronLeft" label={t(($) => $.onboarding.back)} onPress={onBack} />
+      {progress && (
         <View style={styles.progress}>
-          <ProgressIndicator
-            current={current}
-            total={total}
-            label={t(($) => $.onboarding.progress, { current, total })}
-          />
+          <ProgressIndicator {...progress} label={t(($) => $.onboarding.progress, progress)} />
         </View>
       )}
       {onSkip && <Button variant="text" label={t(($) => $.onboarding.skip)} onPress={onSkip} />}

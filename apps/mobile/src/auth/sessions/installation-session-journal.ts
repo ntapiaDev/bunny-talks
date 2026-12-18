@@ -49,6 +49,16 @@ export type InstallationJournal =
 // All fields are ASCII by grammar, including the normalized HTTPS origin.
 const maxInstallationJournalBytes = 1800;
 
+export function pendingRegistration(
+  journal: Extract<InstallationJournal, { state: 'installation' }>,
+) {
+  if (!journal.registration) return;
+  return {
+    status: 'registration-pending',
+    stage: journal.registration.prepared ? 'completion' : 'email-proof',
+  } as const;
+}
+
 export function operationId(token: string): string {
   return token.split('.')[1]!;
 }

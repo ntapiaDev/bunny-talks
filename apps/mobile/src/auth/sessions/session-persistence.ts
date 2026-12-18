@@ -2,6 +2,7 @@ import type { InstallationJournal } from './installation-session-journal';
 import {
   decodeInstallationJournal,
   encodeInstallationJournal,
+  pendingRegistration,
 } from './installation-session-journal';
 
 export class SessionPersistenceError extends Error {
@@ -45,6 +46,8 @@ export function createSessionPersistence(storage: {
       const journal = await readInstallation();
       if (journal?.state === 'logout') return { status: 'logout-pending' as const };
       if (journal?.state === 'installation') {
+        const registration = pendingRegistration(journal);
+        if (registration) return registration;
         if (journal.pending) return { status: 'issuance-pending' as const };
         if (journal.current)
           return { status: 'needs-validation' as const, session: journal.current.receipt.session };

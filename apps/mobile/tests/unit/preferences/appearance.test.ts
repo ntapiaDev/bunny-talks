@@ -45,10 +45,10 @@ it.each([
   ['dark', 'dark'],
   ['system', 'system'],
 ])('resolves a stored value of %s to %s', async (stored, preference) => {
-  const { readAppearance } = await import('../../../src/preferences/appearance');
+  const { getAppearance } = await import('../../../src/preferences/appearance');
   storage.getItemSync.mockReturnValue(stored);
 
-  expect(readAppearance()).toEqual({ status: 'ready', preference });
+  expect(getAppearance()).toEqual({ status: 'ready', preference });
   expect(storage.open).toHaveBeenCalledExactlyOnceWith('display-preferences.db');
   expect(storage.exclude).toHaveBeenCalledExactlyOnceWith('file:///Documents/SQLite', true);
   expect(storage.getItemSync).toHaveBeenCalledExactlyOnceWith('appearance');
@@ -57,11 +57,11 @@ it.each([
 });
 
 it('falls back on an invalid value with a diagnostic that omits its contents', async () => {
-  const { readAppearance } = await import('../../../src/preferences/appearance');
+  const { getAppearance } = await import('../../../src/preferences/appearance');
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
   storage.getItemSync.mockReturnValue('unrecognized');
   try {
-    expect(readAppearance()).toEqual({ status: 'ready', preference: 'system' });
+    expect(getAppearance()).toEqual({ status: 'ready', preference: 'system' });
     expect(warning).toHaveBeenCalledExactlyOnceWith('Invalid local appearance preference.');
     expect(storage.setItemAsync).not.toHaveBeenCalled();
   } finally {
@@ -70,30 +70,32 @@ it('falls back on an invalid value with a diagnostic that omits its contents', a
 });
 
 it('preserves unreadable data and allows a subsequent explicit read', async () => {
-  const { readAppearance, writeAppearance } = await import('../../../src/preferences/appearance');
+  const { getAppearance, chooseAppearance, retryAppearance } =
+    await import('../../../src/preferences/appearance');
   storage.getItemSync.mockImplementationOnce(() => {
     throw new Error('read failure');
   });
-  expect(readAppearance()).toEqual({ status: 'unavailable' });
-  await expect(writeAppearance('light')).rejects.toThrow();
+  expect(getAppearance()).toEqual({ status: 'unavailable' });
+  await chooseAppearance('light');
   expect(storage.setItemAsync).not.toHaveBeenCalled();
 
   storage.getItemSync.mockReturnValue('dark');
-  expect(readAppearance()).toEqual({ status: 'ready', preference: 'dark' });
+  retryAppearance();
+  expect(getAppearance()).toEqual({ status: 'ready', preference: 'dark' });
 });
 
 it('stops before opening if the backup exclusion fails', async () => {
-  const { readAppearance } = await import('../../../src/preferences/appearance');
+  const { getAppearance } = await import('../../../src/preferences/appearance');
   storage.exclude.mockImplementation(() => {
     throw new Error('exclusion failed');
   });
-  expect(readAppearance()).toEqual({ status: 'unavailable' });
+  expect(getAppearance()).toEqual({ status: 'unavailable' });
   expect(storage.getItemSync).not.toHaveBeenCalled();
   expect(storage.open).not.toHaveBeenCalled();
 });
 
 it('shares one protected database while keeping pending language and appearance writes independent', async () => {
-  const { getAppearance, writeAppearance } = await import('../../../src/preferences/appearance');
+  const { getAppearance, chooseAppearance } = await import('../../../src/preferences/appearance');
   const { chooseLanguage, getLanguagePreference, subscribeLanguagePreference } =
     await import('../../../src/preferences/language');
   storage.getItemSync.mockImplementation((key) => (key === 'appearance' ? 'light' : 'en'));
@@ -111,7 +113,7 @@ it('shares one protected database while keeping pending language and appearance 
   const pending = chooseLanguage('fr');
   await chooseLanguage('en');
   await chooseLanguage('fr');
-  await writeAppearance('dark');
+  await chooseAppearance('dark');
   expect(storage.setItemAsync.mock.calls).toEqual([
     ['language', 'fr'],
     ['appearance', 'dark'],
@@ -175,20 +177,23 @@ it.each([null, 'fr-CA'])('keeps %s in automatic mode without an implicit write',
 });
 
 it('reports a write failure and writes only the appearance key', async () => {
-  const { getAppearance, writeAppearance } = await import('../../../src/preferences/appearance');
+  const { getAppearance, getAppearanceSnapshot, chooseAppearance } =
+    await import('../../../src/preferences/appearance');
   storage.getItemSync.mockReturnValue('dark');
   expect(getAppearance()).toEqual({ status: 'ready', preference: 'dark' });
   const failure = new Error('write failed');
   storage.setItemAsync.mockRejectedValueOnce(failure);
 
-  await expect(writeAppearance('light')).rejects.toBe(failure);
+  await chooseAppearance('light');
+  expect(getAppearanceSnapshot()).toMatchObject({ writeStatus: 'failed', writeFailure: 1 });
   expect(getAppearance()).toEqual({ status: 'ready', preference: 'dark' });
   expect(storage.setItemAsync).toHaveBeenCalledExactlyOnceWith('appearance', 'light');
   expect(storage.getItemSync).toHaveBeenCalledTimes(1);
 });
 
 it('gives a later mount the last confirmed choice without reopening the storage', async () => {
-  const { getAppearance, writeAppearance } = await import('../../../src/preferences/appearance');
+  const { getAppearance, getAppearanceSnapshot, chooseAppearance } =
+    await import('../../../src/preferences/appearance');
   storage.getItemSync.mockReturnValue('system');
   let confirm!: () => void;
   storage.setItemAsync.mockReturnValue(
@@ -197,7 +202,10 @@ it('gives a later mount the last confirmed choice without reopening the storage'
     }),
   );
   expect(getAppearance()).toEqual({ status: 'ready', preference: 'system' });
-  const changing = writeAppearance('dark');
+  const changing = chooseAppearance('dark');
+  await chooseAppearance('light');
+  expect(storage.setItemAsync).toHaveBeenCalledTimes(1);
+  expect(getAppearanceSnapshot()).toMatchObject({ writeStatus: 'pending' });
   expect(getAppearance()).toEqual({ status: 'ready', preference: 'system' });
   confirm();
   await changing;

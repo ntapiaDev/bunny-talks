@@ -1,11 +1,8 @@
 import * as Crypto from 'expo-crypto';
 import { createPasswordCheck } from '../../auth/password-check.js';
-import { createExpoSessionPersistence } from '../../auth/sessions/expo-session-storage.js';
+import { createExpoSessionWorkflow } from '../../auth/sessions/expo-session-workflow.js';
 import type { SessionValidationStep } from '../../auth/sessions/session-workflow.js';
-import {
-  createSessionWorkflow,
-  SessionValidationProgress,
-} from '../../auth/sessions/session-workflow.js';
+import { SessionValidationProgress } from '../../auth/sessions/session-workflow.js';
 import {
   createMobileApplicationHttpClient,
   mobilePasswordRange,
@@ -90,18 +87,11 @@ export function createInitialDeviceApplication(config: {
   const passwordCheck = createPasswordCheck((prefix, signal) =>
     mobilePasswordRange(prefix, signal),
   );
-  const persistence = createExpoSessionPersistence(config.origin);
-  const sessions = createSessionWorkflow((request) => http.request(request), persistence, {
-    random: (bytes) => {
-      Crypto.getRandomValues(bytes);
-    },
-    uuid: () => Crypto.randomUUID(),
-    passwordApproved: passwordCheck.approved,
-    async deriveCredential(password, descriptor) {
-      const { deriveMobileCredential } = await import('../../auth/expo-credential.js');
-      return deriveMobileCredential(password, descriptor);
-    },
-  });
+  const { sessions, persistence } = createExpoSessionWorkflow(
+    config.origin,
+    http.request,
+    passwordCheck.approved,
+  );
   let owner: AttemptOwner | undefined;
   let localInitializer: Promise<OpenLocalBootstrap> | undefined;
   let bootstrapWorkflow: Promise<BootstrapWorkflow> | undefined;

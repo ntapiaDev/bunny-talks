@@ -1,19 +1,28 @@
+import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, FeedbackBanner, Radio, Section, Text } from '@bunny-talks/bunny-ui';
-import { useAppearanceSettings } from './AppearanceProvider';
+import {
+  chooseAppearance,
+  getAppearanceSnapshot,
+  retryAppearance,
+  subscribeAppearance,
+} from './appearance';
 
 const choices = ['system', 'light', 'dark'] as const;
 
 export function AppearanceSettings() {
   const { t } = useTranslation();
-  const { preference, writeStatus, writeFailure, choose, retry } = useAppearanceSettings();
+  const { reading, writeStatus, writeFailure } = useSyncExternalStore(
+    subscribeAppearance,
+    getAppearanceSnapshot,
+  );
 
   return (
     <Section title={t(($) => $.appearance.title)}>
-      {preference === null ? (
+      {reading.status === 'unavailable' ? (
         <>
           <Text tone="textSecondary">{t(($) => $.appearance.unavailable)}</Text>
-          <Button variant="neutral" label={t(($) => $.common.retry)} onPress={retry} />
+          <Button variant="neutral" label={t(($) => $.common.retry)} onPress={retryAppearance} />
         </>
       ) : (
         <>
@@ -21,9 +30,9 @@ export function AppearanceSettings() {
             <Radio
               key={value}
               label={t(($) => $.appearance[value])}
-              selected={preference === value}
+              selected={reading.preference === value}
               disabled={writeStatus === 'pending'}
-              onPress={() => choose(value)}
+              onPress={() => void chooseAppearance(value)}
             />
           ))}
           {writeStatus === 'failed' && (

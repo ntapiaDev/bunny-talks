@@ -33,8 +33,10 @@ export function createExpoSessionPersistence(origin: string) {
       }
       // Confirm this non-secret marker before a journal can authorize any HTTP mutation.
       if (!markerConfirmed) {
-        if (!marker.info().exists) marker.create();
-        if (!marker.info().exists) throw new SessionPersistenceError('OUTCOME_UNKNOWN');
+        if (!marker.info().exists) {
+          marker.create();
+          if (!marker.info().exists) throw new SessionPersistenceError('OUTCOME_UNKNOWN');
+        }
         excludeInstallationPathFromBackup(marker.uri);
         markerConfirmed = true;
       }

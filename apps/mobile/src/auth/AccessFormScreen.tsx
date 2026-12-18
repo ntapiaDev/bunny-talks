@@ -7,14 +7,16 @@ import { AccessHeader } from './AccessHeader';
 export function AccessFormScreen({
   illustration,
   title,
-  current,
+  progress,
+  onBack,
   alternateAction,
   children,
 }: {
   illustration: keyof typeof accessIllustrations;
   title: string;
-  current?: number;
-  alternateAction: { prompt: string; label: string; onPress: () => void };
+  progress?: { current: number; total: number };
+  onBack: () => void;
+  alternateAction?: { prompt: string; label: string; onPress: () => void } | undefined;
   children: ReactNode;
 }) {
   const { mode, colors } = useTheme();
@@ -26,7 +28,7 @@ export function AccessFormScreen({
 
   return (
     <Screen keyboard="form">
-      <AccessHeader current={current} />
+      <AccessHeader progress={progress} onBack={onBack} />
       <View style={{ aspectRatio: artwork.aspectRatio }}>
         <Image
           accessible={false}
@@ -46,10 +48,12 @@ export function AccessFormScreen({
           {title}
         </Text>
         {children}
-        <Inline gap={spacing.xs} centered>
-          <Text align="center">{alternateAction.prompt}</Text>
-          <FormLink label={alternateAction.label} onPress={alternateAction.onPress} />
-        </Inline>
+        {alternateAction && (
+          <Inline gap={spacing.xs} centered>
+            <Text align="center">{alternateAction.prompt}</Text>
+            <FormLink label={alternateAction.label} onPress={alternateAction.onPress} />
+          </Inline>
+        )}
       </Stack>
     </Screen>
   );

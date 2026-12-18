@@ -24,10 +24,10 @@ import { isHttpRequestNotSent, isHttpStatus } from '../../shared/http/applicatio
 import { descriptorForSalt, installationCommitment } from '../credential';
 import { acceptsNewPassword } from '../password-policy';
 import type { InstallationGeneration, InstallationJournal } from './installation-session-journal';
-import { operationId } from './installation-session-journal';
+import { operationId, pendingRegistration } from './installation-session-journal';
 import type { createSessionPersistence } from './session-persistence';
 
-type SessionRequest = (input: {
+export type SessionRequest = (input: {
   readonly path: string;
   readonly method: 'GET' | 'POST';
   readonly body?: unknown;
@@ -41,6 +41,9 @@ export class SessionWorkflowError extends Error {
     readonly code:
       | 'INVALID_INPUT'
       | 'INVALID_RESPONSE'
+      | 'LOGIN_REFUSED'
+      | 'LOGIN_REPLAY_MISMATCH'
+      | 'LOGIN_REPLAY_REFUSED'
       | 'PASSWORD_CHECK_REQUIRED'
       | 'REGISTRATION_PENDING'
       | 'REGISTRATION_EXPIRED'
@@ -280,6 +283,8 @@ export function createSessionWorkflow(
           ...(current ? { current } : {}),
         });
       }
+      if (pending.kind === 'login' && isHttpStatus(error, 401))
+        throw new SessionWorkflowError(firstSend ? 'LOGIN_REFUSED' : 'LOGIN_REPLAY_REFUSED');
       throw error;
     }
     const parsed = sessionIssueReceiptSchema.safeParse(response);
@@ -336,24 +341,20 @@ export function createSessionWorkflow(
 
   async function validate(progress?: SessionValidationProgress) {
     requireRevalidation();
-    if (invalid) return { status: 'invalid' as const, session: invalid };
     SessionValidationProgress.record(progress, 'persistence-read');
     const journal = await persistence.readInstallation();
     if (!journal || journal.state === 'signed-out') return { status: 'none' as const };
     if (journal.state === 'logout') return logoutRequest(journal, '/v1/session/logout-receipt');
+    const registration = pendingRegistration(journal);
+    if (registration) return registration;
+    if (invalid) return { status: 'invalid' as const, session: invalid };
 
     const recovery = isPrepared(journal) ? await recover(journal, progress) : undefined;
-    if (isPrepared(journal) && !recovery) return { status: 'issuance-pending' as const };
+    if (isPrepared(journal) && !recovery)
+      return { status: 'issuance-pending' as const, operation: journal.pending.kind };
     let current = recovery?.current ?? journal.current;
     if (!current) return { status: 'none' as const };
-    let dto: SessionDto | undefined;
-    if (Date.parse(current.receipt.session.expiresAt) > now()) {
-      try {
-        dto = await readSession(current, progress);
-      } catch (error) {
-        if (!isHttpStatus(error, 401)) throw error;
-      }
-    }
+    let dto = await readUnexpiredSession(current, progress);
     if (!dto) {
       if (recovery && !recovery.resumedJournal) return publicGeneration(current);
       const previousJournal = recovery?.resumedJournal ?? journal;
@@ -372,6 +373,27 @@ export function createSessionWorkflow(
         return { status: 'invalid' as const, session: invalid };
       }
     }
+    return rememberValidated(journal, current, dto);
+  }
+
+  async function readUnexpiredSession(
+    current: InstallationGeneration,
+    progress?: SessionValidationProgress,
+  ): Promise<SessionDto | undefined> {
+    if (Date.parse(current.receipt.session.expiresAt) <= now()) return;
+    try {
+      return await readSession(current, progress);
+    } catch (error) {
+      if (!isHttpStatus(error, 401)) throw error;
+      return;
+    }
+  }
+
+  function rememberValidated(
+    journal: Installation,
+    current: InstallationGeneration,
+    dto: SessionDto,
+  ) {
     validated = Object.freeze({
       sessionToken: current.access,
       session: Object.freeze({
@@ -551,8 +573,10 @@ export function createSessionWorkflow(
         if (journal?.state === 'installation' && journal.registration)
           throw new SessionWorkflowError('REGISTRATION_PENDING');
         if (journal?.state === 'installation' && isPrepared(journal)) {
-          if (journal.pending.kind !== 'login' || journal.pending.email !== email)
+          if (journal.pending.kind !== 'login')
             throw new SessionWorkflowError('SESSION_REPLAY_REQUIRED');
+          if (journal.pending.email !== email)
+            throw new SessionWorkflowError('LOGIN_REPLAY_MISMATCH');
           return publicGeneration(
             (await recover(journal))?.current ??
               (await sendIssuance(journal, false, credentials.data)),
@@ -584,6 +608,7 @@ export function createSessionWorkflow(
 
     retryPendingSession() {
       return exclusively(async () => {
+        requireRevalidation();
         const journal = await persistence.readInstallation();
         if (
           journal?.state !== 'installation' ||
@@ -591,9 +616,10 @@ export function createSessionWorkflow(
           journal.pending.kind !== 'renew'
         )
           throw new SessionWorkflowError('SESSION_VALIDATION_REQUIRED');
-        return publicGeneration(
-          (await recover(journal))?.current ?? (await sendIssuance(journal, false)),
-        );
+        const recovery = await recover(journal);
+        const current = recovery?.current ?? (await sendIssuance(journal, false));
+        const dto = await readUnexpiredSession(current);
+        return dto ? rememberValidated(journal, current, dto) : publicGeneration(current);
       });
     },
 

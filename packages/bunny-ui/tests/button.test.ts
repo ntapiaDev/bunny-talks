@@ -40,6 +40,7 @@ it('exposes an accessible action and delegates activation and disabling to Press
   const props = { label: 'Continue', variant: 'primary', onPress } as const;
   const enabled: ButtonElement = Button(props);
   const disabled: ButtonElement = Button({ ...props, disabled: true });
+  const busy: ButtonElement = Button({ ...props, busy: true });
 
   expect(enabled.type).toBe('Pressable');
   expect(enabled.props).toMatchObject({
@@ -51,6 +52,11 @@ it('exposes an accessible action and delegates activation and disabling to Press
   expect(disabled.props).toMatchObject({
     disabled: true,
   });
+  expect(busy.props).toMatchObject({
+    disabled: true,
+    accessibilityState: { busy: true },
+  });
+  expect(appearance(busy, true)).toEqual(appearance(disabled));
 });
 
 it('gives a trailing icon the action tone without adding a separate accessibility label', () => {

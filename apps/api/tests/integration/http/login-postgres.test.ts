@@ -21,6 +21,7 @@ import {
   PasswordVerifierError,
 } from '../../../src/auth/password-verifier.js';
 import { cleanupSessionIssuances } from '../../../src/auth/sessions/postgres-session-issuance.js';
+import { databaseSessionTime } from '../../../src/auth/sessions/postgres-session-lock.js';
 import { PostgresSessionRepository } from '../../../src/auth/sessions/postgres-session-repository.js';
 import { SessionError } from '../../../src/auth/sessions/session-token.js';
 import { VerifiedLogin } from '../../../src/auth/verified-login.js';
@@ -142,6 +143,13 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
       if (recovered.status !== 'committed') throw new Error('Expected initial receipt');
       const initial = recovered.receipt;
       expect(initial.generation).toBe(1);
+      const issuedSession = await client.session.findUniqueOrThrow({
+        where: { id: initial.session.sessionId },
+      });
+      expect(issuedSession.expiresAt.getTime() - issuedSession.createdAt.getTime()).toBe(
+        30 * 60_000,
+      );
+      expect(initial.session.expiresAt).toBe(issuedSession.expiresAt.toISOString());
       expect(await client.device.count({ where: { accountId: account.accountId } })).toBe(1);
       expect(await client.session.count({ where: { accountId: account.accountId } })).toBe(1);
       await failure(
@@ -160,17 +168,36 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
         where: { id: initial.session.deviceId },
         data: { authorizedAt: activity },
       });
+      const now = await databaseSessionTime(client);
+      const expiresOutsideRenewalWindow = new Date(now.getTime() + 150_000);
       await client.session.update({
         where: { id: initial.session.sessionId },
         data: {
           createdAt: new Date(before),
           lastSeenAt: activity,
-          expiresAt: new Date(Date.now() - 1),
+          expiresAt: expiresOutsideRenewalWindow,
         },
       });
       const previous = { refresh: first.candidates.refresh, generation: 1 };
       const a = candidates();
       const b = candidates();
+      await failure(
+        await sessionPost('renew', {
+          installation: first.installation,
+          ...previous,
+          candidates: a,
+        }),
+        409,
+        'CONFLICT',
+      );
+      await client.session.update({
+        where: {
+          id: initial.session.sessionId,
+          expiresAt: expiresOutsideRenewalWindow,
+          generation: 1,
+        },
+        data: { expiresAt: new Date(now.getTime() - 1) },
+      });
       expect(
         await (
           await sessionPost('recover', {
@@ -215,6 +242,7 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
         401,
         'UNAUTHORIZED',
       );
+      const beforeRotation = await databaseSessionTime(client);
       const rotated = await Promise.all([
         sessionPost('renew', { installation: first.installation, ...previous, candidates: a }),
         sessionPost(
@@ -242,6 +270,10 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
         generation: 2,
         session: { ...initial.session, deviceState: 'authorized', expiresAt: expect.any(String) },
       });
+      const afterRotation = await databaseSessionTime(client);
+      const rotationTime = Date.parse(current.session.expiresAt) - 30 * 60_000;
+      expect(rotationTime).toBeGreaterThanOrEqual(beforeRotation.getTime());
+      expect(rotationTime).toBeLessThanOrEqual(afterRotation.getTime());
       const passive = await sessionRead(winning.access);
       expect(passive.status).toBe(200);
       expect(await readSanitizedJson(passive)).toEqual({
@@ -250,9 +282,8 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
         credentialDescriptor: account.descriptor,
       });
       expect(
-        (await client.session.findUniqueOrThrow({ where: { id: current.session.sessionId } }))
-          .lastSeenAt,
-      ).toEqual(activity);
+        await client.session.findUniqueOrThrow({ where: { id: current.session.sessionId } }),
+      ).toMatchObject({ lastSeenAt: activity, expiresAt: new Date(current.session.expiresAt) });
       await failure(await sessionRead(first.candidates.access), 401, 'UNAUTHORIZED');
       expect(await readSanitizedJson(await sessionPost('recover', abandoned))).toEqual({
         status: 'superseded',
@@ -583,8 +614,21 @@ describe('HTTP login with real Nest, PostgreSQL 18.7 and compiled ESM', () => {
     expect(recovered.status).toBe(200);
     expect(await recovered.json()).toMatchObject({
       status: 'committed',
-      receipt: { operationId: issuedReceipt.operationId, generation: 1 },
+      receipt: {
+        operationId: issuedReceipt.operationId,
+        generation: 1,
+        session: { expiresAt: stored.expiresAt.toISOString() },
+      },
     });
+    const justBeforeExpiry = new PostgresSessionRepository(
+      client,
+      () => new Date(stored.expiresAt.getTime() - 1),
+    );
+    expect((await justBeforeExpiry.read(prepared.candidates.access)).expiresAt).toEqual(
+      stored.expiresAt,
+    );
+    const atExpiry = new PostgresSessionRepository(client, () => stored.expiresAt);
+    await expect(atExpiry.read(prepared.candidates.access)).rejects.toThrow('INVALID_SESSION');
     await failure(
       await sessionPost('recover', {
         ...prepared,

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { SessionDto } from '@bunny-talks/contracts';
+import { createAuthentication } from '../../../src/auth/authentication';
 import { acceptsNewPassword } from '../../../src/auth/password-policy';
 import { createSessionPersistence } from '../../../src/auth/sessions/session-persistence';
 import {
@@ -29,7 +31,9 @@ describe('installation credentials and durable issuance journal', () => {
       values.journal = value;
     });
     const post = vi.fn<(path: string, body: unknown, status: 200 | 201) => Promise<unknown>>();
-    const read = vi.fn(async (input: { readonly path: string }) => {
+    const readLoginDescriptor = vi.fn(async () => descriptor);
+    const deriveCredential = vi.fn(async () => 'A'.repeat(43));
+    const read = vi.fn(async (input: { readonly path: string }): Promise<SessionDto> => {
       expect(input.path).toBe('/v1/session');
       return { ...identity, credentialRevision: '1', credentialDescriptor: descriptor };
     });
@@ -39,13 +43,13 @@ describe('installation credentials and durable issuance journal', () => {
         (input) =>
           input.method === 'POST'
             ? input.path === '/v1/auth/login/descriptor'
-              ? Promise.resolve(descriptor)
+              ? readLoginDescriptor()
               : post(input.path, input.body, input.expectedStatuses[0] as 200 | 201)
             : read(input),
         persistence,
         {
           passwordApproved,
-          deriveCredential: async () => 'A'.repeat(43),
+          deriveCredential,
           now: () => now,
           uuid: () => `aaaaaaaa-aaaa-4aaa-8aaa-${(++counter).toString().padStart(12, '0')}`,
           random: (bytes) => {
@@ -60,6 +64,8 @@ describe('installation credentials and durable issuance journal', () => {
       set,
       post,
       read,
+      readLoginDescriptor,
+      deriveCredential,
       values,
       advance: (ms: number) => {
         now += ms;
@@ -123,9 +129,87 @@ describe('installation credentials and durable issuance journal', () => {
       '/v1/session/recover',
     ]);
     expect(f.read).toHaveBeenCalledOnce();
+    expect(f.readLoginDescriptor).toHaveBeenCalledOnce();
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
+    expect(f.get).toHaveBeenCalledTimes(6);
     expect(f.set).toHaveBeenCalledTimes(2);
     expect(f.values.journal).not.toContain(credentials.email);
     expect(f.values.journal!.length).toBeLessThan(1800);
+  });
+
+  it('keeps one login across screen subscriptions and checks its receipt after an interruption', async () => {
+    const f = fixture();
+    const application = createAuthentication(f.create);
+    let release!: () => void;
+    const response = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let committed: unknown;
+    f.post.mockImplementationOnce(async (_path, body) => {
+      committed = receipt(body);
+      await response;
+      throw offline;
+    });
+    const stopInitialObservation = application.observeSession();
+    const checking = application.check();
+    expect(application.check()).toBe(checking);
+    await checking;
+    application.reconcileOnForeground();
+    expect(f.get).toHaveBeenCalledOnce();
+    stopInitialObservation();
+    const first = vi.fn();
+    const unmount = application.subscribe(first);
+    const submitting = application.login(credentials);
+    expect(application.getSnapshot()).toEqual({
+      session: { status: 'signedOut' },
+      operation: 'login',
+    });
+    unmount();
+
+    const second = vi.fn();
+    const unmountAgain = application.subscribe(second);
+    await application.check();
+    await application.login(credentials);
+    release();
+    await submitting;
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledOnce();
+    expect(application.getSnapshot()).toEqual({
+      session: { status: 'unverified' },
+      notice: 'unavailable',
+    });
+    f.post.mockResolvedValueOnce({ status: 'committed', receipt: committed });
+    await application.check();
+    expect(application.getSnapshot().session).toEqual({ status: 'active', deviceState: 'pending' });
+    f.read.mockResolvedValueOnce({
+      ...identity,
+      deviceState: 'authorized',
+      credentialRevision: '1',
+      credentialDescriptor: descriptor,
+    });
+    await application.check();
+    expect(application.getSnapshot().session).toEqual({
+      status: 'active',
+      deviceState: 'authorized',
+    });
+    application.reconcileOnForeground();
+    expect(application.getSnapshot().operation).toBeUndefined();
+    const stopObserving = application.observeSession();
+    const resumed = application.check();
+    application.reconcileOnForeground();
+    expect(application.check()).toBe(resumed);
+    await resumed;
+    expect(f.read).toHaveBeenCalledTimes(3);
+    expect(f.get).toHaveBeenCalledTimes(9);
+    expect(f.readLoginDescriptor).toHaveBeenCalledOnce();
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
+    expect(f.set).toHaveBeenCalledTimes(2);
+    stopObserving();
+    expect(f.post.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/auth/login',
+      '/v1/session/recover',
+    ]);
+    unmountAgain();
   });
 
   it('applies Unicode creation categories to well-formed bounded UTF-8 without normalizing', () => {
@@ -160,6 +244,33 @@ describe('installation credentials and durable issuance journal', () => {
       '/v1/auth/registration/receipt',
     ]);
   });
+
+  it.each(['email-proof', 'completion'] as const)(
+    'reports registration at %s on its first session check without contacting the server',
+    async (stage) => {
+      const f = fixture();
+      if (stage === 'completion') await prepareUncertainRegistration(f);
+      else {
+        f.post.mockResolvedValueOnce({ status: 'accepted' });
+        await f.create().requestRegistration({ email: enrollment.email });
+      }
+      const before = f.values.journal;
+      f.post.mockClear();
+      f.set.mockClear();
+      const owner = f.create();
+      const application = createAuthentication(() => owner);
+      await application.check();
+      expect(application.getSnapshot()).toEqual({
+        session: { status: 'registrationPending', stage },
+      });
+      await application.login(credentials);
+      await expect(owner.login(credentials)).rejects.toThrow('REGISTRATION_PENDING');
+      expect(f.values.journal).toBe(before);
+      expect(f.post).not.toHaveBeenCalled();
+      expect(f.read).not.toHaveBeenCalled();
+      expect(f.set).not.toHaveBeenCalled();
+    },
+  );
 
   it('recovers the exact registration after response loss without re-emitting a finalization', async () => {
     const f = fixture();
@@ -308,16 +419,26 @@ describe('installation credentials and durable issuance journal', () => {
     expect(f.values.journal).toBe(unfinished);
     expect(f.post.mock.calls.at(-1)?.[0]).toBe('/v1/session/recover');
     f.post.mockResolvedValueOnce({ status: 'missing' });
-    await expect(restarted.validateCurrent()).resolves.toEqual({ status: 'issuance-pending' });
+    const application = createAuthentication(() => restarted);
+    await application.check();
+    expect(application.getSnapshot().session).toEqual({ status: 'renewalPending' });
     expect(f.post).toHaveBeenCalledTimes(4);
     f.post.mockResolvedValueOnce({ status: 'missing' });
     f.post.mockImplementationOnce(async (_path, body) =>
       receipt(body, 2, '2026-12-16T12:10:00.000Z'),
     );
-    const retry = restarted.retryPendingSession();
-    await expect(restarted.validateCurrent()).rejects.toThrow('OPERATION_BUSY');
-    await expect(retry).resolves.toMatchObject({ status: 'needs-validation' });
+    f.read.mockResolvedValueOnce({
+      ...identity,
+      expiresAt: '2026-12-16T12:10:00.000Z',
+      credentialRevision: '1',
+      credentialDescriptor: descriptor,
+    });
+    await application.retryRenewal();
+    expect(f.read).toHaveBeenCalledOnce();
+    expect(application.getSnapshot().session).toEqual({ status: 'active', deviceState: 'pending' });
     expect(f.post.mock.calls.at(-1)?.[1]).toEqual(before);
+    expect(f.readLoginDescriptor).toHaveBeenCalledOnce();
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
     expect(f.set).toHaveBeenCalledTimes(4);
   });
 
@@ -343,6 +464,8 @@ describe('installation credentials and durable issuance journal', () => {
           session: identity,
         });
         expect(f.post).toHaveBeenCalledTimes(3);
+        expect(f.read).not.toHaveBeenCalled();
+        expect(f.set).toHaveBeenCalledTimes(4);
       }
       const expiresAt = '2026-12-16T12:26:00.000Z';
       f.post.mockImplementationOnce(async (path, body) => {
@@ -374,6 +497,9 @@ describe('installation credentials and durable issuance journal', () => {
         '/v1/session/recover',
         '/v1/session/renew',
       ]);
+      expect(f.read).toHaveBeenCalledOnce();
+      expect(f.deriveCredential).toHaveBeenCalledOnce();
+      expect(f.set).toHaveBeenCalledTimes(6);
     },
   );
 
@@ -407,13 +533,36 @@ describe('installation credentials and durable issuance journal', () => {
     expect(f.post).toHaveBeenCalledOnce();
     expect(f.values.journal).not.toContain(original.candidates.access);
     const restart = f.create();
+    const application = createAuthentication(() => restart);
+    f.post.mockResolvedValueOnce({ status: 'missing' });
+    await application.check();
+    expect(application.getSnapshot()).toEqual({ session: { status: 'logoutPending' } });
+    expect(f.post.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/auth/login',
+      '/v1/session/logout-receipt',
+    ]);
     f.post.mockResolvedValueOnce({ status: 'missing' }).mockRejectedValueOnce(offline);
-    await expect(restart.retryLogout()).rejects.toBe(offline);
+    await application.finishLogout();
+    expect(application.getSnapshot()).toEqual({
+      session: { status: 'unverified' },
+      notice: 'unavailable',
+    });
     const logout = f.post.mock.calls.at(-1)![1];
     f.post.mockResolvedValueOnce({ status: 'committed' });
-    await expect(f.create().validateCurrent()).resolves.toEqual({ status: 'signed-out' });
+    const reopened = createAuthentication(f.create);
+    await reopened.check();
+    expect(reopened.getSnapshot()).toEqual({ session: { status: 'signedOut' } });
     expect(f.post.mock.calls.at(-1)).toEqual(['/v1/session/logout-receipt', logout, 200]);
+    expect(f.post.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/auth/login',
+      '/v1/session/logout-receipt',
+      '/v1/session/logout-receipt',
+      '/v1/session/logout',
+      '/v1/session/logout-receipt',
+    ]);
     expect(f.values.journal).not.toContain(original.candidates.refresh);
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
+    expect(f.set).toHaveBeenCalledTimes(4);
     expect(f.read).not.toHaveBeenCalled();
   });
 
@@ -451,6 +600,10 @@ describe('installation credentials and durable issuance journal', () => {
       session: { credentialRevision: '9007199254740993' },
     });
     expect(progress.step).toBe('session-dto');
+    expect(f.get).toHaveBeenCalledTimes(6);
+    expect(f.read).toHaveBeenCalledOnce();
+    expect(f.readLoginDescriptor).toHaveBeenCalledOnce();
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
     expect(f.set).toHaveBeenCalledTimes(2);
     f.read.mockResolvedValueOnce({
       ...identity,
@@ -477,7 +630,47 @@ describe('installation credentials and durable issuance journal', () => {
     await expect(owner.login(credentials)).rejects.toThrow('SESSION_MISMATCH');
     expect(f.set).toHaveBeenCalledOnce();
     f.post.mockResolvedValueOnce({ status: 'missing' });
-    await expect(owner.validateCurrent()).resolves.toEqual({ status: 'issuance-pending' });
+    const application = createAuthentication(() => owner);
+    await application.check();
+    expect(application.getSnapshot().session).toEqual({ status: 'loginPending' });
+    const journal = f.values.journal;
+    await application.login({ ...credentials, email: 'other@example.com' });
+    expect(application.getSnapshot()).toEqual({
+      session: { status: 'loginPending' },
+      notice: 'loginMismatch',
+    });
+    expect(f.values.journal).toBe(journal);
+    expect(f.post).toHaveBeenCalledTimes(2);
+  });
+
+  it('distinguishes a refused first attempt from an uncertain replay refused by the server', async () => {
+    const f = fixture();
+    const application = createAuthentication(f.create);
+    await application.check();
+    f.post.mockRejectedValueOnce(new ApplicationHttpError('status', 401));
+    await application.login(credentials);
+    expect(application.getSnapshot()).toEqual({
+      session: { status: 'signedOut' },
+      notice: 'credentialsRefused',
+    });
+    expect(f.values.journal).not.toContain(credentials.email);
+
+    f.post.mockRejectedValueOnce(offline);
+    await application.login(credentials);
+    f.post.mockResolvedValueOnce({ status: 'missing' });
+    await application.check();
+    const pending = f.values.journal;
+    f.post.mockResolvedValueOnce({ status: 'missing' });
+    f.post.mockRejectedValueOnce(new ApplicationHttpError('status', 401));
+    await application.login(credentials);
+    expect(application.getSnapshot()).toEqual({
+      session: { status: 'loginPending' },
+      notice: 'recoveryConflict',
+    });
+    expect(f.values.journal).toBe(pending);
+    expect(f.readLoginDescriptor).toHaveBeenCalledTimes(2);
+    expect(f.deriveCredential).toHaveBeenCalledTimes(3);
+    expect(f.set).toHaveBeenCalledTimes(3);
   });
 
   it('rejects concurrent emissions and retains the journal if the server response is unavailable', async () => {

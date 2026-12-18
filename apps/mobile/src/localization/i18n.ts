@@ -1,6 +1,5 @@
 import { createInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { AppState } from 'react-native';
 import { getLanguagePreference, subscribeLanguagePreference } from '../preferences/language';
 import { en } from './en';
 import { fr } from './fr';
@@ -30,21 +29,21 @@ export function initializeLocalization(): void {
   if (!ready) throw new Error('Local translation resources failed to initialize');
 }
 
-export function watchApplicationLanguage(): () => void {
-  function applyLanguage() {
-    const language = getApplicationLanguage();
-    if (i18n.language !== language) void i18n.changeLanguage(language);
-  }
+function applyLanguage() {
+  const language = getApplicationLanguage();
+  if (i18n.language !== language) void i18n.changeLanguage(language);
+}
 
-  const unsubscribe = subscribeLanguagePreference(applyLanguage);
-  const appState = AppState.addEventListener('change', (state) => {
+export function refreshSystemLanguage() {
+  const local = getLanguagePreference();
+  if (local.status === 'unavailable' || local.preference === null) applyLanguage();
+}
+
+export function watchApplicationLanguage(): () => void {
+  const unsubscribe = subscribeLanguagePreference(() => {
     const local = getLanguagePreference();
-    if (state === 'active' && (local.status === 'unavailable' || local.preference === null))
-      applyLanguage();
+    if (local.status === 'unavailable' || local.writeStatus === 'idle') applyLanguage();
   });
   applyLanguage();
-  return () => {
-    unsubscribe();
-    appState.remove();
-  };
+  return unsubscribe;
 }

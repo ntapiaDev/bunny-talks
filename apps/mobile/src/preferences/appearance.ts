@@ -15,7 +15,13 @@ export function resolveAppearanceMode(
 }
 
 const key = 'appearance';
-let latestRead: AppearanceRead | undefined;
+type AppearanceSnapshot = Readonly<{
+  reading: AppearanceRead;
+  writeStatus: 'idle' | 'pending' | 'failed';
+  writeFailure?: number;
+}>;
+let current: AppearanceSnapshot | undefined;
+const listeners = new Set<() => void>();
 
 function loadAppearance(): AppearanceRead {
   try {
@@ -30,17 +36,45 @@ function loadAppearance(): AppearanceRead {
   }
 }
 
-export function readAppearance(): AppearanceRead {
-  latestRead = loadAppearance();
-  return latestRead;
+export function getAppearanceSnapshot(): AppearanceSnapshot {
+  return (current ??= { reading: loadAppearance(), writeStatus: 'idle' });
 }
 
 export function getAppearance(): AppearanceRead {
-  return latestRead ?? readAppearance();
+  return getAppearanceSnapshot().reading;
 }
 
-export async function writeAppearance(preference: AppearancePreference): Promise<void> {
-  if (latestRead?.status !== 'ready') throw new Error('Appearance preferences are unavailable');
-  await getDisplayPreferencesStorage().setItemAsync(key, preference);
-  latestRead = { status: 'ready', preference };
+export function subscribeAppearance(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function publish(snapshot: AppearanceSnapshot) {
+  current = snapshot;
+  for (const listener of listeners) listener();
+}
+
+export function retryAppearance() {
+  if (getAppearance().status === 'unavailable')
+    publish({ reading: loadAppearance(), writeStatus: 'idle' });
+}
+
+export async function chooseAppearance(preference: AppearancePreference): Promise<void> {
+  const previous = getAppearanceSnapshot();
+  if (
+    previous.reading.status !== 'ready' ||
+    previous.reading.preference === preference ||
+    previous.writeStatus === 'pending'
+  )
+    return;
+  publish({ ...previous, writeStatus: 'pending' });
+  try {
+    await getDisplayPreferencesStorage().setItemAsync(key, preference);
+  } catch {
+    publish({ ...previous, writeStatus: 'failed', writeFailure: (previous.writeFailure ?? 0) + 1 });
+    return;
+  }
+  publish({ reading: { status: 'ready', preference }, writeStatus: 'idle' });
 }

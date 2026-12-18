@@ -12,6 +12,7 @@ type ButtonProps = PressAction & {
   label: string;
   variant: 'primary' | 'secondary' | 'neutral' | 'text';
   endIcon?: IconName;
+  busy?: boolean;
 };
 
 const buttonColors = {
@@ -26,21 +27,30 @@ const buttonColors = {
   text: { background: null, pressed: 'surfaceMuted', disabled: null, label: 'primary' },
 } as const;
 
-export function Button({ label, variant, endIcon, disabled = false, onPress }: ButtonProps) {
+export function Button({
+  label,
+  variant,
+  endIcon,
+  disabled = false,
+  busy = false,
+  onPress,
+}: ButtonProps) {
   const { colors } = useTheme();
   const appearance = buttonColors[variant];
-  const background = disabled ? appearance.disabled : appearance.background;
-  const labelTone = disabled ? 'textSecondary' : appearance.label;
-  const borderColor = disabled ? colors.disabledOutline : colors.primary;
+  const inactive = disabled || busy;
+  const background = inactive ? appearance.disabled : appearance.background;
+  const labelTone = inactive ? 'textSecondary' : appearance.label;
+  const borderColor = inactive ? colors.disabledOutline : colors.primary;
 
   return (
     <Pressable
       role="button"
       accessibilityLabel={label}
-      disabled={disabled}
+      accessibilityState={busy ? { busy: true, disabled: true } : undefined}
+      disabled={inactive}
       onPress={onPress}
       style={({ pressed }) => {
-        const backgroundTone = pressed && !disabled ? appearance.pressed : background;
+        const backgroundTone = pressed && !inactive ? appearance.pressed : background;
         return [
           styles.button,
           variant === 'neutral' ? styles.neutral : styles.centered,

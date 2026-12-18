@@ -70,6 +70,9 @@ describe('initial-device qualification diagnostics', () => {
     ];
     for (const value of foreign) expect(codeOf(value)).toBe('QUALIFICATION_ACTION_FAILED');
     expect(codeOf(new SessionWorkflowError('SESSION_MISMATCH'))).toBe('SESSION_MISMATCH');
+    expect(codeOf(new SessionWorkflowError('LOGIN_REFUSED'))).toBe('LOGIN_REFUSED');
+    expect(codeOf(new SessionWorkflowError('LOGIN_REPLAY_MISMATCH'))).toBe('LOGIN_REPLAY_MISMATCH');
+    expect(codeOf(new SessionWorkflowError('LOGIN_REPLAY_REFUSED'))).toBe('LOGIN_REPLAY_REFUSED');
   });
 
   it('distinguishes a failed revalidation from later failures and gives uncertain closure priority', () => {
@@ -123,7 +126,12 @@ describe('initial-device qualification screen state', () => {
     (status) => {
       const updated = initialDeviceQualificationReducer(stateWithLocalContext(), {
         type: 'session-validation-result',
-        value: status === 'invalid' ? { status, session: identity } : { status },
+        value:
+          status === 'invalid'
+            ? { status, session: identity }
+            : status === 'issuance-pending'
+              ? { status, operation: 'login' }
+              : { status },
       });
       expect(updated).toMatchObject({
         account: '',
