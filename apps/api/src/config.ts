@@ -148,6 +148,8 @@ export function readHttpConfig(env: Readonly<Record<string, string | undefined>>
     fail();
   }
   const registration = readRegistrationConfig(env);
+  // The only bundled registration terms are synthetic and use the guarded qualification profile.
+  if (registration && (env.BUNNY_API_PROFILE !== 'qualification' || mode === 'production')) fail();
   if (
     qualificationTestRun &&
     registration &&

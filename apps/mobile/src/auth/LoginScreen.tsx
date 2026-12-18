@@ -5,12 +5,21 @@ import type { TextInput } from 'react-native';
 import { Keyboard, StyleSheet, View } from 'react-native';
 import { Button, FormLink, PasswordField, Text, TextField } from '@bunny-talks/bunny-ui';
 import { loginEmailSchema, loginSchema } from '@bunny-talks/validation';
+import { accessProgress } from './access-progress';
 import { AccessFormScreen } from './AccessFormScreen';
 import { acceptsCredentials, reportAuthenticationFailure } from './authentication';
 import { emailInput } from './email-input';
 import { authentication } from './product-authentication';
 
-export function LoginScreen({ onBack, onSignup }: { onBack: () => void; onSignup: () => void }) {
+export function LoginScreen({
+  onBack,
+  onSignup,
+  onboarding = false,
+}: {
+  onBack: () => void;
+  onSignup: () => void;
+  onboarding?: boolean;
+}) {
   const { t } = useTranslation();
   const emailField = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordField = useRef<ComponentRef<typeof TextInput>>(null);
@@ -40,7 +49,12 @@ export function LoginScreen({ onBack, onSignup }: { onBack: () => void; onSignup
   const message = notice
     ? t(($) => $.access.loginNotice[notice])
     : status === 'registrationPending'
-      ? t(($) => $.access.registrationStatus[session.stage])
+      ? t(
+          ($) =>
+            $.access.registrationStatus[
+              session.stage === 'email-proof' ? 'email-proof' : 'completion'
+            ],
+        )
       : status === 'active' || status === 'signedOut'
         ? undefined
         : t(($) => $.access.loginStatus[status]);
@@ -62,6 +76,14 @@ export function LoginScreen({ onBack, onSignup }: { onBack: () => void; onSignup
       illustration="login"
       title={t(($) => $.access.loginTitle)}
       onBack={onBack}
+      {...(onboarding
+        ? {
+            progress: {
+              current: accessProgress.firstDevice,
+              total: accessProgress.total,
+            },
+          }
+        : {})}
       alternateAction={
         status === 'signedOut' || status === 'disabled'
           ? {
@@ -69,13 +91,28 @@ export function LoginScreen({ onBack, onSignup }: { onBack: () => void; onSignup
               label: t(($) => $.access.signupTitle),
               onPress: onSignup,
             }
-          : undefined
+          : status === 'registrationPending'
+            ? {
+                label: t(($) => $.registration.resume),
+                onPress: onSignup,
+              }
+            : undefined
       }
     >
       {message && (
         <Text accessibilityLiveRegion="polite" variant="secondary" tone="textSecondary">
           {message}
         </Text>
+      )}
+      {status === 'registrationPending' && session.stage === 'email-proof' && (
+        <Button
+          variant="neutral"
+          label={t(($) => $.registration.leaveToSignIn)}
+          disabled={operation !== undefined}
+          onPress={() => {
+            authentication.abandonRegistration().catch(reportAuthenticationFailure);
+          }}
+        />
       )}
       {status === 'active' && (
         <>

@@ -15,7 +15,10 @@ import {
   failureLabel,
   storeCloseFailure,
 } from '../../initialization/initial-device-qualification-diagnostics';
-import { initialDeviceQualificationHost } from '../../initialization/initial-device-qualification-host';
+import {
+  initialDeviceQualificationHost,
+  qualificationRegistrationDetails,
+} from '../../initialization/initial-device-qualification-host';
 import { recoveryConfirmation } from '../../initialization/initial-device-qualification-runtime';
 import type { DiagnosticEntry } from '../crypto/diagnostic-entry';
 import {
@@ -190,12 +193,18 @@ export default function InitialDeviceQualificationApp(props: {
   const finalizeRegistration = (retry?: { readonly confirmed: true }) =>
     act(
       retry ? 'Réémission de la finalisation' : 'Finalisation',
-      () =>
-        application!.completeEmailVerification(
-          { email: form.email, token: form.verificationToken, password: form.password },
-          retry,
-        ),
-      () => dispatch({ type: 'registration-completed' }),
+      () => {
+        const input = { token: form.verificationToken, password: form.password };
+        return retry
+          ? application!.retryEmailVerification(input)
+          : application!.completeEmailVerification({
+              ...input,
+              ...qualificationRegistrationDetails,
+            });
+      },
+      (value) => {
+        if (value.status === 'account-created') dispatch({ type: 'registration-completed' });
+      },
     );
   const runHttpsCheck = async () => {
     if (!mounted.current || !props.isActivePanel()) return;
@@ -317,6 +326,7 @@ export default function InitialDeviceQualificationApp(props: {
           title="Vérifier cette saisie"
           onPress={() =>
             void act('Vérification du nouveau mot de passe', async () => {
+              application!.cancelPasswordCheck();
               const status = await application!.checkNewPassword(form.password);
               setPasswordWarning(
                 status === 'compromised' || status === 'unavailable' ? status : undefined,
@@ -345,6 +355,20 @@ export default function InitialDeviceQualificationApp(props: {
           disabled={disableActions}
           title="Finaliser l’inscription"
           onPress={() => void finalizeRegistration()}
+        />
+        <Button
+          disabled={disableActions}
+          title="Lire le reçu d’inscription"
+          onPress={() =>
+            void act(
+              'Reçu d’inscription',
+              () => application!.readEmailVerificationReceipt(form.verificationToken),
+              (value) => {
+                if (value.status === 'account-created')
+                  dispatch({ type: 'registration-completed' });
+              },
+            )
+          }
         />
         <Button
           disabled={disableActions}

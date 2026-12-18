@@ -13,7 +13,7 @@ import {
 } from '@bunny-talks/bunny-ui';
 import { welcomeIllustration } from '@bunny-talks/bunny-ui/welcome-illustration';
 import { stackedWordmark } from '@bunny-talks/bunny-ui/wordmark';
-import { registrationProgress } from '../registration/steps';
+import { accessProgress } from '../auth/access-progress';
 
 const actionsGap = spacing.sm;
 const actionsOverlap = spacing.xxl + spacing.sm;
@@ -132,7 +132,7 @@ export default function Index() {
                 onPress={() =>
                   router.navigate({
                     pathname: '/onboarding/[step]',
-                    params: { step: registrationProgress.introduction[0] },
+                    params: { step: accessProgress.introduction[0] },
                   })
                 }
               />

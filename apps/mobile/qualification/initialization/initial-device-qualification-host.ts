@@ -1,8 +1,14 @@
 import { Platform } from 'react-native';
+import { syntheticRegistrationTermsVersion } from '@bunny-talks/validation';
 import { createInitialDeviceApplication } from '../../src/vault/bootstrap/initial-device-application';
 import { createInitialDeviceQualificationRuntime } from './initial-device-qualification-runtime';
 
 type Application = ReturnType<typeof createInitialDeviceApplication>;
+
+export const qualificationRegistrationDetails = {
+  birthDate: '1990-02-28',
+  termsVersion: syntheticRegistrationTermsVersion,
+} as const;
 
 function configuredOrigin(): string | undefined {
   if (process.env.EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION !== 'initialization') {

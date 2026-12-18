@@ -52,6 +52,8 @@ export function classifyHttpError(error: unknown): { status: number; code: strin
         return { status: 400, code: 'INVALID_VERIFICATION' };
       case 'FINALIZED':
         return { status: 409, code: 'CONFLICT' };
+      case 'TERMS_VERSION_OUTDATED':
+        return { status: 412, code: 'TERMS_VERSION_OUTDATED' };
       case 'RATE_LIMITED':
         return { status: 429, code: 'TOO_MANY_REQUESTS' };
       case 'DELIVERY_UNAVAILABLE':

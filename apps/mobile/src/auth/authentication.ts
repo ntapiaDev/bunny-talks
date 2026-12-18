@@ -1,17 +1,41 @@
 import type { LoginInput } from '@bunny-talks/validation';
 import { ApplicationHttpError, isHttpStatus } from '../shared/http/application-http';
+import type { RegistrationPasswordApproval } from './password-check';
+import type {
+  RegistrationCompleteInput,
+  RegistrationProofInput,
+  RegistrationRequestInput,
+  RegistrationRetryInput,
+} from './registration-workflow';
 import { SessionPersistenceError } from './sessions/session-persistence';
 import type { createSessionWorkflow } from './sessions/session-workflow';
 import { SessionWorkflowError } from './sessions/session-workflow';
 
 type Workflow = Pick<
   ReturnType<typeof createSessionWorkflow>,
-  'login' | 'validateCurrent' | 'retryPendingSession' | 'retryLogout'
+  | 'login'
+  | 'validateCurrent'
+  | 'readLocalState'
+  | 'retryPendingSession'
+  | 'retryLogout'
+  | 'requestRegistration'
+  | 'abandonRegistration'
+  | 'readRegistrationReceipt'
+  | 'completeRegistration'
+  | 'retryRegistration'
 >;
+
+type Enrollment = Extract<
+  Awaited<ReturnType<Workflow['readLocalState']>>,
+  {
+    status: 'registration-pending';
+  }
+>;
+type RegistrationState = ReturnType<typeof registrationState>;
 
 type SessionState =
   | { status: 'active'; deviceState: 'pending' | 'authorized' }
-  | { status: 'registrationPending'; stage: 'email-proof' | 'completion' }
+  | RegistrationState
   | {
       status:
         | 'unverified'
@@ -24,7 +48,7 @@ type SessionState =
         | 'logoutPending';
     };
 
-type Operation = 'check' | 'login' | 'retryRenewal' | 'finishLogout';
+type Operation = 'check' | 'login' | 'retryRenewal' | 'finishLogout' | 'registration';
 type Notice =
   | 'credentialsRefused'
   | 'loginMismatch'
@@ -47,7 +71,7 @@ function present(result: Result): SessionState {
     case 'active':
       return { status: 'active', deviceState: result.session.deviceState };
     case 'registration-pending':
-      return { status: 'registrationPending', stage: result.stage };
+      return registrationState(result);
     case 'issuance-pending':
       return { status: result.operation === 'login' ? 'loginPending' : 'renewalPending' };
     case 'needs-validation':
@@ -60,6 +84,40 @@ function present(result: Result): SessionState {
     case 'signed-out':
       return { status: 'signedOut' };
   }
+}
+
+function registrationState(enrollment: Enrollment) {
+  const { email, stage } = enrollment;
+  const pending = { status: 'registrationPending', email } as const;
+  if (stage === 'email-proof') return { ...pending, stage };
+  return { ...pending, stage, preparationId: enrollment.preparationId };
+}
+
+export type RegistrationOutcome =
+  | { status: 'accepted'; email: string }
+  | { status: 'missing'; preparationId: string }
+  | {
+      status:
+        | 'abandoned'
+        | 'account-created'
+        | 'expired'
+        | 'invalidVerification'
+        | 'termsVersionOutdated'
+        | 'passwordCompromised'
+        | 'passwordCheckUnavailable'
+        | 'unavailable'
+        | 'interrupted';
+    };
+
+// These refusals leave the same durable state, including after a proven rollback.
+function registrationRefusal(error: unknown): RegistrationOutcome | undefined {
+  if (!(error instanceof SessionWorkflowError)) return;
+  if (error.code === 'PASSWORD_CHECK_REQUIRED') return { status: 'interrupted' };
+  if (error.code === 'PASSWORD_COMPROMISED') return { status: 'passwordCompromised' };
+  if (error.code === 'PASSWORD_CHECK_UNAVAILABLE') return { status: 'passwordCheckUnavailable' };
+  if (error.code === 'TERMS_VERSION_OUTDATED') return { status: 'termsVersionOutdated' };
+  if (error.code === 'INVALID_INPUT') return { status: 'invalidVerification' };
+  return;
 }
 
 export function acceptsCredentials({ status }: SessionState): boolean {
@@ -91,11 +149,13 @@ function failure(error: unknown, previous: Snapshot): Snapshot {
         return { session: unverified, notice: 'recoveryConflict' };
       case 'SESSION_OWNER_EXISTS':
         return { session: unverified, notice: 'storageUnavailable' };
+      case 'PASSWORD_CHECK_REQUIRED':
+      case 'PASSWORD_CHECK_UNAVAILABLE':
+      case 'PASSWORD_COMPROMISED':
+      case 'REGISTRATION_HISTORICAL':
+      case 'TERMS_VERSION_OUTDATED':
       case 'INVALID_INPUT':
       case 'OPERATION_BUSY':
-      case 'PASSWORD_CHECK_REQUIRED':
-      case 'REGISTRATION_EXPIRED':
-      case 'REGISTRATION_RECEIPT_MISSING':
         return { session: unverified, notice: 'unavailable' };
     }
   }
@@ -113,6 +173,7 @@ export function reportAuthenticationFailure(): void {
 
 export function createAuthentication(
   openWorkflow: () => Workflow | undefined | Promise<Workflow | undefined>,
+  registrationAvailable = true,
 ) {
   let workflow: Workflow | null | undefined;
   let snapshot: Snapshot = { session: { status: 'unverified' } };
@@ -125,7 +186,10 @@ export function createAuthentication(
     for (const listener of listeners) listener();
   }
 
-  function run(operation: Operation, action: (owner: Workflow) => Promise<Result>): Promise<void> {
+  function run(
+    operation: Operation,
+    action: (owner: Workflow) => Promise<Snapshot>,
+  ): Promise<void> {
     if (running) {
       if (operation === 'check' && snapshot.operation === 'check') return running;
       return Promise.resolve();
@@ -136,7 +200,7 @@ export function createAuthentication(
       let next: Snapshot;
       try {
         workflow ??= (await openWorkflow()) ?? null;
-        next = { session: workflow ? present(await action(workflow)) : { status: 'disabled' } };
+        next = workflow ? await action(workflow) : { session: { status: 'disabled' } };
       } catch (error) {
         next = workflow
           ? failure(error, previous)
@@ -150,7 +214,46 @@ export function createAuthentication(
   }
 
   function check() {
-    return run('check', (owner) => owner.validateCurrent());
+    return run('check', async (owner) => ({ session: present(await owner.validateCurrent()) }));
+  }
+
+  async function registrationCommand(
+    action: (owner: Workflow) => Promise<RegistrationOutcome>,
+  ): Promise<RegistrationOutcome | undefined> {
+    if (!registrationAvailable || running) return;
+    let outcome: RegistrationOutcome | undefined;
+    await run('registration', async (owner) => {
+      const { session } = snapshot;
+      try {
+        outcome = await action(owner);
+      } catch (error) {
+        outcome = registrationRefusal(error);
+        if (outcome && !(error instanceof SessionWorkflowError && error.cause)) return { session };
+
+        // A send or a local write may have taken effect. Read only the durable state.
+        outcome ??= { status: isHttpStatus(error, 400) ? 'invalidVerification' : 'unavailable' };
+        const local = await owner.readLocalState();
+        return {
+          ...(error instanceof SessionPersistenceError && { notice: 'storageUnavailable' }),
+          session:
+            local.status === 'registration-pending'
+              ? registrationState(local)
+              : { status: local.status === 'none' ? 'signedOut' : 'unverified' },
+        };
+      }
+      if (outcome.status === 'accepted')
+        return {
+          session: { status: 'registrationPending', stage: 'email-proof', email: outcome.email },
+        };
+      if (
+        outcome.status === 'abandoned' ||
+        outcome.status === 'account-created' ||
+        outcome.status === 'expired'
+      )
+        return { session: { status: 'signedOut' } };
+      return { session };
+    });
+    return outcome;
   }
 
   return {
@@ -177,16 +280,69 @@ export function createAuthentication(
       if (running || !acceptsCredentials(snapshot.session)) return;
       await run('login', async (owner) => {
         await owner.login(input);
-        return owner.validateCurrent();
+        return { session: present(await owner.validateCurrent()) };
       });
     },
     async retryRenewal() {
       if (snapshot.session.status === 'renewalPending')
-        await run('retryRenewal', (owner) => owner.retryPendingSession());
+        await run('retryRenewal', async (owner) => ({
+          session: present(await owner.retryPendingSession()),
+        }));
     },
     async finishLogout() {
       if (snapshot.session.status === 'logoutPending')
-        await run('finishLogout', (owner) => owner.retryLogout());
+        await run('finishLogout', async (owner) => ({
+          session: present(await owner.retryLogout()),
+        }));
+    },
+    async requestRegistration(input: RegistrationRequestInput) {
+      const { session } = snapshot;
+      if (
+        session.status === 'signedOut' ||
+        (session.status === 'registrationPending' && session.stage === 'email-proof')
+      )
+        return registrationCommand((owner) => owner.requestRegistration(input));
+      return undefined;
+    },
+    async abandonRegistration() {
+      const { session } = snapshot;
+      if (session.status === 'registrationPending' && session.stage === 'email-proof')
+        return registrationCommand(async (owner) => {
+          await owner.abandonRegistration();
+          return { status: 'abandoned' };
+        });
+      return undefined;
+    },
+    async checkRegistrationReceipt(input: RegistrationProofInput) {
+      const { session } = snapshot;
+      if (session.status === 'registrationPending' && session.stage !== 'email-proof')
+        return registrationCommand((owner) => owner.readRegistrationReceipt(input));
+      return undefined;
+    },
+    async completeRegistration(
+      input: RegistrationCompleteInput,
+      approval: RegistrationPasswordApproval,
+    ) {
+      const { session } = snapshot;
+      if (session.status === 'registrationPending' && session.stage === 'email-proof')
+        return registrationCommand((owner) => owner.completeRegistration(input, approval));
+      return undefined;
+    },
+    async retryRegistration(
+      input: RegistrationRetryInput,
+      approval: RegistrationPasswordApproval,
+      preparationId: string,
+    ) {
+      const { session } = snapshot;
+      if (
+        session.status === 'registrationPending' &&
+        session.stage === 'prepared' &&
+        session.preparationId === preparationId
+      )
+        return registrationCommand((owner) =>
+          owner.retryRegistration(input, approval, preparationId),
+        );
+      return undefined;
     },
     clearCredentialNotice() {
       if (snapshot.notice === 'credentialsRefused' || snapshot.notice === 'loginMismatch')

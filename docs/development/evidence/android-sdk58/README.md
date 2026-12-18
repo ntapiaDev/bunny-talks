@@ -253,3 +253,7 @@ Cette observation Android Debug ne tranche pas la contribution propre d’`adjus
 Sur le même client Android Standard Debug avec Metro, le champ d’inscription présente le clavier numérique. La frappe de chiffres synthétiques insère les deux séparateurs et le neuvième chiffre est ignoré. Un retour arrière placé après une barre oblique franchit le séparateur. Le retour arrière suivant efface le chiffre adjacent. Deux corrections au milieu de la date ont abouti à la valeur attendue sans perdre le focus. Le réglage clavier initial a été restauré.
 
 Les deux vérifications TypeScript, ESLint, Prettier et 20 tests ciblés passent. Les tests vérifient notamment la normalisation d’une valeur collée avec ou sans séparateurs, dont la date ISO complète, et la validation calendaire des dates invalides et bissextiles. Le menu natif de collage n’a pas été exercé pour cet essai. Les qualifications standard et les autres limites historiques conservent leur statut.
+
+## J3-B.2 — Présentation de l’inscription après revue
+
+Sur `Pixel_8` (API 37, x86_64), le SHA-256 de l’APK installé correspond à la candidate Standard Debug d’identité visuelle attestée ci-dessus. Avec Metro 8082, le parcours en français du carrousel au 4/7, le passage du clavier de l’e-mail au mot de passe, l’affichage et le remasquage avec conservation du focus, puis la réouverture sans les deux saisies synthétiques sont observés. La date de naissance, les conditions et Continuer sont indisponibles sur ce profil. Les échanges HTTPS du 5/7 restent `NOT_RUN` sur cette candidate.

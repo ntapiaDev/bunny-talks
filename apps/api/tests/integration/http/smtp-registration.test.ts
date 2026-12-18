@@ -243,6 +243,7 @@ describe('real SMTP adapter protocol over verified TLS', () => {
           to: 'Alice+tag@Example.com',
           token,
           expiresAt: new Date(Date.now() + 1800000),
+          ...(secure ? { language: 'fr' } : {}),
         });
         expect(f.received).toHaveLength(1);
         expect(f.received[0]).toMatchObject({
@@ -252,6 +253,7 @@ describe('real SMTP adapter protocol over verified TLS', () => {
         });
         const data = f.received[0]!.data.replace(/=\r\n/g, '');
         expect(data).toContain(token);
+        expect(data).toContain(secure ? 'colle cette preuve' : 'paste this verification proof');
         expect(data).not.toContain('https://');
         expect(data).not.toContain('fixture-only');
       } finally {
@@ -342,9 +344,12 @@ describe('real SMTP adapter protocol over verified TLS', () => {
         `
       import { createHttpApplication } from './dist/src/application.js';
       import { readHttpConfig } from './dist/src/config.js';
+      import { readRegistrationConfig } from './dist/src/auth/registration/registration-config.js';
       import { diagnostics } from './dist/src/shared/observability/diagnostics.js';
       diagnostics.configure('TRACE');
-      const app = await createHttpApplication(readHttpConfig(process.env));
+      // Compose the compiled application with the test-only TLS sink and isolated schema.
+      const { registration, ...config } = readHttpConfig({ ...process.env, REGISTRATION_ENABLED: 'false' });
+      const app = await createHttpApplication({ ...config, registration: readRegistrationConfig(process.env) });
       await app.listen(0, '127.0.0.1');
       process.send({ url: await app.getUrl() });
       process.on('message', async message => {

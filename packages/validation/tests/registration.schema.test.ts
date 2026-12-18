@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   installationLoginSchema,
+  registrationAgeStatus,
   registrationCompleteSchema,
   registrationReceiptSchema,
   registrationRequestSchema,
   requireUniqueJsonKeys,
+  syntheticRegistrationTermsVersion,
 } from '../src/index.js';
 
 const operationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -17,7 +19,12 @@ const descriptor = {
 };
 const proof = { email: 'AlIcE@example.com', token: 'email-proof', installation };
 const receipt = { ...proof, operationId, descriptor };
-const complete = { ...receipt, credentialSecret: secret };
+const complete = {
+  ...receipt,
+  credentialSecret: secret,
+  birthDate: '2000-02-29',
+  termsVersion: syntheticRegistrationTermsVersion,
+};
 
 describe('client-derived authentication DTOs', () => {
   it('accepts distinct request, mutation, and read DTOs without accepting the old bodies', () => {
@@ -48,6 +55,16 @@ describe('client-derived authentication DTOs', () => {
     { password: 'old structure' },
   ])('refuses noncanonical or ambiguous inputs %#', (override) => {
     expect(registrationCompleteSchema.safeParse({ ...complete, ...override }).success).toBe(false);
+  });
+
+  it('compares civil dates using March 1 for a February 29 birth in a non-leap year', () => {
+    expect(registrationAgeStatus('2008-02-29', '2026-02-28')).toBe('underage');
+    expect(registrationAgeStatus('2008-02-29', '2026-03-01')).toBe('valid');
+    expect(registrationAgeStatus('2008-12-18', '2026-12-18')).toBe('valid');
+    expect(registrationAgeStatus('2008-12-19', '2026-12-18')).toBe('underage');
+    expect(registrationAgeStatus('1900-02-29', '2026-12-18')).toBe('invalid');
+    expect(registrationAgeStatus('2000-04-31', '2026-12-18')).toBe('invalid');
+    expect(registrationAgeStatus('2026-12-19', '2026-12-18')).toBe('invalid');
   });
 
   it('requires a canonical installation proof for login', () => {

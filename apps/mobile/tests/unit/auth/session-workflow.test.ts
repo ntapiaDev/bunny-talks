@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionDto } from '@bunny-talks/contracts';
+import { syntheticRegistrationTermsVersion } from '@bunny-talks/validation';
 import { createAuthentication } from '../../../src/auth/authentication';
 import { acceptsNewPassword } from '../../../src/auth/password-policy';
 import { createSessionPersistence } from '../../../src/auth/sessions/session-persistence';
@@ -48,7 +49,6 @@ describe('installation credentials and durable issuance journal', () => {
             : read(input),
         persistence,
         {
-          passwordApproved,
           deriveCredential,
           now: () => now,
           uuid: () => `aaaaaaaa-aaaa-4aaa-8aaa-${(++counter).toString().padStart(12, '0')}`,
@@ -66,6 +66,7 @@ describe('installation credentials and durable issuance journal', () => {
       read,
       readLoginDescriptor,
       deriveCredential,
+      approval: { approved: passwordApproved, authorize: async () => 'cancelled' as const },
       values,
       advance: (ms: number) => {
         now += ms;
@@ -92,15 +93,23 @@ describe('installation credentials and durable issuance journal', () => {
   const offline = new ApplicationHttpError('network');
   const enrollment = { email: credentials.email, token: 'email-proof' };
   const enrollmentPassword = 'Example_Password42';
+  const proofInput = { token: enrollment.token };
+  const completionInput = {
+    ...proofInput,
+    password: enrollmentPassword,
+    birthDate: '1990-02-28',
+    termsVersion: syntheticRegistrationTermsVersion,
+  };
+  const retryInput = { ...proofInput, password: enrollmentPassword };
 
   async function prepareUncertainRegistration(f: ReturnType<typeof fixture>) {
     const application = f.create();
     f.post.mockResolvedValueOnce({ status: 'accepted' });
     await application.requestRegistration({ email: enrollment.email });
     f.post.mockResolvedValueOnce(descriptor).mockRejectedValueOnce(offline);
-    await expect(
-      application.completeRegistration({ ...enrollment, password: enrollmentPassword }),
-    ).rejects.toBe(offline);
+    await expect(application.completeRegistration(completionInput, f.approval)).rejects.toBe(
+      offline,
+    );
   }
 
   it('confirms the journal before the first send and adopts a committed response after process restart', async () => {
@@ -225,18 +234,21 @@ describe('installation credentials and durable issuance journal', () => {
     let approved = false;
     const f = fixture(() => approved);
     const app = f.create();
-    const input = { ...enrollment, password: enrollmentPassword };
     f.post.mockResolvedValueOnce({ status: 'accepted' });
     await app.requestRegistration({ email: enrollment.email });
-    await expect(app.completeRegistration(input)).rejects.toThrow('PASSWORD_CHECK_REQUIRED');
+    await expect(app.completeRegistration(completionInput, f.approval)).rejects.toThrow(
+      'PASSWORD_CHECK_REQUIRED',
+    );
     expect(f.post).toHaveBeenCalledOnce();
 
     approved = true;
     f.post.mockResolvedValueOnce(descriptor).mockRejectedValueOnce(offline);
-    await expect(app.completeRegistration(input)).rejects.toBe(offline);
+    await expect(app.completeRegistration(completionInput, f.approval)).rejects.toBe(offline);
     approved = false;
     f.post.mockResolvedValueOnce({ status: 'account-created' });
-    await expect(app.completeRegistration(input)).resolves.toEqual({ status: 'account-created' });
+    await expect(app.readRegistrationReceipt(proofInput)).resolves.toEqual({
+      status: 'account-created',
+    });
     expect(f.post.mock.calls.map(([path]) => path)).toEqual([
       '/v1/auth/registration/request',
       '/v1/auth/registration/prepare',
@@ -245,11 +257,11 @@ describe('installation credentials and durable issuance journal', () => {
     ]);
   });
 
-  it.each(['email-proof', 'completion'] as const)(
+  it.each(['email-proof', 'prepared'] as const)(
     'reports registration at %s on its first session check without contacting the server',
     async (stage) => {
       const f = fixture();
-      if (stage === 'completion') await prepareUncertainRegistration(f);
+      if (stage === 'prepared') await prepareUncertainRegistration(f);
       else {
         f.post.mockResolvedValueOnce({ status: 'accepted' });
         await f.create().requestRegistration({ email: enrollment.email });
@@ -261,7 +273,12 @@ describe('installation credentials and durable issuance journal', () => {
       const application = createAuthentication(() => owner);
       await application.check();
       expect(application.getSnapshot()).toEqual({
-        session: { status: 'registrationPending', stage },
+        session: {
+          status: 'registrationPending',
+          stage,
+          email: enrollment.email,
+          ...(stage === 'prepared' && { preparationId: expect.any(String) }),
+        },
       });
       await application.login(credentials);
       await expect(owner.login(credentials)).rejects.toThrow('REGISTRATION_PENDING');
@@ -286,51 +303,160 @@ describe('installation credentials and durable issuance journal', () => {
     expect(prepared).not.toHaveProperty('password');
     expect(f.values.journal).toContain(prepared.operationId as string);
     expect(f.values.journal).not.toContain(prepared.credentialSecret as string);
+    expect(f.values.journal).not.toContain(enrollment.token);
+    expect(f.values.journal).not.toContain(enrollmentPassword);
+    expect(prepared).toMatchObject({
+      birthDate: completionInput.birthDate,
+      termsVersion: completionInput.termsVersion,
+    });
     f.post.mockResolvedValueOnce({ status: 'account-created' });
-    await expect(f.create().completeRegistration({ ...enrollment, password: '' })).resolves.toEqual(
-      { status: 'account-created' },
-    );
+    await expect(f.create().readRegistrationReceipt(proofInput)).resolves.toEqual({
+      status: 'account-created',
+    });
     const { descriptor: savedDescriptor, installation, operationId } = prepared;
     expect(f.post.mock.calls.at(-1)).toEqual([
       '/v1/auth/registration/receipt',
       { ...enrollment, descriptor: savedDescriptor, installation, operationId },
       200,
     ]);
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
+    expect(f.set).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares the product command and writes one preparation for a nominal registration', async () => {
+    const f = fixture();
+    const app = createAuthentication(f.create);
+    await app.check();
+    f.post
+      .mockResolvedValueOnce({ status: 'accepted' })
+      .mockResolvedValueOnce(descriptor)
+      .mockResolvedValueOnce({ status: 'account-created' });
+    let approved = false;
+    const approval = {
+      authorize: vi.fn(async () => {
+        approved = true;
+        return 'clear' as const;
+      }),
+      approved: () => approved,
+    };
+    await expect(
+      app.requestRegistration({ email: enrollment.email, emailLanguage: 'fr' }),
+    ).resolves.toEqual({ status: 'accepted', email: enrollment.email });
+    await expect(
+      Promise.all([
+        app.completeRegistration(completionInput, approval),
+        app.completeRegistration(completionInput, approval),
+      ]),
+    ).resolves.toEqual([{ status: 'account-created' }, undefined]);
+    expect(app.getSnapshot().session).toEqual({ status: 'signedOut' });
+    expect(f.post.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/auth/registration/request',
+      '/v1/auth/registration/prepare',
+      '/v1/auth/registration/complete',
+    ]);
+    expect(f.post.mock.calls[0]?.[1]).toMatchObject({ emailLanguage: 'fr' });
+    expect(approval.authorize).toHaveBeenCalledOnce();
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
+    expect(f.set).toHaveBeenCalledTimes(3);
+    expect(f.get).toHaveBeenCalledTimes(9);
+  });
+
+  it('corrects or abandons a request before preparation and reuses an equivalent journal', async () => {
+    const f = fixture();
+    const owner = f.create();
+    f.post.mockResolvedValue({ status: 'accepted' });
+    await owner.requestRegistration({ email: enrollment.email });
+    const first = f.values.journal;
+    await owner.requestRegistration({ email: enrollment.email, emailLanguage: 'fr' });
+    expect(f.values.journal).toBe(first);
+    expect(f.set).toHaveBeenCalledOnce();
+    await owner.requestRegistration({ email: 'corrected@example.com' });
+    expect(f.values.journal).toContain('corrected@example.com');
+    expect(
+      (f.post.mock.calls[2]?.[1] as { installationCommitment: string }).installationCommitment,
+    ).toBe(
+      (f.post.mock.calls[0]?.[1] as { installationCommitment: string }).installationCommitment,
+    );
+    await owner.abandonRegistration();
+    expect(f.values.journal).not.toContain('registration');
+    expect(f.post).toHaveBeenCalledTimes(3);
+    expect(f.deriveCredential).not.toHaveBeenCalled();
+  });
+
+  it('retains the request after a lost response without displaying an acknowledgement', async () => {
+    const f = fixture();
+    const app = createAuthentication(f.create);
+    await app.check();
+    f.post.mockRejectedValueOnce(offline);
+    await expect(app.requestRegistration({ email: enrollment.email })).resolves.toEqual({
+      status: 'unavailable',
+    });
+    expect(app.getSnapshot()).toEqual({
+      session: { status: 'registrationPending', stage: 'email-proof', email: enrollment.email },
+    });
+    expect(f.post).toHaveBeenCalledOnce();
+    expect(f.set).toHaveBeenCalledOnce();
+    expect(f.deriveCredential).not.toHaveBeenCalled();
+  });
+
+  it('reads a historical receipt without inventing account details or resending', async () => {
+    const f = fixture();
+    await prepareUncertainRegistration(f);
+    const raw = JSON.parse(f.values.journal!);
+    delete raw.journal.registration.prepared.details;
+    f.values.journal = JSON.stringify(raw);
+    const owner = f.create();
+    await expect(owner.abandonRegistration()).rejects.toThrow('REGISTRATION_PENDING');
+    const app = createAuthentication(() => owner);
+    await app.check();
+    expect(app.getSnapshot().session).toMatchObject({
+      status: 'registrationPending',
+      stage: 'historical',
+    });
+    await expect(owner.retryRegistration(retryInput, f.approval)).rejects.toThrow(
+      'REGISTRATION_HISTORICAL',
+    );
+    expect(f.post).toHaveBeenCalledTimes(3);
+    expect(f.values.journal).toBe(JSON.stringify(raw));
+    f.post.mockResolvedValueOnce({ status: 'account-created' });
+    await expect(owner.readRegistrationReceipt(proofInput)).resolves.toEqual({
+      status: 'account-created',
+    });
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
+    expect(f.values.journal).not.toContain('registration');
   });
 
   it('only resends a journaled finalization after explicit confirmation and a fresh missing receipt', async () => {
     const f = fixture();
     await prepareUncertainRegistration(f);
     const application = f.create();
-    const input = { ...enrollment, password: enrollmentPassword };
     const journal = f.values.journal;
     const sent = f.post.mock.calls[2];
     f.post.mockResolvedValueOnce({ status: 'missing' });
-    await expect(application.completeRegistration(input)).rejects.toThrow(
-      'REGISTRATION_RECEIPT_MISSING',
-    );
+    await expect(application.readRegistrationReceipt(proofInput)).resolves.toEqual({
+      status: 'missing',
+      preparationId: (sent?.[1] as { operationId: string }).operationId,
+    });
     expect(f.post).toHaveBeenCalledTimes(4);
     expect(f.values.journal).toBe(journal);
-    await expect(application.requestRegistration({ email: input.email })).rejects.toThrow(
+    await expect(application.requestRegistration({ email: enrollment.email })).rejects.toThrow(
       'REGISTRATION_PENDING',
     );
     f.post.mockRejectedValueOnce(offline);
-    await expect(application.completeRegistration(input, { confirmed: true })).rejects.toBe(
-      offline,
-    );
+    await expect(application.retryRegistration(retryInput, f.approval)).rejects.toBe(offline);
     expect(f.post).toHaveBeenCalledTimes(5);
 
     f.post.mockResolvedValueOnce({ status: 'missing' }).mockResolvedValueOnce({
       status: 'account-created',
     });
-    await expect(application.completeRegistration(input, { confirmed: true })).resolves.toEqual({
+    await expect(application.retryRegistration(retryInput, f.approval)).resolves.toEqual({
       status: 'account-created',
     });
     expect(f.post.mock.calls.at(-1)).toEqual(sent);
     expect(f.values.journal).not.toContain('registration');
   });
 
-  it.each([409, 429])(
+  it.each([409, 412, 429])(
     'retains the original journal after a refused resend (%i) so it can still recover the winner',
     async (status) => {
       const f = fixture();
@@ -340,42 +466,176 @@ describe('installation credentials and durable issuance journal', () => {
       f.post
         .mockResolvedValueOnce({ status: 'missing' })
         .mockRejectedValueOnce(new ApplicationHttpError('status', status));
-      await expect(
-        application.completeRegistration(
-          { ...enrollment, password: enrollmentPassword },
-          { confirmed: true },
-        ),
-      ).rejects.toMatchObject({ status });
+      const replay = application.retryRegistration(retryInput, f.approval);
+      if (status === 412) await expect(replay).rejects.toThrow('TERMS_VERSION_OUTDATED');
+      else await expect(replay).rejects.toMatchObject({ status });
       expect(f.values.journal).toBe(journal);
       f.post.mockResolvedValueOnce({ status: 'account-created' });
-      await expect(
-        application.completeRegistration({ ...enrollment, password: '' }),
-      ).resolves.toEqual({ status: 'account-created' });
+      await expect(application.readRegistrationReceipt(proofInput)).resolves.toEqual({
+        status: 'account-created',
+      });
     },
   );
+
+  it.each(['prepare', 'derivation', 'journal'] as const)(
+    'stops finalization when approval is cancelled during %s',
+    async (stage) => {
+      let approved = true;
+      const f = fixture(() => approved);
+      const owner = f.create();
+      f.post.mockResolvedValueOnce({ status: 'accepted' });
+      await owner.requestRegistration({ email: enrollment.email });
+      const requestJournal = f.values.journal;
+      f.post.mockImplementationOnce(async () => {
+        if (stage === 'prepare') approved = false;
+        return descriptor;
+      });
+      if (stage === 'derivation')
+        f.deriveCredential.mockImplementationOnce(async () => {
+          approved = false;
+          return 'A'.repeat(43);
+        });
+      if (stage === 'journal')
+        f.set.mockImplementationOnce(async (value) => {
+          f.values.journal = value;
+          approved = false;
+        });
+      await expect(owner.completeRegistration(completionInput, f.approval)).rejects.toMatchObject({
+        code: 'PASSWORD_CHECK_REQUIRED',
+      });
+      expect(f.post.mock.calls.map(([path]) => path)).toEqual([
+        '/v1/auth/registration/request',
+        '/v1/auth/registration/prepare',
+      ]);
+      expect(f.deriveCredential).toHaveBeenCalledTimes(stage === 'prepare' ? 0 : 1);
+      expect(f.set).toHaveBeenCalledTimes(stage === 'journal' ? 3 : 1);
+      expect(f.values.journal).toBe(requestJournal);
+    },
+  );
+
+  it('reuses the established state on a password warning or a rolled-back first terms refusal', async () => {
+    const f = fixture();
+    const app = createAuthentication(f.create);
+    await app.check();
+    f.post.mockResolvedValueOnce({ status: 'accepted' });
+    await app.requestRegistration({ email: enrollment.email });
+    const waiting = f.get.mock.calls.length;
+    const journal = f.values.journal;
+    await expect(
+      app.completeRegistration(completionInput, {
+        approved: () => false,
+        authorize: async () => 'compromised',
+      }),
+    ).resolves.toEqual({ status: 'passwordCompromised' });
+    expect(f.get.mock.calls.length - waiting).toBe(1);
+    expect(f.post).toHaveBeenCalledOnce();
+    expect(f.set).toHaveBeenCalledOnce();
+    expect(f.deriveCredential).not.toHaveBeenCalled();
+
+    const beforeRefusal = f.get.mock.calls.length;
+    f.post
+      .mockResolvedValueOnce(descriptor)
+      .mockRejectedValueOnce(new ApplicationHttpError('status', 412));
+    await expect(app.completeRegistration(completionInput, f.approval)).resolves.toEqual({
+      status: 'termsVersionOutdated',
+    });
+    expect(f.get.mock.calls.length - beforeRefusal).toBe(5);
+    expect(f.values.journal).toBe(journal);
+    expect(app.getSnapshot().session).toMatchObject({ stage: 'email-proof' });
+    expect(f.read).not.toHaveBeenCalled();
+  });
+
+  it('reports the terms refusal while retaining a preparation after an unconfirmed rollback', async () => {
+    const f = fixture();
+    const app = createAuthentication(f.create);
+    await app.check();
+    f.post.mockResolvedValueOnce({ status: 'accepted' });
+    await app.requestRegistration({ email: enrollment.email });
+    f.set
+      .mockImplementationOnce(async (value) => {
+        f.values.journal = value;
+      })
+      .mockRejectedValueOnce(new Error('synthetic unconfirmed rollback'));
+    f.post
+      .mockResolvedValueOnce(descriptor)
+      .mockRejectedValueOnce(new ApplicationHttpError('status', 412));
+    await expect(app.completeRegistration(completionInput, f.approval)).resolves.toEqual({
+      status: 'termsVersionOutdated',
+    });
+    expect(app.getSnapshot().session).toMatchObject({ stage: 'prepared' });
+    expect(f.values.journal).toContain(completionInput.termsVersion);
+  });
+
+  it.each(['account-created', 'expired'] as const)(
+    'publishes %s only after confirming the journal write',
+    async (status) => {
+      const f = fixture();
+      await prepareUncertainRegistration(f);
+      const app = createAuthentication(f.create);
+      await app.check();
+      const journal = f.values.journal;
+      f.post.mockResolvedValue({ status });
+      f.set.mockRejectedValueOnce(new Error('synthetic unconfirmed write'));
+      await expect(app.checkRegistrationReceipt(proofInput)).resolves.toEqual({
+        status: 'unavailable',
+      });
+      expect(app.getSnapshot().session).toMatchObject({ stage: 'prepared' });
+      expect(f.values.journal).toBe(journal);
+      await expect(app.checkRegistrationReceipt(proofInput)).resolves.toEqual({ status });
+      expect(f.values.journal).not.toContain('registration');
+    },
+  );
+
+  it('keeps focus checks local and rejects a replay bound to a different preparation', async () => {
+    const f = fixture();
+    await prepareUncertainRegistration(f);
+    const app = createAuthentication(f.create);
+    const stop = app.observeSession();
+    await app.check();
+    stop();
+    f.post.mockResolvedValueOnce({ status: 'missing' });
+    const missing = await app.checkRegistrationReceipt(proofInput);
+    if (missing?.status !== 'missing') throw new Error('Expected to observe a missing receipt');
+
+    const beforeFocus = f.get.mock.calls.length;
+    const stopAgain = app.observeSession();
+    await app.check();
+    app.reconcileOnForeground();
+    stopAgain();
+    expect(f.get.mock.calls.length - beforeFocus).toBe(1);
+    expect(app.getSnapshot().session).toMatchObject({ preparationId: missing.preparationId });
+    const journal = JSON.parse(f.values.journal!);
+    journal.journal.registration.prepared.operationId = 'aaaaaaaa-aaaa-4aaa-8aaa-999999999999';
+    f.values.journal = JSON.stringify(journal);
+    await expect(
+      app.retryRegistration(retryInput, f.approval, missing.preparationId),
+    ).resolves.toEqual({ status: 'unavailable' });
+    expect(app.getSnapshot().session).toMatchObject({
+      preparationId: journal.journal.registration.prepared.operationId,
+    });
+    expect(f.post).toHaveBeenCalledTimes(4);
+    expect(f.read).not.toHaveBeenCalled();
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
+    expect(f.set).toHaveBeenCalledTimes(2);
+  });
 
   it('clears only a proven expired intention and requires a separate action to request a new proof', async () => {
     const f = fixture();
     await prepareUncertainRegistration(f);
     const application = f.create();
     f.post.mockResolvedValueOnce({ status: 'expired' });
-    await expect(
-      application.completeRegistration(
-        { ...enrollment, password: enrollmentPassword },
-        { confirmed: true },
-      ),
-    ).rejects.toThrow('REGISTRATION_EXPIRED');
+    await expect(application.retryRegistration(retryInput, f.approval)).resolves.toEqual({
+      status: 'expired',
+    });
     expect(f.post).toHaveBeenCalledTimes(4);
     expect(f.values.journal).not.toContain('registration');
-    await expect(
-      application.completeRegistration(
-        { ...enrollment, password: enrollmentPassword },
-        { confirmed: true },
-      ),
-    ).rejects.toThrow('REGISTRATION_PENDING');
+    await expect(application.retryRegistration(retryInput, f.approval)).rejects.toThrow(
+      'REGISTRATION_PENDING',
+    );
     f.post.mockResolvedValueOnce({ status: 'accepted' });
     await expect(application.requestRegistration({ email: enrollment.email })).resolves.toEqual({
       status: 'accepted',
+      email: enrollment.email,
     });
   });
 
@@ -395,9 +655,9 @@ describe('installation credentials and durable issuance journal', () => {
       raw.padEnd(1801),
     ]) {
       f.values.journal = damaged;
-      await expect(
-        application.completeRegistration({ ...enrollment, password: '' }),
-      ).rejects.toThrow('PARTIAL_STATE');
+      await expect(application.readRegistrationReceipt(proofInput)).rejects.toThrow(
+        'PARTIAL_STATE',
+      );
     }
     expect(f.post).toHaveBeenCalledTimes(3);
     expect(f.set).toHaveBeenCalledTimes(2);

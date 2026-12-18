@@ -92,6 +92,40 @@ export const en = {
     acceptTerms: 'I accept the terms of use',
     termsError: 'Accept the terms of use to continue.',
   },
+  registration: {
+    resume: 'Resume registration',
+    verifyTitle: 'Verify your email',
+    requestAccepted: 'We received your request. Check the email address shown below.',
+    awaitingProof: 'If you received a verification message, paste the proof below.',
+    leaveToSignIn: 'Leave registration and sign in',
+    proof: 'Verification proof',
+    verify: 'Verify and create account',
+    receipt: 'Check registration result',
+    resend: 'Request another email',
+    changeEmail: 'Edit email address',
+    abandon: 'Abandon request',
+    created: 'Account created',
+    createdDescription: 'You can now sign in on this installation.',
+    retryFinalization: 'Retry the same finalization',
+    retryPasswordCheck: 'Retry password check',
+    continueAfterWarning: 'Continue with this password',
+    syntheticNotice: 'Qualification only. Use synthetic data.',
+    termsTitle: 'Synthetic terms for qualification',
+    termsBody:
+      'This test version applies only to qualification of Bunny Talks. Use synthetic email addresses, birth dates and passwords. It grants no access to the real service.',
+    invalidVerification: 'Check the verification proof and the details you entered.',
+    termsVersionOutdated: 'Update Bunny Talks to view and accept the current terms.',
+    passwordCompromised:
+      'This password appears in a known breach. Choose another password or confirm your choice.',
+    passwordCheckUnavailable:
+      'The breach check is unavailable. You can retry it or explicitly continue.',
+    registrationReceiptMissing:
+      'The result is still pending. You can check again or explicitly retry the same finalization.',
+    registrationReceiptOnly:
+      'You can check the result of this request. Wait for confirmation before starting again.',
+    registrationExpired: 'The request expired. Start a new verification request.',
+    unavailable: 'Registration is unavailable. Try checking the result again.',
+  },
   appearance: {
     title: 'Appearance',
     system: 'System',

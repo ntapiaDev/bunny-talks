@@ -10,6 +10,7 @@ import { readRegistrationConfig } from '../../../src/auth/registration/registrat
 import { RegistrationError } from '../../../src/auth/registration/registration-error.js';
 import { RegistrationHttpService } from '../../../src/auth/registration/registration-http.service.js';
 import { classifyHttpError } from '../../../src/http-error-filter.js';
+import { registrationDetails } from '../../support/registration-fixture.js';
 
 const env = {
   REGISTRATION_ENABLED: 'true',
@@ -58,6 +59,7 @@ describe('registration configuration and public error contract', () => {
     ['INVALID_PROOF', 400, 'INVALID_VERIFICATION'],
     ['EMAIL_UNAVAILABLE', 400, 'INVALID_VERIFICATION'],
     ['FINALIZED', 409, 'CONFLICT'],
+    ['TERMS_VERSION_OUTDATED', 412, 'TERMS_VERSION_OUTDATED'],
     ['RATE_LIMITED', 429, 'TOO_MANY_REQUESTS'],
     ['DELIVERY_UNAVAILABLE', 503, 'DELIVERY_UNAVAILABLE'],
     ['OUTCOME_UNKNOWN', 503, 'OUTCOME_UNKNOWN'],
@@ -125,6 +127,7 @@ describe('narrow anonymous registration capability', () => {
           operationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
           descriptor: { version: 1, profile: 'argon2id-64m-t3-p4-v19', salt: 'A'.repeat(22) },
           credentialSecret: 'A'.repeat(43),
+          ...registrationDetails,
         },
         'source',
       ),

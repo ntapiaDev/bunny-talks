@@ -489,6 +489,13 @@ describe('email registration on real PostgreSQL 18.7', () => {
       if (kind === 'after-commit') {
         const lookup = registrationReceipt(request);
         expect(await service.readReceipt(lookup)).toEqual({ status: 'account-created' });
+        expect(
+          await client.account.findUniqueOrThrow({ where: { id: row.accountId! } }),
+        ).toMatchObject({
+          birthDate: new Date(request.birthDate + 'T00:00:00.000Z'),
+          termsVersion: request.termsVersion,
+          termsAcceptedAt: row.completedAt,
+        });
       } else await service.finalize(request);
       expect(await client.account.count()).toBe(before + 1);
     },

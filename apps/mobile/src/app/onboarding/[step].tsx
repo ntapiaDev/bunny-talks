@@ -7,8 +7,8 @@ import {
   onboardingIllustrationRatio,
   onboardingIllustrations,
 } from '@bunny-talks/bunny-ui/onboarding-illustrations';
+import { accessProgress } from '../../auth/access-progress';
 import { AccessHeader } from '../../auth/AccessHeader';
-import { registrationProgress } from '../../registration/steps';
 
 const slides = {
   discover: { icon: 'compass', accent: 'sage' },
@@ -26,7 +26,7 @@ export default function Onboarding() {
   const { t } = useTranslation();
   const { colors, mode } = useTheme();
   const [illustrationSlot, setIllustrationSlot] = useState({ width: 0, height: 0 });
-  const { introduction } = registrationProgress;
+  const { introduction } = accessProgress;
   const index = introduction.findIndex((entry) => entry === step);
   const active = introduction[index];
 
@@ -47,7 +47,7 @@ export default function Onboarding() {
   return (
     <Screen key={active} fillViewport>
       <AccessHeader
-        progress={{ current, total: registrationProgress.total }}
+        progress={{ current, total: accessProgress.total }}
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
         onSkip={() => router.navigate('/signup')}
       />

@@ -223,6 +223,7 @@ describe('HTTP startup configuration', () => {
       { API_TLS_KEY_FILE: undefined },
       { API_HOST: '0.0.0.0' },
       { API_PORT: '3000' },
+      { BUNNY_API_PROFILE: undefined },
     ])
       expect(() => readHttpConfig({ ...qualification, ...patch })).toThrow(
         'Invalid HTTP server configuration',

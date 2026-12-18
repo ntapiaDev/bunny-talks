@@ -7,6 +7,20 @@ import { SmtpNotSubmittedError } from './postgres-email-registration.js';
 import type { RegistrationConfig } from './registration-config.js';
 import { RegistrationError } from './registration-error.js';
 
+const verificationMessages: Record<
+  'en' | 'fr',
+  (token: string, expiresAt: string) => { subject: string; text: string }
+> = {
+  en: (token, expiresAt) => ({
+    subject: 'Verify your Bunny Talks email',
+    text: `Open Bunny Talks and paste this verification proof:\n\n${token}\n\nExpires at ${expiresAt}.\nIf you did not request this, ignore this message.`,
+  }),
+  fr: (token, expiresAt) => ({
+    subject: 'Vérifie ton adresse e-mail Bunny Talks',
+    text: `Ouvre Bunny Talks et colle cette preuve de vérification :\n\n${token}\n\nElle expire à ${expiresAt}.\nSi tu n’as pas fait cette demande, ignore ce message.`,
+  }),
+};
+
 /** Real SMTP only. TLS certificate verification is mandatory, including in development. */
 export class SmtpRegistrationEmail implements RegistrationEmailTransport {
   public constructor(private readonly config: RegistrationConfig['smtp']) {}
@@ -63,7 +77,7 @@ export class SmtpRegistrationEmail implements RegistrationEmailTransport {
   }
 
   public async submitVerification(
-    message: Readonly<{ to: string; token: string; expiresAt: Date }>,
+    message: Readonly<{ to: string; token: string; expiresAt: Date; language?: 'fr' | 'en' }>,
   ): Promise<void> {
     try {
       if (
@@ -84,9 +98,11 @@ export class SmtpRegistrationEmail implements RegistrationEmailTransport {
         from: { name: 'Bunny Talks', address: this.config.from },
         to: { address: message.to, name: '' },
         envelope: { from: this.config.from, to: [message.to] },
-        subject: 'Verify your Bunny Talks email',
         // No GET endpoint or URL: mailbox scanners cannot consume this proof.
-        text: `Open Bunny Talks and paste this verification proof:\n\n${message.token}\n\nExpires at ${message.expiresAt.toISOString()}.\nIf you did not request this, ignore this message.`,
+        ...verificationMessages[message.language ?? 'en'](
+          message.token,
+          message.expiresAt.toISOString(),
+        ),
         signal: controller.signal,
       });
       if (result.accepted.length !== 1 || result.rejected.length !== 0) throw new Error('Rejected');

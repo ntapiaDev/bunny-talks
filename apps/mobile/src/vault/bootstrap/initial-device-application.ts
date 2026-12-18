@@ -1,5 +1,9 @@
 import * as Crypto from 'expo-crypto';
 import { createPasswordCheck } from '../../auth/password-check.js';
+import type {
+  RegistrationCompleteInput,
+  RegistrationRetryInput,
+} from '../../auth/registration-workflow.js';
 import { createExpoSessionWorkflow } from '../../auth/sessions/expo-session-workflow.js';
 import type { SessionValidationStep } from '../../auth/sessions/session-workflow.js';
 import { SessionValidationProgress } from '../../auth/sessions/session-workflow.js';
@@ -84,14 +88,8 @@ export function createInitialDeviceApplication(config: {
   readonly recoveryBackupConfirmation: CancellableRecoveryConfirmation;
 }) {
   const http: ApplicationHttp = createMobileApplicationHttpClient(config);
-  const passwordCheck = createPasswordCheck((prefix, signal) =>
-    mobilePasswordRange(prefix, signal),
-  );
-  const { sessions, persistence } = createExpoSessionWorkflow(
-    config.origin,
-    http.request,
-    passwordCheck.approved,
-  );
+  const passwordCheck = createPasswordCheck(mobilePasswordRange, { checkOnDemand: false });
+  const { sessions, persistence } = createExpoSessionWorkflow(config.origin, http.request);
   let owner: AttemptOwner | undefined;
   let localInitializer: Promise<OpenLocalBootstrap> | undefined;
   let bootstrapWorkflow: Promise<BootstrapWorkflow> | undefined;
@@ -284,6 +282,19 @@ export function createInitialDeviceApplication(config: {
     return attempt.cleanup;
   };
 
+  function verifyEmail(
+    work: () =>
+      | ReturnType<typeof sessions.readRegistrationReceipt>
+      | ReturnType<typeof sessions.completeRegistration>,
+  ) {
+    if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
+    return runOperation(async () => {
+      const result = await work();
+      if (result.status !== 'missing') passwordCheck.cancel();
+      return { status: result.status };
+    });
+  }
+
   return {
     checkNewPassword(password: string) {
       requireOpen();
@@ -296,14 +307,22 @@ export function createInitialDeviceApplication(config: {
     cancelPasswordCheck: passwordCheck.cancel,
     async requestEmailVerification(input: unknown) {
       if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
-      return runOperation(() => sessions.requestRegistration(input));
+      return runOperation(async () => {
+        const { status } = await sessions.requestRegistration(input);
+        return { status };
+      });
     },
 
-    async completeEmailVerification(input: unknown, retry?: { readonly confirmed: true }) {
-      if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
-      const result = await runOperation(() => sessions.completeRegistration(input, retry));
-      passwordCheck.cancel();
-      return result;
+    async completeEmailVerification(input: RegistrationCompleteInput) {
+      return verifyEmail(() => sessions.completeRegistration(input, passwordCheck));
+    },
+
+    async retryEmailVerification(input: RegistrationRetryInput) {
+      return verifyEmail(() => sessions.retryRegistration(input, passwordCheck));
+    },
+
+    async readEmailVerificationReceipt(token: string) {
+      return verifyEmail(() => sessions.readRegistrationReceipt({ token }));
     },
 
     async login(input: unknown) {

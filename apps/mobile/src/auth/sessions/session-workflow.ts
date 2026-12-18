@@ -9,23 +9,19 @@ import type { CredentialDescriptor, LoginInput } from '@bunny-talks/validation';
 import {
   canonicalizeLoginEmail,
   credentialDescriptorSchema,
-  loginDescriptorRequestSchema,
   loginSchema,
-  registrationCompleteResponseSchema,
-  registrationPrepareSchema,
-  registrationReceiptResponseSchema,
-  registrationRequestResponseSchema,
   sessionDtoSchema,
   sessionIssueReceiptSchema,
   sessionLogoutResponseSchema,
   sessionRecoveryResponseSchema,
 } from '@bunny-talks/validation';
 import { isHttpRequestNotSent, isHttpStatus } from '../../shared/http/application-http';
-import { descriptorForSalt, installationCommitment } from '../credential';
-import { acceptsNewPassword } from '../password-policy';
+import { descriptorForSalt } from '../credential';
+import { createRegistrationWorkflow } from '../registration-workflow';
 import type { InstallationGeneration, InstallationJournal } from './installation-session-journal';
 import { operationId, pendingRegistration } from './installation-session-journal';
 import type { createSessionPersistence } from './session-persistence';
+import { SessionWorkflowError } from './session-workflow-error';
 
 export type SessionRequest = (input: {
   readonly path: string;
@@ -36,31 +32,7 @@ export type SessionRequest = (input: {
   readonly expectedStatuses: readonly number[];
 }) => Promise<unknown>;
 
-export class SessionWorkflowError extends Error {
-  public constructor(
-    readonly code:
-      | 'INVALID_INPUT'
-      | 'INVALID_RESPONSE'
-      | 'LOGIN_REFUSED'
-      | 'LOGIN_REPLAY_MISMATCH'
-      | 'LOGIN_REPLAY_REFUSED'
-      | 'PASSWORD_CHECK_REQUIRED'
-      | 'REGISTRATION_PENDING'
-      | 'REGISTRATION_EXPIRED'
-      | 'REGISTRATION_RECEIPT_MISSING'
-      | 'SESSION_MISMATCH'
-      | 'SESSION_OWNER_EXISTS'
-      | 'OPERATION_BUSY'
-      | 'SESSION_INVALID'
-      | 'SESSION_VALIDATION_REQUIRED'
-      | 'SESSION_REPLAY_REQUIRED'
-      | 'SESSION_SUPERSEDED'
-      | 'LOGOUT_CONFIRMATION_REQUIRED',
-  ) {
-    super(`Session workflow: ${code}`);
-    this.name = 'SessionWorkflowError';
-  }
-}
+export { SessionWorkflowError } from './session-workflow-error';
 
 export type SessionValidationStep =
   'persistence-read' | 'authenticated-request' | 'session-dto' | 'persistence-confirmation';
@@ -121,7 +93,6 @@ export function createSessionWorkflow(
       password: string,
       descriptor: CredentialDescriptor,
     ) => Promise<string>;
-    readonly passwordApproved?: (password: string) => boolean;
   },
 ) {
   if (ownedSessionPersistence.has(persistence))
@@ -419,146 +390,16 @@ export function createSessionWorkflow(
 
   return {
     bootstrapSession,
-    requestRegistration(input: unknown) {
-      const parsed = loginDescriptorRequestSchema.safeParse(input);
-      if (!parsed.success) return Promise.reject(new SessionWorkflowError('INVALID_INPUT'));
-      const { canonical: email } = canonicalizeLoginEmail(parsed.data.email);
-      return exclusively(async () => {
-        const previous = await persistence.readInstallation();
-        if (
-          previous?.state === 'logout' ||
-          (previous?.state === 'installation' &&
-            (previous.current ||
-              previous.pending ||
-              previous.registration?.prepared ||
-              (previous.registration && previous.registration.email !== email)))
-        )
-          throw new SessionWorkflowError('REGISTRATION_PENDING');
-        const journal = {
-          state: 'installation',
-          installation:
-            previous?.state === 'installation' ? previous.installation : token('i1', deps.uuid()),
-          registration: { email },
-        } as const;
-        await persistence.replaceInstallation(previous, journal);
-        const response = registrationRequestResponseSchema.safeParse(
-          await post(
-            '/v1/auth/registration/request',
-            {
-              email: parsed.data.email,
-              installationCommitment: installationCommitment(journal.installation),
-            },
-            202,
-            true,
-          ),
-        );
-        if (!response.success) throw new SessionWorkflowError('INVALID_RESPONSE');
-        return response.data;
-      });
-    },
-
-    completeRegistration(input: unknown, retry?: { readonly confirmed: true }) {
-      if (retry !== undefined && retry?.confirmed !== true)
-        return Promise.reject(new SessionWorkflowError('INVALID_INPUT'));
-      if (
-        !input ||
-        typeof input !== 'object' ||
-        Array.isArray(input) ||
-        Object.keys(input).length !== 3 ||
-        !('email' in input) ||
-        !('token' in input) ||
-        !('password' in input)
-      )
-        return Promise.reject(new SessionWorkflowError('INVALID_INPUT'));
-      const { email, token: emailProof, password } = input;
-      const retryConfirmed = retry?.confirmed === true;
-      if (typeof password !== 'string')
-        return Promise.reject(new SessionWorkflowError('INVALID_INPUT'));
-      return exclusively(async () => {
-        const journal = await persistence.readInstallation();
-        if (journal?.state !== 'installation' || !journal.registration)
-          throw new SessionWorkflowError('REGISTRATION_PENDING');
-        const proof = registrationPrepareSchema.safeParse({
-          email,
-          token: emailProof,
-          installation: journal.installation,
-        });
-        if (
-          !proof.success ||
-          canonicalizeLoginEmail(proof.data.email).canonical !== journal.registration.email
-        )
-          throw new SessionWorkflowError('INVALID_INPUT');
-        const existing = journal.registration.prepared;
-        const installationOnly = {
-          state: 'installation',
-          installation: journal.installation,
-        } as const;
-        const savedDescriptor = existing && descriptorForSalt(existing.credentialSalt);
-        if (existing) {
-          const receipt = registrationReceiptResponseSchema.safeParse(
-            await post(
-              '/v1/auth/registration/receipt',
-              { ...proof.data, operationId: existing.operationId, descriptor: savedDescriptor },
-              200,
-              true,
-            ),
-          );
-          if (!receipt.success) throw new SessionWorkflowError('INVALID_RESPONSE');
-          if (receipt.data.status !== 'missing') {
-            await persistence.replaceInstallation(journal, installationOnly);
-            if (receipt.data.status === 'expired')
-              throw new SessionWorkflowError('REGISTRATION_EXPIRED');
-            return receipt.data;
-          }
-          if (!retryConfirmed) throw new SessionWorkflowError('REGISTRATION_RECEIPT_MISSING');
-        } else if (retryConfirmed) {
-          throw new SessionWorkflowError('REGISTRATION_PENDING');
-        }
-
-        if (!acceptsNewPassword(password)) throw new SessionWorkflowError('INVALID_INPUT');
-        if (!deps.passwordApproved?.(password))
-          throw new SessionWorkflowError('PASSWORD_CHECK_REQUIRED');
-        const descriptor =
-          savedDescriptor ?? (await readDescriptor('/v1/auth/registration/prepare', proof.data));
-        const credentialSecret = await deriveCredential(password, descriptor);
-        if (!deps.passwordApproved?.(password))
-          throw new SessionWorkflowError('PASSWORD_CHECK_REQUIRED');
-        const operationId = existing?.operationId ?? deps.uuid();
-        let saved = journal;
-        if (!existing) {
-          saved = {
-            ...journal,
-            registration: {
-              email: journal.registration.email,
-              prepared: { operationId, credentialSalt: descriptor.salt },
-            },
-          };
-          await persistence.replaceInstallation(journal, saved);
-        }
-        let body: unknown;
-        if (!deps.passwordApproved?.(password)) {
-          if (!existing) await persistence.replaceInstallation(saved, journal);
-          throw new SessionWorkflowError('PASSWORD_CHECK_REQUIRED');
-        }
-        try {
-          body = await post(
-            '/v1/auth/registration/complete',
-            { ...proof.data, operationId, descriptor, credentialSecret },
-            200,
-            true,
-          );
-        } catch (error) {
-          // A refused retry does not settle a previous send of the same operation.
-          if (!existing && (isHttpRequestNotSent(error) || isHttpStatus(error, 400, 413, 415, 429)))
-            await persistence.replaceInstallation(saved, journal);
-          throw error;
-        }
-        const response = registrationCompleteResponseSchema.safeParse(body);
-        if (!response.success) throw new SessionWorkflowError('INVALID_RESPONSE');
-        await persistence.replaceInstallation(saved, installationOnly);
-        return response.data;
-      });
-    },
+    ...createRegistrationWorkflow({
+      exclusively,
+      persistence,
+      post,
+      readDescriptor,
+      createInstallation: () => token('i1', deps.uuid()),
+      uuid: deps.uuid,
+      now,
+      deriveCredential,
+    }),
 
     login(input: unknown) {
       const credentials = loginSchema.safeParse(input);
@@ -600,6 +441,10 @@ export function createSessionWorkflow(
         await persistence.replaceInstallation(journal, prepared);
         return publicGeneration(await sendIssuance(prepared, true, credentials.data));
       });
+    },
+
+    readLocalState() {
+      return exclusively(() => persistence.read());
     },
 
     validateCurrent(progress?: SessionValidationProgress) {

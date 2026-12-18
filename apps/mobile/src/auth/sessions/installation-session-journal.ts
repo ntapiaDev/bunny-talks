@@ -6,6 +6,7 @@ import {
   loginEmailSchema,
   operationUuidSchema,
   refreshTokenSchema,
+  registrationDetailsFields,
   sessionCandidatesSchema,
   sessionIssueReceiptSchema,
   sessionLogoutSchema,
@@ -35,7 +36,15 @@ export type InstallationJournal =
       readonly pending?: PendingIssuance;
       readonly registration?: {
         readonly email: string;
-        readonly prepared?: { readonly operationId: string; readonly credentialSalt: string };
+        readonly prepared?: {
+          readonly operationId: string;
+          readonly credentialSalt: string;
+          readonly details?: {
+            readonly version: 1;
+            readonly birthDate: string;
+            readonly termsVersion: string;
+          };
+        };
       };
     }
   | {
@@ -53,9 +62,13 @@ export function pendingRegistration(
   journal: Extract<InstallationJournal, { state: 'installation' }>,
 ) {
   if (!journal.registration) return;
+  const { email, prepared } = journal.registration;
+  const pending = { status: 'registration-pending', email } as const;
+  if (!prepared) return { ...pending, stage: 'email-proof' } as const;
   return {
-    status: 'registration-pending',
-    stage: journal.registration.prepared ? 'completion' : 'email-proof',
+    ...pending,
+    stage: prepared.details ? 'prepared' : 'historical',
+    preparationId: prepared.operationId,
   } as const;
 }
 
@@ -166,6 +179,15 @@ export function decodeInstallationJournal(
             !credentialDescriptorSchema.shape.salt.safeParse(prepared.credentialSalt).success)
         )
           return;
+        const details = prepared?.details;
+        if (
+          details !== undefined &&
+          (!details ||
+            details.version !== 1 ||
+            !registrationDetailsFields.birthDate.safeParse(details.birthDate).success ||
+            !registrationDetailsFields.termsVersion.safeParse(details.termsVersion).success)
+        )
+          return;
         enrollment = {
           email,
           ...(prepared
@@ -173,6 +195,15 @@ export function decodeInstallationJournal(
                 prepared: {
                   operationId: prepared.operationId,
                   credentialSalt: prepared.credentialSalt,
+                  ...(details
+                    ? {
+                        details: {
+                          version: 1 as const,
+                          birthDate: details.birthDate,
+                          termsVersion: details.termsVersion,
+                        },
+                      }
+                    : {}),
                 },
               }
             : {}),

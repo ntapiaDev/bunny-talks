@@ -94,6 +94,42 @@ export const fr = {
     acceptTerms: 'J’accepte les conditions d’utilisation',
     termsError: 'Accepte les conditions d’utilisation pour continuer.',
   },
+  registration: {
+    resume: 'Reprendre l’inscription',
+    verifyTitle: 'Vérifie ton adresse e-mail',
+    requestAccepted:
+      'Nous avons reçu ta demande. Consulte la boîte correspondant à l’adresse ci-dessous.',
+    awaitingProof: 'Si tu as reçu un courriel de vérification, colle la preuve ci-dessous.',
+    leaveToSignIn: 'Quitter l’inscription et se connecter',
+    proof: 'Preuve de vérification',
+    verify: 'Vérifier et créer le compte',
+    receipt: 'Vérifier le résultat de l’inscription',
+    resend: 'Demander un autre courriel',
+    changeEmail: 'Modifier l’adresse',
+    abandon: 'Abandonner la demande',
+    created: 'Compte créé',
+    createdDescription: 'Tu peux maintenant te connecter sur cette installation.',
+    retryFinalization: 'Réessayer la même finalisation',
+    retryPasswordCheck: 'Réessayer le contrôle du mot de passe',
+    continueAfterWarning: 'Continuer avec ce mot de passe',
+    syntheticNotice: 'Qualification uniquement. Utilise des données synthétiques.',
+    termsTitle: 'Conditions synthétiques de qualification',
+    termsBody:
+      'Cette version de test sert uniquement à qualifier Bunny Talks. Utilise des adresses e-mail, des dates de naissance et des mots de passe synthétiques. Elle ne donne aucun accès au service réel.',
+    invalidVerification: 'Vérifie la preuve e-mail et les informations saisies.',
+    termsVersionOutdated:
+      'Mets Bunny Talks à jour pour consulter et accepter les conditions en vigueur.',
+    passwordCompromised:
+      'Ce mot de passe figure dans une fuite connue. Choisis-en un autre ou confirme ton choix.',
+    passwordCheckUnavailable:
+      'Le contrôle des fuites est indisponible. Tu peux réessayer ou choisir de poursuivre.',
+    registrationReceiptMissing:
+      'Le résultat reste incertain. Tu peux vérifier à nouveau ou réessayer explicitement la même finalisation.',
+    registrationReceiptOnly:
+      'Tu peux vérifier le résultat de cette demande. Attends une confirmation avant de recommencer.',
+    registrationExpired: 'La demande a expiré. Demande une nouvelle vérification.',
+    unavailable: 'L’inscription est indisponible. Réessaie de vérifier son résultat.',
+  },
   appearance: {
     title: 'Apparence',
     system: 'Système',

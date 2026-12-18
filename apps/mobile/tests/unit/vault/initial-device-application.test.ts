@@ -1,5 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
+const registrationDetails = { birthDate: '2000-02-29', termsVersion: 'qualification-fixture' };
+
 const ids = {
   account: 'synthetic-account',
   device: 'd8c49125-e0fb-4a9e-bdc2-09c57ad4382a',
@@ -11,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   http: { request: vi.fn(), requestWithStatus: vi.fn() },
   login: vi.fn(),
   validateCurrent: vi.fn(),
+  readRegistrationReceipt: vi.fn(),
   persistedRead: vi.fn(),
   discoverReservation: vi.fn(),
   inspect: vi.fn(),
@@ -51,6 +54,9 @@ vi.mock('expo-crypto', () => ({
 }));
 vi.mock('../../../src/shared/http/http-composition.js', () => ({
   createMobileApplicationHttpClient: () => fixture.http,
+  mobilePasswordRange: async () => {
+    throw new Error('Synthetic HIBP transport interruption');
+  },
 }));
 vi.mock('../../../src/auth/sessions/expo-session-storage.js', () => ({
   createExpoSessionPersistence: () => ({ read: fixture.persistedRead }),
@@ -60,6 +66,7 @@ vi.mock('../../../src/auth/sessions/session-workflow.js', async (importOriginal)
   createSessionWorkflow: () => ({
     login: fixture.login,
     validateCurrent: fixture.validateCurrent,
+    readRegistrationReceipt: fixture.readRegistrationReceipt,
     requestRegistration: async () => {
       const result = await fixture.http.requestWithStatus({
         path: '/v1/auth/registration/request',
@@ -69,9 +76,10 @@ vi.mock('../../../src/auth/sessions/session-workflow.js', async (importOriginal)
         throw Object.assign(new Error(), { code: 'INVALID_RESPONSE' });
       return { status: 'accepted' };
     },
-    completeRegistration: async () => {
+    completeRegistration: async (body: unknown) => {
       await fixture.http.requestWithStatus({
         path: '/v1/auth/registration/complete',
+        body,
         expectedStatuses: [200],
       });
       return { status: 'account-created' };
@@ -242,14 +250,18 @@ it('uses the existing registration DTOs and response contracts without exposing 
   });
   await expect(
     app.completeEmailVerification({
-      email: 'user@example.com',
+      ...registrationDetails,
       token: 'e1.synthetic-proof',
       password: 'synthetic-password',
     }),
   ).resolves.toEqual({ status: 'account-created' });
   expect(fixture.http.requestWithStatus.mock.calls.map(([request]) => request)).toEqual([
     expect.objectContaining({ path: '/v1/auth/registration/request', expectedStatuses: [202] }),
-    expect.objectContaining({ path: '/v1/auth/registration/complete', expectedStatuses: [200] }),
+    expect.objectContaining({
+      path: '/v1/auth/registration/complete',
+      expectedStatuses: [200],
+      body: { ...registrationDetails, token: 'e1.synthetic-proof', password: 'synthetic-password' },
+    }),
   ]);
   for (const property of ['http', 'sessions', 'bootstrap']) {
     expect(app).not.toHaveProperty(property);
@@ -267,8 +279,20 @@ it('rejects malformed registration responses and never reports delivery or accou
     body: { status: 'account-created', accountId: 'unexpected' },
   });
   await expect(
-    app.completeEmailVerification({ email: 'user@example.com', token: 'e1.proof', password: 'x' }),
+    app.completeEmailVerification({ ...registrationDetails, token: 'e1.proof', password: 'x' }),
   ).resolves.toEqual({ status: 'account-created' });
+});
+
+it('releases the temporary password approval once a separate email receipt resolves', async () => {
+  const app = application();
+  const password = 'Synthetic-password42!';
+  await expect(app.checkNewPassword(password)).resolves.toBe('unavailable');
+  expect(app.confirmNewPassword(password)).toBe(true);
+  fixture.readRegistrationReceipt.mockResolvedValueOnce({ status: 'account-created' });
+  await expect(app.readEmailVerificationReceipt('e1.proof')).resolves.toEqual({
+    status: 'account-created',
+  });
+  expect(app.confirmNewPassword(password)).toBe(false);
 });
 
 it('serializes login and session validation and rejects them after close', async () => {
@@ -1233,7 +1257,13 @@ it('serializes registration and drains the active request on close', async () =>
   const app = application();
   const verification = app.requestEmailVerification({ email: 'user@example.com' });
   await request.entered;
-  await expect(app.completeEmailVerification(credentials)).rejects.toMatchObject({
+  await expect(
+    app.completeEmailVerification({
+      ...registrationDetails,
+      token: 'e1.proof',
+      password: 'synthetic-password',
+    }),
+  ).rejects.toMatchObject({
     code: 'INITIAL_DEVICE_OPERATION_BUSY',
   });
   const complete = vi.fn();

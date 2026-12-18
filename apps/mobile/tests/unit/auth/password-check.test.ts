@@ -25,6 +25,7 @@ describe('new-password screening', () => {
     await expect(check.check('short')).resolves.toBe('invalid');
     expect(lookup).not.toHaveBeenCalled();
     await expect(check.check(password)).resolves.toBe('compromised');
+    await expect(check.check(password)).resolves.toBe('compromised');
     expect(lookup).toHaveBeenCalledExactlyOnceWith(hex.slice(0, 5), expect.any(AbortSignal));
     expect(check.approved(password)).toBe(false);
     expect(check.confirm(password.normalize('NFD'))).toBe(false);
@@ -32,6 +33,22 @@ describe('new-password screening', () => {
     expect(check.approved(password)).toBe(true);
     check.cancel();
     expect(check.approved(password)).toBe(false);
+  });
+
+  it('requires an explicit check in qualification and reuses an applicable product check', async () => {
+    const lookup = vi.fn(async () => response(lines.join('\n')));
+    const qualification = createPasswordCheck(lookup, { checkOnDemand: false });
+    await expect(qualification.authorize(password)).resolves.toBe('cancelled');
+    expect(lookup).not.toHaveBeenCalled();
+    await expect(qualification.check(password)).resolves.toBe('clear');
+    expect(qualification.approved(password)).toBe(true);
+    qualification.cancel();
+    expect(qualification.approved(password)).toBe(false);
+
+    const product = createPasswordCheck(lookup);
+    await expect(product.authorize(password)).resolves.toBe('clear');
+    await expect(product.authorize(password)).resolves.toBe('clear');
+    expect(lookup).toHaveBeenCalledTimes(2);
   });
 
   it('accepts a complete range with a matching count of zero', async () => {

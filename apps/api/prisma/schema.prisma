@@ -11,6 +11,9 @@ datasource db {
 model Account {
   authenticationEpoch BigInt @default(1)
   id                 String              @id @db.VarChar(128)
+  birthDate          DateTime?           @db.Date
+  termsVersion       String?             @db.VarChar(64)
+  termsAcceptedAt    DateTime?           @db.Timestamptz(3)
   credential         PasswordCredential?
   vault              VaultState?
   publications       VaultPublication[]

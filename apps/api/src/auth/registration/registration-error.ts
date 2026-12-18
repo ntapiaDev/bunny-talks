@@ -3,6 +3,7 @@ export class RegistrationError extends Error {
     public readonly code:
       | 'INVALID_EMAIL'
       | 'INVALID_REQUEST'
+      | 'TERMS_VERSION_OUTDATED'
       | 'INVALID_PROOF'
       | 'EMAIL_UNAVAILABLE'
       | 'FINALIZED'

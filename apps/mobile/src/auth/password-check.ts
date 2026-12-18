@@ -23,8 +23,13 @@ function inspectRange(bytes: Uint8Array, wanted: string): Result {
   return compromised ? 'compromised' : 'clear';
 }
 
+export type RegistrationPasswordApproval = {
+  authorize(password: string): Promise<Result>;
+  approved(password: string): boolean;
+};
+
 /** One owner per new-password input. Cancellation invalidates both results and approval. */
-export function createPasswordCheck(lookup: RangeLookup) {
+export function createPasswordCheck(lookup: RangeLookup, { checkOnDemand = true } = {}) {
   let active: AbortController | undefined;
   let checked: { password: string; result: Result; approved: boolean } | undefined;
   const cancel = () => {
@@ -32,42 +37,45 @@ export function createPasswordCheck(lookup: RangeLookup) {
     active = undefined;
     checked = undefined;
   };
+  async function check(password: string): Promise<Result> {
+    if (checked?.password === password) return checked.result;
+    cancel();
+    if (!acceptsNewPassword(password)) return 'invalid';
+    const owner = new AbortController();
+    active = owner;
+    const deadline = performance.now() + 2000;
+    const timeout = setTimeout(() => owner.abort(), 2000);
+    const bytes = new TextEncoder().encode(password);
+    let digest: Uint8Array | undefined;
+    let result: Result = 'unavailable';
+    try {
+      digest = sha1(bytes);
+      const hex = bytesToHex(digest).toUpperCase();
+      const response = await lookup(hex.slice(0, 5), owner.signal);
+      if (
+        response.ok &&
+        response.status === 200 &&
+        !owner.signal.aborted &&
+        performance.now() < deadline
+      )
+        result = inspectRange(response.body, hex.slice(5));
+    } catch {
+      result = 'unavailable';
+    } finally {
+      clearTimeout(timeout);
+      bytes.fill(0);
+      digest?.fill(0);
+    }
+    if (active !== owner) return 'cancelled';
+    active = undefined;
+    if (owner.signal.aborted || performance.now() >= deadline) result = 'unavailable';
+    checked = { password, result, approved: result === 'clear' };
+    return result;
+  }
   return {
     cancel,
-    async check(password: string): Promise<Result> {
-      cancel();
-      if (!acceptsNewPassword(password)) return 'invalid';
-      const owner = new AbortController();
-      active = owner;
-      const deadline = performance.now() + 2000;
-      const timeout = setTimeout(() => owner.abort(), 2000);
-      const bytes = new TextEncoder().encode(password);
-      let digest: Uint8Array | undefined;
-      let result: Result = 'unavailable';
-      try {
-        digest = sha1(bytes);
-        const hex = bytesToHex(digest).toUpperCase();
-        const response = await lookup(hex.slice(0, 5), owner.signal);
-        if (
-          response.ok &&
-          response.status === 200 &&
-          !owner.signal.aborted &&
-          performance.now() < deadline
-        )
-          result = inspectRange(response.body, hex.slice(5));
-      } catch {
-        result = 'unavailable';
-      } finally {
-        clearTimeout(timeout);
-        bytes.fill(0);
-        digest?.fill(0);
-      }
-      if (active !== owner) return 'cancelled';
-      active = undefined;
-      if (owner.signal.aborted || performance.now() >= deadline) result = 'unavailable';
-      checked = { password, result, approved: result === 'clear' };
-      return result;
-    },
+    check,
+    authorize: checkOnDemand ? check : async (): Promise<Result> => 'cancelled',
     confirm(password: string) {
       if (
         checked?.password !== password ||

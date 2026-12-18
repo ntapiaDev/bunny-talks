@@ -23,6 +23,8 @@ class HealthController {
 @Module({})
 export class AppModule implements NestModule {
   public static register(config: HttpConfig): DynamicModule {
+    if (config.mode === 'production' && config.registration)
+      throw new Error('Invalid registration configuration');
     if (config.mode === 'production' && config.login)
       throw new Error('Invalid login configuration');
     if (config.mode === 'production' && config.bootstrap)

@@ -14,6 +14,7 @@ import { createTestDatabase } from '../../support/postgres-test-database.js';
 import {
   CapturingRegistrationEmail,
   registrationApplication,
+  registrationDetails,
   registrationInstallation,
   registrationReceipt as receipt,
   registrationRequest,
@@ -87,7 +88,13 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     expect(response.status).toBe(200);
     const descriptor = credentialDescriptorSchema.parse(await response.json());
     const credentialSecret = randomBytes(32).toString('base64url');
-    return { ...proof, descriptor, credentialSecret, operationId: randomUUID() };
+    return {
+      ...proof,
+      ...registrationDetails,
+      descriptor,
+      credentialSecret,
+      operationId: randomUUID(),
+    };
   }
   async function failure(response: Response, status: number, code: string) {
     expect(response.status).toBe(status);
@@ -223,6 +230,13 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
     expect(stored.accountId).toBe(identity.accountId);
     expect(stored.completedAt).not.toBeNull();
     expect(
+      await client.account.findUniqueOrThrow({ where: { id: identity.accountId } }),
+    ).toMatchObject({
+      birthDate: new Date('1990-02-28T00:00:00.000Z'),
+      termsVersion: registrationDetails.termsVersion,
+      termsAcceptedAt: stored.completedAt,
+    });
+    expect(
       await client.device.findUniqueOrThrow({ where: { id: stored.bootstrapDeviceId! } }),
     ).toMatchObject({
       accountId: identity.accountId,
@@ -243,6 +257,30 @@ describe('registration HTTP with real Nest and PostgreSQL 18.7', () => {
       expect(await response.json()).toEqual({ status: 'accepted' });
     }
     expect(transport.messages.length).toBe(sent);
+  });
+  it('refuses obsolete conditions and underage dates before committing any account details', async () => {
+    const input = await intention();
+    const before = await client.account.count();
+    const rejected = await post('complete', { ...input, termsVersion: 'obsolete-fixture' });
+    await failure(rejected, 412, 'TERMS_VERSION_OUTDATED');
+    await failure(
+      await post('complete', { ...input, birthDate: '2000-02-30' }),
+      400,
+      'BAD_REQUEST',
+    );
+    await failure(
+      await post('complete', { ...input, birthDate: '2099-01-01' }),
+      400,
+      'BAD_REQUEST',
+    );
+    expect(await client.account.count()).toBe(before);
+    const response = await post('receipt', receipt(input));
+    expect(await response.json()).toEqual({ status: 'missing' });
+    expect(
+      await client.emailRegistration.findUniqueOrThrow({
+        where: { id: input.token.split('.')[1]! },
+      }),
+    ).toMatchObject({ accountId: null, operationId: null, bootstrapDeviceId: null });
   });
   it('suppresses concurrent case variants atomically across two real API instances', async () => {
     const second = await registrationApplication(db.url, transport);

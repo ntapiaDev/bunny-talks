@@ -11,6 +11,7 @@ import { createCredentialVerifier } from '../../src/auth/password-verifier.js';
 import { PostgresEmailRegistration } from '../../src/auth/registration/postgres-email-registration.js';
 import {
   CapturingRegistrationEmail,
+  registrationDetails,
   registrationInstallation,
   registrationRequest,
 } from './registration-fixture.js';
@@ -99,6 +100,7 @@ export async function registeredLoginAccount(
     secret.fill(0);
     await registration.finalize({
       ...proof,
+      ...registrationDetails,
       descriptor,
       operationId: randomUUID(),
       credentialSecret,

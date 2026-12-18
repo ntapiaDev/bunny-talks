@@ -16,7 +16,7 @@ export function AccessFormScreen({
   title: string;
   progress?: { current: number; total: number };
   onBack: () => void;
-  alternateAction?: { prompt: string; label: string; onPress: () => void } | undefined;
+  alternateAction?: { prompt?: string | undefined; label: string; onPress: () => void } | undefined;
   children: ReactNode;
 }) {
   const { mode, colors } = useTheme();
@@ -50,7 +50,7 @@ export function AccessFormScreen({
         {children}
         {alternateAction && (
           <Inline gap={spacing.xs} centered>
-            <Text align="center">{alternateAction.prompt}</Text>
+            {alternateAction.prompt && <Text align="center">{alternateAction.prompt}</Text>}
             <FormLink label={alternateAction.label} onPress={alternateAction.onPress} />
           </Inline>
         )}

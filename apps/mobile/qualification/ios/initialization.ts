@@ -11,7 +11,10 @@ import type { ApplicationHttpsModule } from '../../src/shared/http/native-https-
 import { createNativeHttpsTransport } from '../../src/shared/http/native-https-transport';
 import { validBootstrapVaultId } from '../../src/vault/bootstrap/bootstrap-store-context';
 import { codeOf } from '../initialization/initial-device-qualification-diagnostics';
-import { initialDeviceQualificationHost as host } from '../initialization/initial-device-qualification-host';
+import {
+  initialDeviceQualificationHost as host,
+  qualificationRegistrationDetails,
+} from '../initialization/initial-device-qualification-host';
 import { recoveryConfirmation } from '../initialization/initial-device-qualification-runtime';
 
 const marker = '[BunnyInitialization] ';
@@ -199,7 +202,11 @@ export async function runInitialization(phase: unknown) {
           passwordResult === 'clear' || app.confirmNewPassword(password),
           'password-decision-refused',
         );
-        const registered = await app.completeEmailVerification({ email, token, password });
+        const registered = await app.completeEmailVerification({
+          token,
+          password,
+          ...qualificationRegistrationDetails,
+        });
         requireCheck(registered.status === 'account-created', 'registration-completion-refused');
         await app.login({ email, password });
         const session = await app.validateOriginalSession();

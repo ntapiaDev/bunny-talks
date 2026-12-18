@@ -6,7 +6,11 @@ export default function Signup() {
   return (
     <SignupScreen
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-      onLogin={() => router.replace('/login')}
+      onLogin={(afterRegistration) =>
+        router.replace(
+          afterRegistration ? { pathname: '/login', params: { onboarding: '1' } } : '/login',
+        )
+      }
     />
   );
 }

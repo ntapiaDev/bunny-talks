@@ -3,10 +3,12 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { RegistrationPrepare, RegistrationReceiptInput } from '@bunny-talks/validation';
 import {
   canonicalizeLoginEmail,
+  registrationAgeStatus,
   registrationCompleteSchema,
   registrationPrepareSchema,
   registrationReceiptSchema,
   registrationRequestSchema,
+  syntheticRegistrationTermsVersion,
 } from '@bunny-talks/validation';
 import type { EmailRegistration, PrismaClient } from '../../../generated/prisma/client.js';
 import { Prisma } from '../../../generated/prisma/client.js';
@@ -24,7 +26,7 @@ import { RegistrationError } from './registration-error.js';
 export interface RegistrationEmailTransport {
   checkAvailability?(): Promise<void>;
   submitVerification(
-    message: Readonly<{ to: string; token: string; expiresAt: Date }>,
+    message: Readonly<{ to: string; token: string; expiresAt: Date; language?: 'fr' | 'en' }>,
   ): Promise<void>;
 }
 
@@ -184,6 +186,7 @@ export class PostgresEmailRegistration {
           to: identity.display,
           token: token.token,
           expiresAt,
+          ...(input.emailLanguage ? { language: input.emailLanguage } : {}),
         });
         state = 'accepted';
       } catch (error) {
@@ -252,6 +255,12 @@ export class PostgresEmailRegistration {
     const parsed = registrationCompleteSchema.safeParse(value);
     if (!parsed.success) throw new RegistrationError('INVALID_REQUEST');
     const input = parsed.data;
+    const requireDetails = (now: Date) => {
+      if (registrationAgeStatus(input.birthDate, now.toISOString().slice(0, 10)) !== 'valid')
+        throw new RegistrationError('INVALID_REQUEST');
+      if (input.termsVersion !== syntheticRegistrationTermsVersion)
+        throw new RegistrationError('TERMS_VERSION_OUTDATED');
+    };
     return this.withProof(input, 'complete', source, async (id, validate, installation) => {
       const match = (row: EmailRegistration | null) => {
         const current = validate(row);
@@ -259,7 +268,7 @@ export class PostgresEmailRegistration {
         if (current.completedAt) throw new RegistrationError('FINALIZED');
         return current;
       };
-      this.requireUnexpired(match(await this.readProof(id)));
+      requireDetails(this.requireUnexpired(match(await this.readProof(id))));
       const limits = this.limits;
       let lease: Awaited<ReturnType<PostgresRegistrationLimits['acquire']>> | undefined;
       try {
@@ -275,6 +284,7 @@ export class PostgresEmailRegistration {
         return await this.lockProof(id, async (tx, row) => {
           const current = match(row);
           const now = this.requireUnexpired(current);
+          requireDetails(now);
           if (lease) {
             const rows = await tx.$queryRaw<{ id: string }[]>`
               ${liveRegistrationLease(lease.id, 'complete')} SELECT "id" FROM live
@@ -291,7 +301,14 @@ export class PostgresEmailRegistration {
           if (await tx.emailIdentity.findUnique({ where: { canonical: current.canonical } }))
             throw new RegistrationError('EMAIL_UNAVAILABLE');
           const accountId = randomUUID();
-          await tx.account.create({ data: { id: accountId } });
+          await tx.account.create({
+            data: {
+              id: accountId,
+              birthDate: new Date(`${input.birthDate}T00:00:00.000Z`),
+              termsVersion: input.termsVersion,
+              termsAcceptedAt: now,
+            },
+          });
           const inserted = await tx.$queryRaw<{ accountId: string }[]>`
             INSERT INTO "EmailIdentity" ("accountId", "canonical", "display", "verifiedAt")
             VALUES (${accountId}, ${current.canonical}, ${current.display}, ${now})

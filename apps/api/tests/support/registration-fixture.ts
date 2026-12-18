@@ -3,6 +3,7 @@ import type { DynamicModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RegistrationPrepare, RegistrationReceiptInput } from '@bunny-talks/validation';
+import { syntheticRegistrationTermsVersion } from '@bunny-talks/validation';
 import { AppModule } from '../../src/app.module.js';
 import type { PostgresEmailRegistration } from '../../src/auth/registration/postgres-email-registration.js';
 import type { RegistrationEmailTransport } from '../../src/auth/registration/postgres-email-registration.js';
@@ -15,8 +16,13 @@ import { readRegistrationConfig } from '../../src/auth/registration/registration
 import { configureHttpTransport } from '../../src/http-transport.js';
 
 /** Fixtures exist exclusively in tests and cannot be enabled by server environment variables. */
+export const registrationDetails = {
+  birthDate: '1990-02-28',
+  termsVersion: syntheticRegistrationTermsVersion,
+};
+
 export class CapturingRegistrationEmail implements RegistrationEmailTransport {
-  public messages: { to: string; token: string; expiresAt: Date }[] = [];
+  public messages: { to: string; token: string; expiresAt: Date; language?: 'fr' | 'en' }[] = [];
   public unavailable = false;
   public uncertain = false;
   public async checkAvailability(): Promise<void> {
@@ -26,6 +32,7 @@ export class CapturingRegistrationEmail implements RegistrationEmailTransport {
     to: string;
     token: string;
     expiresAt: Date;
+    language?: 'fr' | 'en';
   }): Promise<void> {
     this.messages.push(message);
     if (this.uncertain) throw new Error(`SMTP fixture uncertain ${message.token}`);
@@ -107,6 +114,7 @@ export async function preparedRegistration(
   const descriptor = await service.prepare(proof);
   return {
     ...proof,
+    ...registrationDetails,
     descriptor,
     operationId: randomUUID(),
     credentialSecret: randomBytes(32).toString('base64url'),
