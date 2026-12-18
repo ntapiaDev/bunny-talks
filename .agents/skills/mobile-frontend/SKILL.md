@@ -21,6 +21,10 @@ Employer les conventions responsive, typographiques, tactiles, graphiques et cla
 
 Les écrans délèguent à l'application, jamais aux stores privilégiés ou au Bearer. Ne pas simuler un succès métier ou une garantie crypto indisponible. Les entrées et diagnostics de qualification restent séparés du produit.
 
+Placer la composition d'un parcours partagé chez le propriétaire de la responsabilité générale. Une fonctionnalité spécialisée intervient lorsque ses préconditions sont établies. Préserver une source unique pour chaque état métier, sans introduire de façade, de composant intermédiaire ou d'abstraction uniquement pour transmettre une responsabilité existante.
+
+Les qualifications réutilisent les capacités et les garanties du produit. Leurs données, adaptateurs et observations relèvent de leur assemblage, sans conditionner implicitement les règles de sécurité du produit.
+
 Préserver la réactivité et la batterie : listes virtualisées si nécessaire, images dimensionnées, chargement différé, éviter polling, réveils, connexions, allocations et rendus inutiles. Distinguer ressources graphiques de référence conservées et ressources effectivement référencées par le produit. Nettoyer abonnements, minuteurs et opérations selon le cycle de vie. Ne pas ajouter de mémorisation systématique sans besoin observé.
 
 ## Vérifier

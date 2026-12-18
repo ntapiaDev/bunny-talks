@@ -1,22 +1,20 @@
-# Pilotage courant — J3-B
+# Pilotage courant — J3
 
-**J3-B.1, J3-B.2 et la consolidation des contrats HTTP et des diagnostics sont définitivement clos.** J3-B.3 est en conception et sa réalisation attend l’approbation du développeur. Le texte définitif approuvé et les preuves propres à la cible conditionnent l’usage réel. [Clôture de J3-B.1](milestone-history.md#clôture-définitive-de-j3-b1) · [Clôture de J3-B.2](milestone-history.md#clôture-définitive-de-j3-b2) · [Clôture de la consolidation HTTP et diagnostics](milestone-history.md#clôture-définitive-de-la-consolidation-http-et-diagnostics)
+**J3-B.3 et J3-B sont définitivement clos.** Le développeur accepte le lot d’amorçage sécurisé du premier appareil après la revue indépendante favorable de `9cb6b26966ea986f0725db4d349b7b8b099a89db`. [Clôture et portée des preuves](milestone-history.md#clôture-définitive-de-j3-b3-et-de-j3-b)
+
+**J3-C attend une revue de conception et une autorisation distincte.** Le profil social et l’Accueil relèvent de ce jalon. Le texte définitif approuvé des conditions d’utilisation et les preuves propres à la cible conditionnent l’usage réel. [Découpage de J3](../product/roadmap.md#j3--première-application-et-création-de-compte) · [Verrous d’activation](technical-watchpoints.md#blocages-et-restrictions-dactivation)
 
 ## Qualifications standard en fin de J3
 
-Le développeur approuve le report d’Android Standard Release et d’iOS standard à J3-D pour mutualiser les compilations et les observations sur les candidates intégrées, et limiter les coûts CI, les quotas Codex, le temps de développement et la consommation de ressources. Les deux qualifications restent `NOT_RUN`. Le périmètre prévu, les critères de sécurité et les verrous d’activation s’appliquent dans leur intégralité. [Périmètre des qualifications standard](mobile-qualification-prerequisites.md#qualifications-standard-après-la-consolidation-de-bunny-ui) · [Verrous d’activation](technical-watchpoints.md#blocages-et-restrictions-dactivation)
-
-Pendant J3-B, privilégier la candidate Android Standard Debug installée sur `Pixel_8`, Metro 8082, les preuves réutilisables dans leur périmètre et les contrôles ciblés. Une compilation intermédiaire répond à un besoin technique, fonctionnel ou de sécurité démontré, par exemple une preuve obligatoire avant activation que la candidate existante ne permet pas d’établir. Chaque build requiert une autorisation distincte et l’acceptation des preuves une revue indépendante. [Candidate Android de développement](evidence/android-sdk58/README.md#j3-a2--identité-visuelle-native-android-standard-debug) · [Guide local](local-development.md#vérifications-quotidiennes-et-metro-initialization)
+Android Standard Release, iOS standard et les mesures sur appareils physiques restent `NOT_RUN` et sont prévus à J3-D. Le report permet de mutualiser les compilations et les observations sur les candidates intégrées. Chaque build requiert une autorisation distincte et l’acceptation des preuves requiert une revue indépendante. [Périmètre des qualifications standard](mobile-qualification-prerequisites.md#qualifications-standard-après-la-consolidation-de-bunny-ui) · [Protocole physique](mobile-qualification-prerequisites.md#mesures-physiques-de-j3-d)
 
 ## Sous-lots approuvés de J3-B
 
 1. **J3-B.1 — Politique de session, connexion et reprise.** Lot accepté. L’observation native du raccordement produit reste `NOT_RUN`. [Clôture et portée des preuves](milestone-history.md#clôture-définitive-de-j3-b1)
 2. **J3-B.2 — Inscription et vérification e-mail.** Lot accepté. L’observation interactive HTTPS du 5/7 reste `NOT_RUN`. [Clôture et portée des preuves](milestone-history.md#clôture-définitive-de-j3-b2)
-3. **J3-B.3 — Amorçage sécurisé du premier appareil.** Conception en cours. Réutiliser la capacité existante sur l’installation désignée, avec confirmation obligatoire de sauvegarde de la clé indépendante, relecture du reçu exact et accès limité si l’installation est perdue ou l’état incertain. L’ajout d’appareil, le remplacement de la première installation, la récupération après perte totale et la réinitialisation relèvent des jalons prévus. [Amorçage HTTP](http-initial-device-bootstrap.md#frontière-synthétique-j1-f2) · [Contrat de reprise](../security/authentication-j1.md#reprise-après-perte-de-la-première-installation)
+3. **J3-B.3 — Amorçage sécurisé du premier appareil.** Lot accepté. L’observation native du parcours produit reste `NOT_RUN`. [Clôture et portée des preuves](milestone-history.md#clôture-définitive-de-j3-b3-et-de-j3-b) · [Contrat et budgets](http-initial-device-bootstrap.md#intégration-j3-b3)
 
-Le développeur accepte définitivement la langue d’interface par installation et la consolidation documentaire après la revue indépendante favorable de `e70601a6856e1fbdc09e051cf2d2903c4ddf4cd0`. La langue des futures alertes serveur relève du premier usage réel du canal qui les expédie. [Architecture de la localisation](mobile-architecture.md#fondation-native-de-localisation) · [Communications serveur](../product/project-overview.md#146-langue-des-communications-envoyées-par-le-serveur)
-
-Vérifier la présentation avec le client actuel et Metro, et les transitions durables par les intégrations ciblées sur API et PostgreSQL réels lorsque leur comportement fait partie de la preuve. Conserver les garanties de concurrence, de reprise et de confidentialité. L’autorisation d’un usage reste liée à la preuve exigée sur sa cible, notamment pour le transport, le coffre et le cycle de vie Argon2id. Le profil social et l’Accueil relèvent de J3-C. [Découpage de J3](../product/roadmap.md#j3--première-application-et-création-de-compte) · [Verrous d’activation](technical-watchpoints.md#blocages-et-restrictions-dactivation)
+La [consolidation HTTP et diagnostics](milestone-history.md#clôture-définitive-de-la-consolidation-http-et-diagnostics) est également close.
 
 ## Références et points actifs
 

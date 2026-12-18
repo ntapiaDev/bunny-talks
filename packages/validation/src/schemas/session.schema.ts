@@ -22,6 +22,7 @@ const sessionIdentityDtoSchema = z.strictObject({
 });
 
 export const sessionDtoSchema = sessionIdentityDtoSchema.extend({
+  firstDeviceBootstrapEligible: z.boolean(),
   credentialRevision: databaseRevisionSchema,
   credentialDescriptor: credentialDescriptorSchema,
 }) satisfies z.ZodType<SessionDto>;

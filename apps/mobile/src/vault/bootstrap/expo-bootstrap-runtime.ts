@@ -1,13 +1,13 @@
-import type { BootstrapStoreContext } from './bootstrap-store-context.js';
-import { openExistingStore, openFreshStore } from './expo-local-store.js';
-import type { OpenLocalBootstrap } from './local-bootstrap-capabilities.js';
+import type { BootstrapStoreContext } from './bootstrap-store-context';
+import { openExistingStore, openFreshStore } from './expo-local-store';
+import type { OpenLocalBootstrap } from './local-bootstrap-capabilities';
 import {
   createExistingBootstrapMetadataCapability,
   initializeLocalCrypto,
   inspectExistingLocalInitialization,
-} from './local-crypto-initialization.js';
+} from './local-crypto-initialization';
 
-export { isOwnedBootstrapCapability } from './local-crypto-initialization.js';
+export { isOwnedBootstrapCapability } from './local-crypto-initialization';
 
 export function inspectExistingBootstrap(context: BootstrapStoreContext) {
   return inspectExistingLocalInitialization(context, { openExistingStore });
@@ -19,8 +19,8 @@ export function openExistingBootstrapMetadata(context: BootstrapStoreContext) {
 
 export async function createLocalBootstrapInitializer(): Promise<OpenLocalBootstrap> {
   const [random, { createVaultNativeProvider }] = await Promise.all([
-    import('../../shared/crypto/random-provider.js'),
-    import('../../shared/crypto/vault-native-provider.js'),
+    import('../../shared/crypto/random-provider'),
+    import('../../shared/crypto/vault-native-provider'),
   ]);
   const dependencies = {
     openFreshStore,

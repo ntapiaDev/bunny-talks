@@ -1,7 +1,11 @@
 import type { SessionDto } from '@bunny-talks/contracts';
 import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
-import type { CredentialDescriptor } from '@bunny-talks/validation';
-import { loginSchema } from '@bunny-talks/validation';
+import type {
+  CredentialDescriptor,
+  VaultBootstrapInput,
+  VaultBootstrapReceiptInput,
+} from '@bunny-talks/validation';
+import { loginSchema, maxVaultPublicationBytes } from '@bunny-talks/validation';
 import type { BootstrapSessionAccess } from '../../auth/sessions/session-workflow';
 import type { ApplicationHttpResponse } from '../../shared/http/application-http';
 import { isHttpRequestNotSent, isHttpStatus } from '../../shared/http/application-http';
@@ -22,7 +26,7 @@ import {
   prepareInitialBootstrap,
   validateInitialBootstrapResult,
 } from './initial-device-bootstrap';
-import type { LocalBootstrapAttempt } from './local-bootstrap-capabilities';
+import type { LocalBootstrapAttempt, LocalBootstrapHandle } from './local-bootstrap-capabilities';
 import { LocalStoreCloseError } from './local-store-close-error';
 
 export interface BootstrapHttpClient {
@@ -32,10 +36,11 @@ export interface BootstrapHttpClient {
     readonly bearerToken: string;
     readonly body: unknown;
     readonly expectedStatuses: readonly number[];
+    readonly uniqueJsonKeys?: boolean;
   }): Promise<ApplicationHttpResponse>;
 }
 
-type Outcome =
+export type InitialBootstrapOutcome =
   | { readonly status: 'not-sent' }
   | { readonly status: 'emission-uncertain' }
   | { readonly status: 'activation-auth-refused' }
@@ -76,7 +81,7 @@ function snapshotWarmAttempt(local: LocalBootstrapAttempt) {
   if (
     !(publication instanceof Uint8Array) ||
     publication.length === 0 ||
-    publication.length > 131_072
+    publication.length > maxVaultPublicationBytes
   ) {
     throw new InitialBootstrapWorkflowError('INVALID_INPUT');
   }
@@ -134,9 +139,9 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
       context: InitialBootstrapContext,
       source: Source,
       sessionDto: SessionDto,
-    ) => Promise<Outcome>,
+    ) => Promise<InitialBootstrapOutcome>,
     receiptOnly = false,
-  ): Promise<Outcome> {
+  ): Promise<InitialBootstrapOutcome> {
     if (busy) throw new InitialBootstrapWorkflowError('OPERATION_BUSY');
     const { local } = input;
     if (!recognizesLocalCapability(local)) {
@@ -217,28 +222,28 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
     prepared: PreparedInitialBootstrap,
     raw: string,
     action: { credentialSecret: string } | { originSessionId: string },
-  ): Promise<Outcome> {
+  ): Promise<InitialBootstrapOutcome> {
     operation.metadata.assertAvailable();
     const receipt = 'originSessionId' in action;
     if (operation.expiresAt <= Date.now()) {
       return { status: receipt ? 'receipt-unavailable' : 'not-sent' };
     }
-    const body = {
-      ...(receipt
-        ? {
-            installation: operation.installation,
-            originSessionId: action.originSessionId,
-          }
-        : {
-            credentialSecret: action.credentialSecret,
-            descriptor: operation.descriptor,
-            installation: operation.installation,
-            originSessionId: operation.sessionId,
-          }),
-
+    const candidate = {
+      installation: operation.installation,
       request: prepared.request,
       candidateDigest: prepared.candidateDigest,
     };
+    const body = receipt
+      ? ({
+          ...candidate,
+          originSessionId: action.originSessionId,
+        } satisfies VaultBootstrapReceiptInput)
+      : ({
+          ...candidate,
+          originSessionId: operation.sessionId,
+          credentialSecret: action.credentialSecret,
+          descriptor: operation.descriptor,
+        } satisfies VaultBootstrapInput);
     let response: ApplicationHttpResponse;
     try {
       response = await http.requestWithStatus({
@@ -247,6 +252,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
         bearerToken: operation.bearerToken,
         body,
         expectedStatuses: receipt ? [200, 202] : [200],
+        uniqueJsonKeys: true,
       });
     } catch (error) {
       if (error instanceof LocalStoreCloseError) throw error;
@@ -271,6 +277,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
       return { status: 'divergent' };
 
     const status = result.status;
+    if (status === 'unknown') return { status: 'receipt-unknown' };
     try {
       const saved = await operation.journal.transition(
         raw,
@@ -289,11 +296,26 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
         return { status, source: 'server', code: result.result.code };
       case 'committed':
         return { status, source: 'server' };
-      case 'unknown':
-        return { status: 'receipt-unknown' };
       case 'conflict':
         return { status };
     }
+  }
+
+  async function readSaved(
+    operation: ActiveOperation,
+    dto: SessionDto,
+    source: ReturnType<typeof snapshotReceiptSource>,
+  ) {
+    if ('readAttempt' in source) {
+      const existing = await source.readAttempt();
+      return operation.journal.restore(
+        existing.operationMetadata,
+        dto,
+        existing.publicationBytes,
+        true,
+      );
+    }
+    return operation.journal.read(dto, source.publication, true);
   }
 
   return {
@@ -301,9 +323,11 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
       input: BootstrapInput & {
         readonly password: string;
         readonly recoveryKey: Uint8Array;
+        readonly confirmation?: RecoveryBackupConfirmationCapability;
+        readonly signal?: AbortSignal;
       },
-    ): Promise<Outcome> {
-      const password = input.password;
+    ): Promise<InitialBootstrapOutcome> {
+      const { password, signal } = input;
       if (!loginSchema.shape.password.safeParse(password).success) {
         throw new InitialBootstrapWorkflowError('INVALID_INPUT');
       }
@@ -316,11 +340,13 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
           input,
           snapshotWarmAttempt,
           async (operation, context, { local, publication }, dto) => {
+            if (signal?.aborted) return { status: 'not-sent' };
             if (dto.deviceState !== 'pending') {
               throw new InitialBootstrapWorkflowError('INVALID_STATE');
             }
             const { journal, metadata } = operation;
             const previous = await journal.read(dto, publication, true);
+            if (signal?.aborted) return { status: 'not-sent' };
             // Only a preparation that could never have been emitted can change origin here.
             if (
               previous &&
@@ -335,6 +361,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
               publicationBytes: Uint8Array.from(publication),
               password,
             });
+            if (signal?.aborted) return { status: 'not-sent' };
             metadata.assertAvailable();
             if (!recoveryKey) throw new InitialBootstrapWorkflowError('INVALID_STATE');
             let operationId: string;
@@ -351,11 +378,12 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
               publicationBytes: publication,
               recoveryKey,
               recoveryVerifier: local,
-              recoveryBackupConfirmation,
+              recoveryBackupConfirmation: input.confirmation ?? recoveryBackupConfirmation,
             });
             recoveryKey.fill(0);
             recoveryKey = undefined;
             const prepared = await preparing;
+            if (signal?.aborted) return { status: 'not-sent' };
             requirePasswordProof(proof, prepared);
             if (prepared.candidateDigest !== local.publicationDigest) {
               throw new InitialBootstrapWorkflowError('INVALID_INPUT');
@@ -363,7 +391,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
             let raw: string;
             try {
               const saved = await journal.create(prepared, dto, previous?.raw);
-              if (saved.status !== 'saved') return { status: 'not-sent' };
+              if (saved.status !== 'saved' || signal?.aborted) return { status: 'not-sent' };
               const emitting = await journal.transition(saved.raw, prepared, {
                 status: 'emission-uncertain',
               });
@@ -373,6 +401,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
               if (error instanceof LocalStoreCloseError) throw error;
               return { status: 'not-sent' };
             }
+            if (signal?.aborted) return { status: 'not-sent' };
             return emit(operation, prepared, raw, { credentialSecret });
           },
         );
@@ -381,24 +410,12 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
       }
     },
 
-    recoverReceipt(input: BootstrapInput<ReceiptMetadata>): Promise<Outcome> {
+    recoverReceipt(input: BootstrapInput<ReceiptMetadata>): Promise<InitialBootstrapOutcome> {
       return run(
         input,
         snapshotReceiptSource,
         async (operation, _context, source, dto) => {
-          const { journal } = operation;
-          let saved: Awaited<ReturnType<Journal['read']>>;
-          if ('readAttempt' in source) {
-            const existing = await source.readAttempt();
-            saved = journal.restore(
-              existing.operationMetadata,
-              dto,
-              existing.publicationBytes,
-              true,
-            );
-          } else {
-            saved = await journal.read(dto, source.publication, true);
-          }
+          const saved = await readSaved(operation, dto, source);
           if (!saved) throw new InitialBootstrapWorkflowError('OPERATION_NOT_FOUND');
           operation.metadata.assertAvailable();
           const { record } = saved;
@@ -412,6 +429,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
             };
           }
           if (record.status === 'prepared') return { status: 'not-sent' };
+          if (record.status === 'conflict') return { status: 'conflict' };
           return emit(operation, saved.prepared, saved.raw, {
             originSessionId: record.sessionId,
           });
@@ -421,23 +439,57 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
     },
 
     async replayActivation(
-      input: BootstrapInput & {
+      input: BootstrapInput<ReceiptMetadata> & {
         readonly password: string;
+        readonly openLocal?: () => Promise<LocalBootstrapHandle>;
+        readonly signal?: AbortSignal;
       },
-    ): Promise<Outcome> {
-      const password = input.password;
+    ): Promise<InitialBootstrapOutcome> {
+      const { password, signal } = input;
       if (!loginSchema.shape.password.safeParse(password).success) {
         throw new InitialBootstrapWorkflowError('INVALID_INPUT');
       }
-      return run(
-        input,
-        snapshotWarmAttempt,
-        async (operation, context, { local, publication }, dto) => {
-          const { journal } = operation;
-          const saved = await journal.read(dto, publication);
-          if (!saved || saved.record.status === 'committed' || saved.record.status === 'rejected') {
+      return run(input, snapshotReceiptSource, async (operation, context, source, dto) => {
+        if (signal?.aborted) return { status: 'not-sent' };
+        const saved = await readSaved(operation, dto, source);
+        if (signal?.aborted) return { status: 'not-sent' };
+        if (!saved || saved.record.status === 'committed' || saved.record.status === 'rejected') {
+          throw new InitialBootstrapWorkflowError('INVALID_STATE');
+        }
+        if (saved.record.status === 'conflict') return { status: 'conflict' };
+        if (
+          saved.record.sessionId !== dto.sessionId ||
+          saved.record.expectedCredentialRevision !== dto.credentialRevision
+        )
+          throw new InitialBootstrapWorkflowError('INVALID_STATE');
+        if (saved.record.status !== 'prepared') {
+          const receipt = await emit(operation, saved.prepared, saved.raw, {
+            originSessionId: saved.record.sessionId,
+          });
+          if (receipt.status !== 'receipt-unknown') return receipt;
+        }
+
+        if (signal?.aborted) return { status: 'not-sent' };
+        let handle: LocalBootstrapHandle | undefined;
+        try {
+          const local =
+            'local' in source ? source.local : (handle = await input.openLocal?.())?.bootstrap;
+          if (signal?.aborted) return { status: 'not-sent' };
+          if (
+            !local ||
+            !recognizesLocalCapability(local) ||
+            local.context.account !== context.account ||
+            local.context.device !== context.device ||
+            local.context.vaultId !== context.vaultId ||
+            local.publicationDigest !== saved.prepared.candidateDigest
+          ) {
             throw new InitialBootstrapWorkflowError('INVALID_STATE');
           }
+          const publication = local.publication;
+          const metadata = local.bootstrapOperationMetadata;
+          const journal = handle
+            ? createBootstrapOperationPersistence(metadata, context)
+            : operation.journal;
           const { proof, credentialSecret } = await verifyForActivation(operation, local, {
             account: context.account,
             vaultId: context.vaultId,
@@ -445,6 +497,7 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
             password,
           });
           requirePasswordProof(proof, saved.prepared);
+          if (signal?.aborted) return { status: 'not-sent' };
           let raw: string;
           try {
             const emitting = await journal.transition(saved.raw, saved.prepared, {
@@ -460,9 +513,14 @@ export function createInitialDeviceBootstrapWorkflow(dependencies: {
             if (error instanceof LocalStoreCloseError) throw error;
             return { status: 'not-sent' };
           }
-          return emit(operation, saved.prepared, raw, { credentialSecret });
-        },
-      );
+          if (signal?.aborted) return { status: 'not-sent' };
+          return await emit({ ...operation, metadata, journal }, saved.prepared, raw, {
+            credentialSecret,
+          });
+        } finally {
+          await handle?.close();
+        }
+      });
     },
   };
 }

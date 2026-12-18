@@ -1,3 +1,5 @@
+import { vaultIdSchema } from '@bunny-talks/validation';
+
 export interface BootstrapStoreContext {
   readonly account: string;
   readonly device: string;
@@ -5,7 +7,7 @@ export interface BootstrapStoreContext {
 }
 
 export function validBootstrapVaultId(vaultId: unknown): vaultId is string {
-  return typeof vaultId === 'string' && /^[A-Za-z0-9_-]{21}[AQgw]$/u.test(vaultId);
+  return vaultIdSchema.safeParse(vaultId).success;
 }
 
 export function validBootstrapStoreContext(context: BootstrapStoreContext): boolean {

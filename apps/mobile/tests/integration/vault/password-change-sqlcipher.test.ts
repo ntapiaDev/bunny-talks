@@ -58,6 +58,7 @@ async function exercisePasswordChange(
     deviceId: context.device,
     deviceState: 'authorized',
     expiresAt: '2099-12-16T12:00:00.000Z',
+    firstDeviceBootstrapEligible: false,
     credentialRevision: '1',
     credentialDescriptor: descriptor,
   };

@@ -1,3 +1,4 @@
+import type { SessionDto } from '@bunny-talks/contracts';
 import type { LoginInput } from '@bunny-talks/validation';
 import {
   ApplicationHttpError,
@@ -12,13 +13,14 @@ import type {
   RegistrationRetryInput,
 } from './registration-workflow';
 import { SessionPersistenceError } from './sessions/session-persistence';
-import type { createSessionWorkflow } from './sessions/session-workflow';
+import type { createSessionWorkflow, VerifiedLogin } from './sessions/session-workflow';
 import { SessionWorkflowError } from './sessions/session-workflow';
 
 type Workflow = Pick<
   ReturnType<typeof createSessionWorkflow>,
   | 'login'
   | 'validateCurrent'
+  | 'waitForSessionOperation'
   | 'readLocalState'
   | 'retryPendingSession'
   | 'retryLogout'
@@ -38,7 +40,11 @@ type Enrollment = Extract<
 type RegistrationState = ReturnType<typeof registrationState>;
 
 type SessionState =
-  | { status: 'active'; deviceState: 'pending' | 'authorized' }
+  | {
+      status: 'active';
+      deviceState: 'pending' | 'authorized';
+      firstDeviceBootstrapEligible: boolean;
+    }
   | RegistrationState
   | {
       status:
@@ -73,7 +79,11 @@ type Result = Awaited<ReturnType<Workflow['validateCurrent']>>;
 function present(result: Result): SessionState {
   switch (result.status) {
     case 'active':
-      return { status: 'active', deviceState: result.session.deviceState };
+      return {
+        status: 'active',
+        deviceState: result.session.deviceState,
+        firstDeviceBootstrapEligible: result.session.firstDeviceBootstrapEligible,
+      };
     case 'registration-pending':
       return registrationState(result);
     case 'issuance-pending':
@@ -217,8 +227,60 @@ export function createAuthentication(
     return running;
   }
 
-  function check() {
-    return run('check', async (owner) => ({ session: present(await owner.validateCurrent()) }));
+  function check(current?: () => boolean) {
+    return run('check', async (owner) => {
+      const activeOperation = owner.waitForSessionOperation();
+      if (activeOperation) await activeOperation;
+      if (current && !current()) return { session: snapshot.session };
+      return { session: present(await owner.validateCurrent()) };
+    });
+  }
+
+  async function signIn(input: LoginInput, intent: 'login' | 'confirm', signal?: AbortSignal) {
+    const session = snapshot.session;
+    if (
+      running ||
+      signal?.aborted ||
+      (intent === 'login'
+        ? !acceptsCredentials(session)
+        : session.status !== 'active' || !session.firstDeviceBootstrapEligible)
+    )
+      return;
+    let proof: VerifiedLogin | undefined;
+    let verified: { session: Readonly<SessionDto>; proof: VerifiedLogin } | undefined;
+    const discardProof = () => {
+      proof?.discard();
+      proof = undefined;
+    };
+    signal?.addEventListener('abort', discardProof, { once: true });
+    try {
+      await run('login', async (owner) => {
+        const issued = await owner.login(input, (checked) => {
+          if (signal?.aborted) checked.discard();
+          else proof = checked;
+        });
+        const result = await owner.validateCurrent();
+        if (proof && result.status === 'active') {
+          const current = result.session;
+          const previous = issued.session;
+          if (
+            current.deviceState === 'pending' &&
+            current.firstDeviceBootstrapEligible &&
+            current.accountId === previous.accountId &&
+            current.deviceId === previous.deviceId &&
+            current.sessionId === previous.sessionId &&
+            current.expiresAt === previous.expiresAt &&
+            proof.descriptor.salt === current.credentialDescriptor.salt
+          )
+            verified = { session: current, proof };
+        }
+        return { session: present(result) };
+      });
+      return signal?.aborted ? undefined : verified;
+    } finally {
+      signal?.removeEventListener('abort', discardProof);
+      if (!verified || signal?.aborted) discardProof();
+    }
   }
 
   async function registrationCommand(
@@ -272,25 +334,26 @@ export function createAuthentication(
       };
     },
     getSnapshot: () => snapshot,
-    observeSession() {
-      if (++observers === 1) check().catch(reportAuthenticationFailure);
+    requireSessionValidation() {
+      if (snapshot.session.status === 'active')
+        publish({ ...snapshot, session: { status: 'validationRequired' } });
+    },
+    observeSession(isForeground: () => boolean = () => true) {
+      if (++observers === 1)
+        check(() => observers > 0 && isForeground()).catch(reportAuthenticationFailure);
       return () => {
         observers--;
       };
     },
-    reconcileOnForeground() {
+    reconcileOnForeground(isForeground: () => boolean = () => true) {
       const { status } = snapshot.session;
       if (observers > 0 && status !== 'signedOut' && status !== 'registrationPending')
-        check().catch(reportAuthenticationFailure);
+        check(() => observers > 0 && isForeground()).catch(reportAuthenticationFailure);
     },
     check,
-    async login(input: LoginInput) {
-      if (running || !acceptsCredentials(snapshot.session)) return;
-      await run('login', async (owner) => {
-        await owner.login(input);
-        return { session: present(await owner.validateCurrent()) };
-      });
-    },
+    login: (input: LoginInput, signal?: AbortSignal) => signIn(input, 'login', signal),
+    confirmCurrentLogin: (input: LoginInput, signal: AbortSignal) =>
+      signIn(input, 'confirm', signal),
     async retryRenewal() {
       if (snapshot.session.status === 'renewalPending')
         await run('retryRenewal', async (owner) => ({

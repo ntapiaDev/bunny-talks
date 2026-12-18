@@ -1,11 +1,16 @@
 import * as Crypto from 'expo-crypto';
+import { createMobileApplicationHttpClient } from '../../shared/http/http-composition';
 import { createExpoSessionPersistence } from './expo-session-storage';
-import type { SessionRequest } from './session-workflow';
 import { createSessionWorkflow } from './session-workflow';
 
-export function createExpoSessionWorkflow(origin: string, request: SessionRequest) {
-  const persistence = createExpoSessionPersistence(origin);
-  const sessions = createSessionWorkflow(request, persistence, {
+export function createExpoSessionWorkflow(
+  config: Parameters<typeof createMobileApplicationHttpClient>[0],
+  onSessionValidationLost?: () => void,
+) {
+  const http = createMobileApplicationHttpClient(config);
+  const persistence = createExpoSessionPersistence(config.origin);
+  const sessions = createSessionWorkflow(http.request, persistence, {
+    ...(onSessionValidationLost && { onSessionValidationLost }),
     random: (bytes) => {
       Crypto.getRandomValues(bytes);
     },
@@ -15,5 +20,5 @@ export function createExpoSessionWorkflow(origin: string, request: SessionReques
       return deriveMobileCredential(password, descriptor);
     },
   });
-  return { sessions, persistence };
+  return { http, sessions, persistence };
 }

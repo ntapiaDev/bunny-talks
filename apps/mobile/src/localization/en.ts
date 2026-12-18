@@ -92,6 +92,38 @@ export const en = {
     acceptTerms: 'I accept the terms of use',
     termsError: 'Accept the terms of use to continue.',
   },
+  bootstrap: {
+    title: 'Secure your first device',
+    inspect: 'Check this device',
+    freshRequired: 'Sign in again with your password to create your vault.',
+    ineligible:
+      'This device cannot be used for setup. Return to the installation you used to register.',
+    unavailable: 'This device could not be prepared or checked right now.',
+    'not-sent':
+      'This action sent no new activation request. If an earlier request may have been sent, check its receipt.',
+    'activation-auth-refused':
+      'The server refused authentication for this action. Check the session before continuing.',
+    'receipt-unknown': 'The server does not yet know the result of this request.',
+    'receipt-unavailable': 'The receipt could not be checked. Try checking it again.',
+    divergent:
+      'The response does not match the saved request. Check the receipt before continuing.',
+    'emission-uncertain':
+      'The activation result is still uncertain. Keep your key and check the receipt on this device.',
+    rejected: 'The authorization request was rejected.',
+    conflict: 'This request can no longer be sent.',
+    committed: 'The setup receipt has been confirmed.',
+    localIdentityVerified: 'The local identity was verified on this device.',
+    backupInstructions:
+      'Write down this key and keep it outside the app. It can restore access to your vault.',
+    savedKey: 'Saved recovery key',
+    showKey: 'Show key',
+    hideKey: 'Hide key',
+    confirmBackup: 'I backed up my recovery key outside the app.',
+    activate: 'Authorize this device',
+    checkReceipt: 'Check the outcome',
+    replay: 'Check and resend the same request',
+    working: 'Working…',
+  },
   registration: {
     resume: 'Resume registration',
     verifyTitle: 'Verify your email',

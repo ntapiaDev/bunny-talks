@@ -94,6 +94,38 @@ export const fr = {
     acceptTerms: 'J’accepte les conditions d’utilisation',
     termsError: 'Accepte les conditions d’utilisation pour continuer.',
   },
+  bootstrap: {
+    title: 'Sécurise ton premier appareil',
+    inspect: 'Examiner cet appareil',
+    freshRequired: 'Reconnecte-toi avec ton mot de passe pour créer ton coffre.',
+    ineligible:
+      'Cet appareil ne peut pas servir à l’amorçage. Retrouve l’installation utilisée lors de l’inscription.',
+    unavailable: 'Impossible de préparer ou de vérifier cet appareil pour le moment.',
+    'not-sent':
+      'Cette action n’a envoyé aucune nouvelle demande d’autorisation. Si une demande précédente a pu partir, vérifie son reçu.',
+    'activation-auth-refused':
+      'Le serveur a refusé l’authentification de cette action. Vérifie la session pour continuer.',
+    'receipt-unknown': 'Le serveur ne connaît pas encore le résultat de cette demande.',
+    'receipt-unavailable': 'Le reçu n’a pas pu être vérifié. Réessaie de le consulter.',
+    divergent:
+      'La réponse ne correspond pas à la demande enregistrée. Vérifie le reçu pour continuer.',
+    'emission-uncertain':
+      'Le résultat de l’autorisation reste incertain. Conserve ta clé et vérifie le reçu sur cet appareil.',
+    rejected: 'La demande d’autorisation a été refusée.',
+    conflict: 'Cette demande ne peut plus être renvoyée.',
+    committed: 'Le reçu d’amorçage a été confirmé.',
+    localIdentityVerified: 'L’identité locale a été vérifiée sur cet appareil.',
+    backupInstructions:
+      'Note cette clé et garde-la hors de l’application. Elle permet de retrouver l’accès au coffre.',
+    savedKey: 'Clé de récupération sauvegardée',
+    showKey: 'Afficher la clé',
+    hideKey: 'Masquer la clé',
+    confirmBackup: 'J’ai sauvegardé ma clé de récupération hors de l’application.',
+    activate: 'Autoriser cet appareil',
+    checkReceipt: 'Vérifier le résultat',
+    replay: 'Vérifier puis renvoyer la même demande',
+    working: 'Opération en cours…',
+  },
   registration: {
     resume: 'Reprendre l’inscription',
     verifyTitle: 'Vérifie ton adresse e-mail',

@@ -1,7 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const registrationDetails = { birthDate: '2000-02-29', termsVersion: 'qualification-fixture' };
-
 const ids = {
   account: 'synthetic-account',
   device: 'd8c49125-e0fb-4a9e-bdc2-09c57ad4382a',
@@ -13,7 +11,6 @@ const fixture = vi.hoisted(() => ({
   http: { request: vi.fn(), requestWithStatus: vi.fn() },
   login: vi.fn(),
   validateCurrent: vi.fn(),
-  readRegistrationReceipt: vi.fn(),
   persistedRead: vi.fn(),
   discoverReservation: vi.fn(),
   inspect: vi.fn(),
@@ -54,9 +51,6 @@ vi.mock('expo-crypto', () => ({
 }));
 vi.mock('../../../src/shared/http/http-composition.js', () => ({
   createMobileApplicationHttpClient: () => fixture.http,
-  mobilePasswordRange: async () => {
-    throw new Error('Synthetic HIBP transport interruption');
-  },
 }));
 vi.mock('../../../src/auth/sessions/expo-session-storage.js', () => ({
   createExpoSessionPersistence: () => ({ read: fixture.persistedRead }),
@@ -66,26 +60,13 @@ vi.mock('../../../src/auth/sessions/session-workflow.js', async (importOriginal)
   createSessionWorkflow: () => ({
     login: fixture.login,
     validateCurrent: fixture.validateCurrent,
-    readRegistrationReceipt: fixture.readRegistrationReceipt,
-    requestRegistration: async () => {
-      const result = await fixture.http.requestWithStatus({
-        path: '/v1/auth/registration/request',
-        expectedStatuses: [202],
-      });
-      if (result.body.status !== 'accepted')
-        throw Object.assign(new Error(), { code: 'INVALID_RESPONSE' });
-      return { status: 'accepted' };
-    },
-    completeRegistration: async (body: unknown) => {
-      await fixture.http.requestWithStatus({
-        path: '/v1/auth/registration/complete',
-        body,
-        expectedStatuses: [200],
-      });
-      return { status: 'account-created' };
-    },
     bootstrapSession: {
-      withValidatedSession: (callback: (current: object) => unknown) => callback({ session }),
+      async withValidatedSession(callback: (current: object) => unknown) {
+        const current = await fixture.validateCurrent();
+        if (current.status !== 'active')
+          throw Object.assign(new Error(), { code: 'ORIGINAL_SESSION_REQUIRED' });
+        return callback(current);
+      },
     },
   }),
 }));
@@ -112,6 +93,7 @@ vi.mock('../../../src/shared/crypto/vault-native-provider.js', () => ({
   createVaultNativeProvider: fixture.createProvider,
 }));
 
+import { createExpoSessionWorkflow } from '../../../src/auth/sessions/expo-session-workflow';
 import * as sessionComposition from '../../../src/auth/sessions/session-workflow';
 import { ApplicationHttpError } from '../../../src/shared/http/application-http';
 import { createInitialDeviceApplication } from '../../../src/vault/bootstrap/initial-device-application';
@@ -134,6 +116,7 @@ const session = {
   sessionId: ids.sessionId,
   deviceState: 'pending',
   expiresAt: '2099-12-16T12:00:00.000Z',
+  firstDeviceBootstrapEligible: true,
   credentialRevision: '17',
   credentialDescriptor: {
     version: 1,
@@ -206,7 +189,10 @@ function operationRecord(status: string) {
 }
 
 function application() {
-  return createInitialDeviceApplication(config);
+  return createInitialDeviceApplication({
+    ...createExpoSessionWorkflow(config),
+    recoveryBackupConfirmation: config.recoveryBackupConfirmation,
+  });
 }
 
 function openLocal(app = application()) {
@@ -218,8 +204,7 @@ function openLocal(app = application()) {
   return app
     .initializeLocal({
       context: localContext,
-      mode: 'create',
-      password: 'synthetic-password',
+      mode: 'resume-recovery',
       recoveryKey: new Uint8Array(32).fill(7),
     })
     .then(() => app);
@@ -240,73 +225,22 @@ beforeEach(() => {
   fixture.bootstrap.replayActivation.mockResolvedValue({ status: 'unknown' });
 });
 
-it('uses the existing registration DTOs and response contracts without exposing app capabilities', async () => {
-  fixture.http.requestWithStatus
-    .mockResolvedValueOnce({ status: 202, body: { status: 'accepted' } })
-    .mockResolvedValueOnce({ status: 200, body: { status: 'account-created' } });
-  const app = application();
-  await expect(app.requestEmailVerification({ email: 'user@example.com' })).resolves.toEqual({
-    status: 'accepted',
-  });
-  await expect(
-    app.completeEmailVerification({
-      ...registrationDetails,
-      token: 'e1.synthetic-proof',
-      password: 'synthetic-password',
-    }),
-  ).resolves.toEqual({ status: 'account-created' });
-  expect(fixture.http.requestWithStatus.mock.calls.map(([request]) => request)).toEqual([
-    expect.objectContaining({ path: '/v1/auth/registration/request', expectedStatuses: [202] }),
-    expect.objectContaining({
-      path: '/v1/auth/registration/complete',
-      expectedStatuses: [200],
-      body: { ...registrationDetails, token: 'e1.synthetic-proof', password: 'synthetic-password' },
-    }),
-  ]);
-  for (const property of ['http', 'sessions', 'bootstrap']) {
-    expect(app).not.toHaveProperty(property);
-  }
-});
-
-it('rejects malformed registration responses and never reports delivery or account identifiers', async () => {
-  fixture.http.requestWithStatus.mockResolvedValueOnce({ status: 202, body: { status: 'sent' } });
-  const app = application();
-  await expect(app.requestEmailVerification({ email: 'user@example.com' })).rejects.toMatchObject({
-    code: 'INVALID_RESPONSE',
-  });
-  fixture.http.requestWithStatus.mockResolvedValueOnce({
-    status: 200,
-    body: { status: 'account-created', accountId: 'unexpected' },
-  });
-  await expect(
-    app.completeEmailVerification({ ...registrationDetails, token: 'e1.proof', password: 'x' }),
-  ).resolves.toEqual({ status: 'account-created' });
-});
-
-it('releases the temporary password approval once a separate email receipt resolves', async () => {
-  const app = application();
-  const password = 'Synthetic-password42!';
-  await expect(app.checkNewPassword(password)).resolves.toBe('unavailable');
-  expect(app.confirmNewPassword(password)).toBe(true);
-  fixture.readRegistrationReceipt.mockResolvedValueOnce({ status: 'account-created' });
-  await expect(app.readEmailVerificationReceipt('e1.proof')).resolves.toEqual({
-    status: 'account-created',
-  });
-  expect(app.confirmNewPassword(password)).toBe(false);
-});
-
 it('serializes login and session validation and rejects them after close', async () => {
   fixture.login.mockResolvedValue({ status: 'needs-validation', session: identity });
   fixture.validateCurrent.mockResolvedValue({ status: 'active', session });
   const app = application();
   await expect(
-    app.login({ email: 'user@example.com', password: 'synthetic-password' }),
+    app.runWithoutLocalAttempt(() =>
+      fixture.login({ email: 'user@example.com', password: 'synthetic-password' }),
+    ),
   ).resolves.toMatchObject({
     status: 'needs-validation',
   });
   await expect(app.validateOriginalSession()).resolves.toMatchObject({ status: 'active' });
   await app.close();
-  await expect(app.login({})).rejects.toMatchObject({ code: 'INITIAL_DEVICE_APPLICATION_CLOSED' });
+  await expect(app.runWithoutLocalAttempt(() => fixture.login({}))).rejects.toMatchObject({
+    code: 'INITIAL_DEVICE_APPLICATION_CLOSED',
+  });
   await expect(app.validateOriginalSession()).rejects.toMatchObject({
     code: 'INITIAL_DEVICE_APPLICATION_CLOSED',
   });
@@ -347,7 +281,7 @@ it.each([
     'prepared journal from the previous session',
     { status: 'active', session },
     'previous-session',
-    'prepared',
+    'ready-empty',
   ],
 ])('discovers %s without mutation', async (_label, persisted, discoveryState, expected) => {
   fixture.persistedRead.mockResolvedValue(persisted);
@@ -394,7 +328,11 @@ it.each([
   else if (expected === 'ready-empty')
     expect(result).toEqual({ status: 'ready-without-operation', context: localContext });
   else if (expected === 'prepared' || expected === 'uncertain') {
-    expect(result).toEqual({ status: 'operation-prepared-or-uncertain', context: localContext });
+    expect(result).toEqual({
+      status: 'operation-prepared-or-uncertain',
+      context: localContext,
+      replayOnThisSession: true,
+    });
   } else if (expected === 'terminal')
     expect(result).toEqual({ status: 'terminal-historical', context: localContext });
   else expect(result).toEqual({ status: expected });
@@ -412,8 +350,7 @@ it('initializes a new attempt only after validating the original session and zer
   await expect(
     app.initializeLocal({
       context: localContext,
-      mode: 'create',
-      password: 'synthetic-password',
+      mode: 'resume-recovery',
       recoveryKey: key,
     }),
   ).resolves.toEqual({ status: 'local-attempt-open' });
@@ -457,7 +394,7 @@ it.each([
   }
   if (mode === 'warm') {
     expect(journal.read).toHaveBeenCalledOnce();
-    expect(fixture.discoverReservation).toHaveBeenCalledOnce();
+    expect(fixture.discoverReservation).not.toHaveBeenCalled();
     expect(fixture.inspect).not.toHaveBeenCalled();
     expect(fixture.initialize).toHaveBeenCalledOnce();
   } else {
@@ -517,12 +454,11 @@ it.each([
     fixture.inspect.mockResolvedValue({ status: 'ready', operationMetadata: null });
     const app = application();
     const key = mode === 'resume-recovery' ? new Uint8Array(32).fill(3) : undefined;
-    const result = await app.initializeLocal({
-      context: localContext,
-      mode: mode as 'resume-password' | 'resume-recovery',
-      password: 'synthetic-password',
-      ...(key ? { recoveryKey: key } : {}),
-    });
+    const result = await app.initializeLocal(
+      key
+        ? { context: localContext, mode: 'resume-recovery', recoveryKey: key }
+        : { context: localContext, mode: 'resume-password', password: 'synthetic-password' },
+    );
     expect(result).toEqual({ status: 'local-attempt-open' });
     expect(fixture.initialize.mock.calls[0]?.[1]).toEqual(expected);
     expect(fixture.inspect).not.toHaveBeenCalled();
@@ -537,16 +473,14 @@ it('reserves initialization synchronously and prevents duplicate validation, ope
   const app = application();
   const first = app.initializeLocal({
     context: localContext,
-    mode: 'create',
-    password: 'synthetic-password',
+    mode: 'resume-recovery',
     recoveryKey: new Uint8Array(32).fill(1),
   });
   const secondKey = new Uint8Array(32).fill(2);
   await expect(
     app.initializeLocal({
       context: localContext,
-      mode: 'create',
-      password: 'synthetic-password',
+      mode: 'resume-recovery',
       recoveryKey: secondKey,
     }),
   ).rejects.toMatchObject({ code: 'INITIAL_DEVICE_OPERATION_BUSY' });
@@ -567,8 +501,7 @@ it('excludes local discovery while initial session validation owns the attempt',
   const app = application();
   const initialization = app.initializeLocal({
     context: localContext,
-    mode: 'create',
-    password: 'synthetic-password',
+    mode: 'resume-recovery',
     recoveryKey: new Uint8Array(32).fill(21),
   });
   await expect(app.discoverLocalContext()).rejects.toMatchObject({
@@ -596,8 +529,7 @@ it('cancels during session validation, waits for the old attempt, then permits a
   await expect(
     app.initializeLocal({
       context: localContext,
-      mode: 'create',
-      password: 'synthetic-password',
+      mode: 'resume-recovery',
       recoveryKey: nextKey,
     }),
   ).rejects.toMatchObject({ code: 'INITIAL_DEVICE_OPERATION_BUSY' });
@@ -610,33 +542,12 @@ it('cancels during session validation, waits for the old attempt, then permits a
   expect(fixture.initialize).not.toHaveBeenCalled();
   const next = await app.initializeLocal({
     context: localContext,
-    mode: 'create',
-    password: 'synthetic-password',
+    mode: 'resume-recovery',
     recoveryKey: new Uint8Array(32).fill(5),
   });
   expect(next).toEqual({ status: 'local-attempt-open' });
   await app.abandonLocalAttempt();
   expect(fixture.local!.close).toHaveBeenCalledOnce();
-});
-
-it('cancels during reservation discovery before loading cryptography or initializing a store', async () => {
-  fixture.validateCurrent.mockResolvedValue({ status: 'active', session });
-  const reservation = barrier<{ status: string }>();
-  fixture.discoverReservation.mockImplementationOnce(reservation.wait);
-  const app = application();
-  const init = app.initializeLocal({
-    context: localContext,
-    mode: 'create',
-    password: 'synthetic-password',
-    recoveryKey: new Uint8Array(32).fill(14),
-  });
-  await reservation.entered;
-  const abandoning = app.abandonLocalAttempt();
-  reservation.resolve({ status: 'none' });
-  await expect(init).rejects.toMatchObject({ code: 'INITIAL_DEVICE_ATTEMPT_ABANDONED' });
-  await abandoning;
-  expect(fixture.initialize).not.toHaveBeenCalled();
-  expect(fixture.createProvider).not.toHaveBeenCalled();
 });
 
 it('closes a store that opens after cancellation and does not publish it to a later attempt', async () => {
@@ -647,8 +558,7 @@ it('closes a store that opens after cancellation and does not publish it to a la
   const app = application();
   const init = app.initializeLocal({
     context: localContext,
-    mode: 'create',
-    password: 'synthetic-password',
+    mode: 'resume-recovery',
     recoveryKey: new Uint8Array(32).fill(6),
   });
   await opening.entered;
@@ -661,8 +571,7 @@ it('closes a store that opens after cancellation and does not publish it to a la
   expect(
     await app.initializeLocal({
       context: localContext,
-      mode: 'create',
-      password: 'synthetic-password',
+      mode: 'resume-recovery',
       recoveryKey: new Uint8Array(32).fill(7),
     }),
   ).toEqual({ status: 'local-attempt-open' });
@@ -680,8 +589,7 @@ it('clears a rejected lazy dependency composition and permits a later explicit r
   await expect(
     app.initializeLocal({
       context: localContext,
-      mode: 'create',
-      password: 'synthetic-password',
+      mode: 'resume-recovery',
       recoveryKey: new Uint8Array(32).fill(15),
     }),
   ).rejects.toThrow('Synthetic provider construction failure');
@@ -689,8 +597,7 @@ it('clears a rejected lazy dependency composition and permits a later explicit r
   await expect(
     app.initializeLocal({
       context: localContext,
-      mode: 'create',
-      password: 'synthetic-password',
+      mode: 'resume-recovery',
       recoveryKey: new Uint8Array(32).fill(16),
     }),
   ).resolves.toEqual({ status: 'local-attempt-open' });
@@ -702,32 +609,26 @@ it('clears a rejected lazy dependency composition and permits a later explicit r
 it.each([
   ['closed façade', 'closed'],
   ['invalid session', 'session'],
-  ['unavailable local context', 'discovery'],
   ['invalid recovery key', 'key'],
   ['invalid mode', 'mode'],
 ])('wipes a transferred recovery buffer on the %s early-refusal path', async (_label, failure) => {
   const app = application();
   const key = new Uint8Array(failure === 'key' ? 31 : 32).fill(17);
   if (failure === 'closed') await app.close();
-  if (failure === 'discovery') {
-    fixture.validateCurrent.mockResolvedValue({ status: 'active', session });
-    fixture.discoverReservation.mockResolvedValue({ status: 'unavailable' });
-  }
   if (failure === 'mode') {
     await expect(
       app.initializeLocal({
         context: localContext,
-        mode: 'invalid' as never,
+        mode: 'invalid',
         password: 'synthetic-password',
         recoveryKey: key,
-      }),
+      } as never),
     ).rejects.toMatchObject({ code: 'INVALID_LOCAL_INITIALIZATION_INPUT' });
   } else {
     await expect(
       app.initializeLocal({
         context: localContext,
-        mode: 'create',
-        password: 'synthetic-password',
+        mode: 'resume-recovery',
         recoveryKey: key,
       }),
     ).rejects.toBeDefined();
@@ -840,8 +741,7 @@ it('rejects session/context changes and all sensitive actions after abandonment'
   await expect(
     app.initializeLocal({
       context: localContext,
-      mode: 'create',
-      password: 'synthetic-password',
+      mode: 'resume-recovery',
       recoveryKey: new Uint8Array(32).fill(11),
     }),
   ).rejects.toMatchObject({ code: 'ORIGINAL_SESSION_REQUIRED' });
@@ -859,8 +759,7 @@ it('rejects session/context changes and all sensitive actions after abandonment'
 function createInput() {
   return {
     context: { ...localContext },
-    mode: 'create' as const,
-    password: 'synthetic-password',
+    mode: 'resume-recovery' as const,
     recoveryKey: new Uint8Array(32).fill(42),
   };
 }
@@ -873,14 +772,12 @@ const closed = { code: 'INITIAL_DEVICE_APPLICATION_CLOSED' };
 const failedClose = { code: 'INITIAL_DEVICE_STORE_CLOSE_FAILED' };
 const credentials = { email: 'user@example.com', password: 'synthetic-password' };
 
-it('reports the same session substep for manual validation and failed local revalidation', async () => {
+it('reports the session substep for manual validation', async () => {
   const failure = new ApplicationHttpError('network');
-  fixture.validateCurrent.mockImplementation(
-    async (progress: sessionComposition.SessionValidationProgress) => {
-      sessionComposition.SessionValidationProgress.record(progress, 'authenticated-request');
-      throw failure;
-    },
-  );
+  fixture.validateCurrent.mockImplementationOnce(async (progress) => {
+    sessionComposition.SessionValidationProgress.record(progress, 'authenticated-request');
+    throw failure;
+  });
   const app = application();
   const observe = vi.fn();
   await expect(app.validateOriginalSession(observe)).rejects.toBe(failure);
@@ -888,48 +785,7 @@ it('reports the same session substep for manual validation and failed local reva
     step: 'session-validation',
     sessionStep: 'authenticated-request',
   });
-  observe.mockClear();
-
-  const input = createInput();
-  await expect(app.initializeLocal(input, observe)).rejects.toBe(failure);
-  expect(observe).toHaveBeenCalledExactlyOnceWith({
-    step: 'session-revalidation',
-    sessionStep: 'authenticated-request',
-  });
-  expect(fixture.validateCurrent).toHaveBeenCalledTimes(2);
-  expect(fixture.discoverReservation).not.toHaveBeenCalled();
-  expect(fixture.createProvider).not.toHaveBeenCalled();
-  expect(fixture.initialize).not.toHaveBeenCalled();
-  expect(input.recoveryKey).toEqual(new Uint8Array(32));
 });
-
-it.each(['reservation', 'dependencies', 'local-crypto'] as const)(
-  'reports the last local step when %s fails after session revalidation',
-  async (step) => {
-    const failure = new Error('Synthetic local fault');
-    fixture.validateCurrent.mockResolvedValue(activeSession);
-    if (step === 'reservation') fixture.discoverReservation.mockResolvedValue(reserved);
-    if (step === 'dependencies') {
-      fixture.createProvider.mockImplementationOnce(() => {
-        throw failure;
-      });
-    }
-    if (step === 'local-crypto') fixture.initialize.mockRejectedValueOnce(failure);
-
-    const app = application();
-    const observe = vi.fn();
-    const attempt = app.initializeLocal(createInput(), observe);
-    if (step === 'reservation') {
-      await expect(attempt).rejects.toMatchObject({ code: 'LOCAL_CONTEXT_ALREADY_EXISTS' });
-    } else {
-      await expect(attempt).rejects.toBe(failure);
-    }
-    expect(observe).toHaveBeenCalledExactlyOnceWith({ step });
-    expect(fixture.validateCurrent).toHaveBeenCalledOnce();
-    expect(fixture.discoverReservation).toHaveBeenCalledOnce();
-    expect(fixture.initialize).toHaveBeenCalledTimes(step === 'local-crypto' ? 1 : 0);
-  },
-);
 
 it.each(['session read', 'reservation', 'SQLCipher inspection'] as const)(
   'excludes other operations while cold discovery waits for %s',
@@ -951,7 +807,9 @@ it.each(['session read', 'reservation', 'SQLCipher inspection'] as const)(
     const input = createInput();
     await expect(app.initializeLocal(input)).rejects.toMatchObject(busy);
     expect(input.recoveryKey).toEqual(new Uint8Array(32));
-    await expect(app.login(credentials)).rejects.toMatchObject(busy);
+    await expect(
+      app.runWithoutLocalAttempt(() => fixture.login(credentials)),
+    ).rejects.toMatchObject(busy);
     await expect(app.validateOriginalSession()).rejects.toMatchObject(busy);
     await expect(app.discoverLocalContext()).rejects.toMatchObject(busy);
     expect(fixture.initialize).not.toHaveBeenCalled();
@@ -1007,13 +865,15 @@ it('refuses discovery during login and drains the session operation on close', a
   const login = barrier<{ status: 'needs-validation'; session: typeof identity }>();
   fixture.login.mockImplementationOnce(login.wait);
   const app = application();
-  const loggingIn = app.login(credentials);
+  const loggingIn = app.runWithoutLocalAttempt(() => fixture.login(credentials));
   await login.entered;
   await expect(app.discoverLocalContext()).rejects.toMatchObject(busy);
   await app.abandonLocalAttempt();
   const complete = vi.fn();
   const closing = app.close().then(complete);
-  await expect(app.login(credentials)).rejects.toMatchObject(closed);
+  await expect(app.runWithoutLocalAttempt(() => fixture.login(credentials))).rejects.toMatchObject(
+    closed,
+  );
   expect(complete).not.toHaveBeenCalled();
   login.resolve({ status: 'needs-validation', session: identity });
   await expect(loggingIn).resolves.toEqual({ status: 'needs-validation', session: identity });
@@ -1031,7 +891,9 @@ it('revalidates the original session on an idle warm attempt and refuses a diffe
   await expect(app.validateOriginalSession()).rejects.toMatchObject({
     code: 'ORIGINAL_SESSION_REQUIRED',
   });
-  await expect(app.login(credentials)).rejects.toMatchObject(busy);
+  await expect(app.runWithoutLocalAttempt(() => fixture.login(credentials))).rejects.toMatchObject(
+    busy,
+  );
   await app.recoverReceipt();
   expect(fixture.bootstrap.recoverReceipt).toHaveBeenCalledWith(
     expect.objectContaining({ context: { ...localContext, sessionId: ids.sessionId } }),
@@ -1112,7 +974,7 @@ it('preserves an uncertain activation result even if the following close fails',
   const request = barrier<{ status: 'emission-uncertain' }>();
   fixture.bootstrap.activate.mockImplementationOnce(request.wait);
   fixture.local!.close.mockRejectedValue(new Error('synthetic close rejection'));
-  const activation = app.activate(createInput());
+  const activation = app.activate({ ...createInput(), password: credentials.password });
   await request.entered;
   const closing = expect(app.close()).rejects.toMatchObject(failedClose);
   expect(fixture.local!.close).not.toHaveBeenCalled();
@@ -1145,14 +1007,12 @@ it.each(['inspection', 'initialization'] as const)(
 it.each([
   'at invocation',
   'during validation',
-  'during reservation',
   'during loading',
   'at initializer handoff',
 ] as const)('uses only the initialization input captured %s', async (phase) => {
-  const input = { ...createInput(), mode: 'create' as string };
+  const input = { ...createInput(), mode: 'resume-recovery' as string };
   const key = input.recoveryKey;
   const replacement = new Uint8Array(32).fill(53);
-  const originalPassword = input.password;
   function mutate() {
     Object.assign(input.context, {
       account: 'other-account',
@@ -1168,12 +1028,9 @@ it.each([
   }
 
   const validation = barrier<typeof activeSession>();
-  const reservation = barrier<{ status: 'none' }>();
   fixture.validateCurrent.mockResolvedValue(activeSession);
   if (phase === 'during validation')
     fixture.validateCurrent.mockImplementationOnce(validation.wait);
-  if (phase === 'during reservation')
-    fixture.discoverReservation.mockImplementationOnce(reservation.wait);
   if (phase === 'during loading')
     fixture.createProvider.mockImplementationOnce(() => {
       mutate();
@@ -1182,8 +1039,11 @@ it.each([
   fixture.initialize.mockImplementationOnce(async (context, request) => {
     if (phase === 'at initializer handoff') mutate();
     expect(context).toEqual(localContext);
-    expect(request).toMatchObject({ mode: 'create', password: originalPassword, recoveryKey: key });
-    expect(request.recoveryKey).toBe(key);
+    expect(request).toMatchObject({
+      mode: 'resume',
+      access: { type: 'recovery', recoveryKey: key },
+    });
+    expect(request.access.recoveryKey).toBe(key);
     expect(key).toEqual(new Uint8Array(32).fill(42));
     return fixture.local;
   });
@@ -1195,13 +1055,8 @@ it.each([
     mutate();
     validation.resolve(activeSession);
   }
-  if (phase === 'during reservation') {
-    await reservation.entered;
-    mutate();
-    reservation.resolve({ status: 'none' });
-  }
   await expect(initializing).resolves.toEqual({ status: 'local-attempt-open' });
-  expect(fixture.discoverReservation).toHaveBeenCalledWith(ids.account, ids.device);
+  expect(fixture.discoverReservation).not.toHaveBeenCalled();
   expect(key).toEqual(new Uint8Array(32));
   expect(replacement).toEqual(new Uint8Array(32).fill(53));
   await app.close();
@@ -1230,11 +1085,15 @@ it('captures activation and replay inputs before their asynchronous work starts'
 it('wipes transferred activation buffers on refusal, cancellation before dispatch and workflow failure', async () => {
   const app = application();
   const refused = createInput();
-  await expect(app.activate(refused)).rejects.toMatchObject({ code: 'LOCAL_ATTEMPT_REQUIRED' });
+  await expect(app.activate({ ...refused, password: credentials.password })).rejects.toMatchObject({
+    code: 'LOCAL_ATTEMPT_REQUIRED',
+  });
   expect(refused.recoveryKey).toEqual(new Uint8Array(32));
   await openLocal(app);
   const aborted = createInput();
-  const activation = expect(app.activate(aborted)).rejects.toMatchObject({
+  const activation = expect(
+    app.activate({ ...aborted, password: credentials.password }),
+  ).rejects.toMatchObject({
     code: 'INITIAL_DEVICE_ATTEMPT_ABANDONED',
   });
   await app.abandonLocalAttempt();
@@ -1246,53 +1105,22 @@ it('wipes transferred activation buffers on refusal, cancellation before dispatc
   const failed = createInput();
   const failure = new Error('synthetic workflow rejection');
   fixture.bootstrap.activate.mockRejectedValueOnce(failure);
-  await expect(app.activate(failed)).rejects.toBe(failure);
+  await expect(app.activate({ ...failed, password: credentials.password })).rejects.toBe(failure);
   expect(failed.recoveryKey).toEqual(new Uint8Array(32));
   await app.close();
 });
 
-it('serializes registration and drains the active request on close', async () => {
-  const request = barrier<{ status: 202; body: { status: 'accepted' } }>();
-  fixture.http.requestWithStatus.mockImplementationOnce(request.wait);
+it('does not dispatch queued work after close', async () => {
   const app = application();
-  const verification = app.requestEmailVerification({ email: 'user@example.com' });
-  await request.entered;
-  await expect(
-    app.completeEmailVerification({
-      ...registrationDetails,
-      token: 'e1.proof',
-      password: 'synthetic-password',
-    }),
-  ).rejects.toMatchObject({
-    code: 'INITIAL_DEVICE_OPERATION_BUSY',
-  });
-  const complete = vi.fn();
-  const closing = app.close().then(complete);
-  await expect(app.requestEmailVerification(credentials)).rejects.toMatchObject(closed);
-  expect(complete).not.toHaveBeenCalled();
-  request.resolve({ status: 202, body: { status: 'accepted' } });
-  await expect(verification).resolves.toEqual({ status: 'accepted' });
-  await closing;
-  expect(fixture.http.requestWithStatus).toHaveBeenCalledOnce();
-});
-
-it('does not dispatch queued registration, session or initialization after close', async () => {
-  const app = application();
+  const work = vi.fn(async () => 'completed');
+  const operation = expect(app.runWithoutLocalAttempt(work)).rejects.toMatchObject(closed);
   const input = createInput();
-  const registration = app.requestEmailVerification({ email: credentials.email });
-  const initialization = app.initializeLocal(input);
+  const refused = expect(app.initializeLocal(input)).rejects.toMatchObject(busy);
   await app.close();
-  await expect(registration).rejects.toMatchObject(closed);
-  await expect(initialization).rejects.toMatchObject({ code: 'INITIAL_DEVICE_OPERATION_BUSY' });
+  await Promise.all([operation, refused]);
   expect(input.recoveryKey).toEqual(new Uint8Array(32));
-  expect(fixture.http.requestWithStatus).not.toHaveBeenCalled();
-  expect(fixture.validateCurrent).not.toHaveBeenCalled();
-
-  const independentApp = application();
-  const login = independentApp.login(credentials);
-  await independentApp.close();
-  await expect(login).rejects.toMatchObject(closed);
-  expect(fixture.login).not.toHaveBeenCalled();
+  expect(work).not.toHaveBeenCalled();
+  expect(fixture.initialize).not.toHaveBeenCalled();
 });
 
 it('drains a warm discovery before closing its store', async () => {

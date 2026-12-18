@@ -36,9 +36,14 @@ describe('installation credentials and durable issuance journal', () => {
     const deriveCredential = vi.fn(async () => 'A'.repeat(43));
     const read = vi.fn(async (input: { readonly path: string }): Promise<SessionDto> => {
       expect(input.path).toBe('/v1/session');
-      return { ...identity, credentialRevision: '1', credentialDescriptor: descriptor };
+      return {
+        ...identity,
+        firstDeviceBootstrapEligible: true,
+        credentialRevision: '1',
+        credentialDescriptor: descriptor,
+      };
     });
-    function create(server = origin) {
+    function create(server = origin, onSessionValidationLost?: () => void) {
       const persistence = createSessionPersistence({ origin: server, read: get, write: set });
       return createSessionWorkflow(
         (input) =>
@@ -49,6 +54,7 @@ describe('installation credentials and durable issuance journal', () => {
             : read(input),
         persistence,
         {
+          ...(onSessionValidationLost && { onSessionValidationLost }),
           deriveCredential,
           now: () => now,
           uuid: () => `aaaaaaaa-aaaa-4aaa-8aaa-${(++counter).toString().padStart(12, '0')}`,
@@ -146,6 +152,63 @@ describe('installation credentials and durable issuance journal', () => {
     expect(f.values.journal!.length).toBeLessThan(1800);
   });
 
+  it('never authorizes local creation with a password ignored by receipt recovery', async () => {
+    const f = fixture();
+    let committed: unknown;
+    f.post.mockImplementationOnce(async (_path, body) => {
+      committed = receipt(body);
+      throw offline;
+    });
+    const first = createAuthentication(f.create);
+    await first.check();
+    await expect(first.login(credentials)).resolves.toBeUndefined();
+
+    const next = createAuthentication(f.create);
+    f.post.mockResolvedValueOnce({ status: 'missing' });
+    await next.check();
+    f.post.mockResolvedValueOnce({ status: 'committed', receipt: committed });
+    await expect(
+      next.login({ ...credentials, password: 'ignored-receipt-password' }),
+    ).resolves.toBeUndefined();
+    expect(next.getSnapshot().session).toMatchObject({
+      status: 'active',
+      firstDeviceBootstrapEligible: true,
+    });
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
+    expect(f.post.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/auth/login',
+      '/v1/session/recover',
+      '/v1/session/recover',
+    ]);
+  });
+
+  it('invalidates a fresh proof when the validated session context has changed', async () => {
+    const f = fixture();
+    f.post.mockImplementationOnce(async (_path, body) => receipt(body));
+    const owner = f.create();
+    const app = createAuthentication(() => owner);
+    await app.check();
+    const checked = await app.login(credentials);
+    if (!checked) throw new Error('Expected verified credentials');
+    f.read.mockResolvedValueOnce({
+      ...identity,
+      firstDeviceBootstrapEligible: true,
+      credentialRevision: '2',
+      credentialDescriptor: descriptor,
+    });
+    const updated = await owner.validateCurrent();
+    if (updated.status !== 'active') throw new Error('Expected a new validation');
+    const createVault = vi.fn(async () => undefined);
+    await expect(
+      owner.bootstrapSession.withVerifiedLogin(checked.proof, createVault),
+    ).rejects.toMatchObject({ code: 'SESSION_VALIDATION_REQUIRED' });
+    await expect(
+      owner.bootstrapSession.withVerifiedLogin(checked.proof, createVault),
+    ).rejects.toMatchObject({ code: 'SESSION_VALIDATION_REQUIRED' });
+    expect(createVault).not.toHaveBeenCalled();
+    expect(f.deriveCredential).toHaveBeenCalledOnce();
+  });
+
   it('keeps one login across screen subscriptions and checks its receipt after an interruption', async () => {
     const f = fixture();
     const application = createAuthentication(f.create);
@@ -189,10 +252,15 @@ describe('installation credentials and durable issuance journal', () => {
     });
     f.post.mockResolvedValueOnce({ status: 'committed', receipt: committed });
     await application.check();
-    expect(application.getSnapshot().session).toEqual({ status: 'active', deviceState: 'pending' });
+    expect(application.getSnapshot().session).toEqual({
+      status: 'active',
+      deviceState: 'pending',
+      firstDeviceBootstrapEligible: true,
+    });
     f.read.mockResolvedValueOnce({
       ...identity,
       deviceState: 'authorized',
+      firstDeviceBootstrapEligible: false,
       credentialRevision: '1',
       credentialDescriptor: descriptor,
     });
@@ -200,6 +268,7 @@ describe('installation credentials and durable issuance journal', () => {
     expect(application.getSnapshot().session).toEqual({
       status: 'active',
       deviceState: 'authorized',
+      firstDeviceBootstrapEligible: false,
     });
     application.reconcileOnForeground();
     expect(application.getSnapshot().operation).toBeUndefined();
@@ -747,12 +816,17 @@ describe('installation credentials and durable issuance journal', () => {
     f.read.mockResolvedValueOnce({
       ...identity,
       expiresAt: '2026-12-16T12:10:00.000Z',
+      firstDeviceBootstrapEligible: true,
       credentialRevision: '1',
       credentialDescriptor: descriptor,
     });
     await application.retryRenewal();
     expect(f.read).toHaveBeenCalledOnce();
-    expect(application.getSnapshot().session).toEqual({ status: 'active', deviceState: 'pending' });
+    expect(application.getSnapshot().session).toEqual({
+      status: 'active',
+      deviceState: 'pending',
+      firstDeviceBootstrapEligible: true,
+    });
     expect(f.post.mock.calls.at(-1)?.[1]).toEqual(before);
     expect(f.readLoginDescriptor).toHaveBeenCalledOnce();
     expect(f.deriveCredential).toHaveBeenCalledOnce();
@@ -804,6 +878,7 @@ describe('installation credentials and durable issuance journal', () => {
       f.read.mockResolvedValueOnce({
         ...identity,
         expiresAt,
+        firstDeviceBootstrapEligible: true,
         credentialRevision: '1',
         credentialDescriptor: descriptor,
       });
@@ -908,6 +983,7 @@ describe('installation credentials and durable issuance journal', () => {
     ).rejects.toThrow('SESSION_VALIDATION_REQUIRED');
     f.read.mockResolvedValueOnce({
       ...identity,
+      firstDeviceBootstrapEligible: true,
       credentialRevision: '9007199254740993',
       credentialDescriptor: descriptor,
     });
@@ -925,6 +1001,7 @@ describe('installation credentials and durable issuance journal', () => {
     f.read.mockResolvedValueOnce({
       ...identity,
       deviceId: identity.sessionId,
+      firstDeviceBootstrapEligible: true,
       credentialRevision: '1',
       credentialDescriptor: descriptor,
     });
@@ -934,6 +1011,48 @@ describe('installation credentials and durable issuance journal', () => {
     ).rejects.toThrow('SESSION_VALIDATION_REQUIRED');
     expect(f.post).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    ['transport failure', offline, { kind: 'network' }],
+    [
+      'authentication refusal',
+      new ApplicationHttpError('status', 401, 'UNAUTHORIZED'),
+      {
+        code: 'SESSION_INVALID',
+      },
+    ],
+  ])(
+    'withdraws the active projection when internal validation after expiry ends in %s',
+    async (_label, failure, expected) => {
+      const f = fixture();
+      const owner = f.create(undefined, () => application.requireSessionValidation());
+      const application = createAuthentication(() => owner);
+      f.post.mockImplementationOnce(async (_path, body) => receipt(body));
+      await application.check();
+      await application.login(credentials);
+      expect(application.getSnapshot().session).toMatchObject({
+        status: 'active',
+        deviceState: 'pending',
+        firstDeviceBootstrapEligible: true,
+      });
+
+      f.expireAccess();
+      f.post.mockRejectedValueOnce(failure);
+      const work = vi.fn(async () => undefined);
+      await expect(owner.bootstrapSession.withValidatedSession(work)).rejects.toMatchObject(
+        expected,
+      );
+
+      expect(application.getSnapshot().session).toEqual({ status: 'validationRequired' });
+      expect(work).not.toHaveBeenCalled();
+      expect(f.post.mock.calls.map(([path]) => path)).toEqual([
+        '/v1/auth/login',
+        '/v1/session/renew',
+      ]);
+      expect(f.read).toHaveBeenCalledOnce();
+      expect(f.deriveCredential).toHaveBeenCalledOnce();
+    },
+  );
 
   it('rejects invalid credentials locally and preserves an issuance when the server substitutes its operation', async () => {
     const f = fixture();

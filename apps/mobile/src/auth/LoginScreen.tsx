@@ -1,37 +1,62 @@
 import type { ComponentRef } from 'react';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TextInput } from 'react-native';
 import { Keyboard, StyleSheet, View } from 'react-native';
 import { Button, FormLink, PasswordField, Text, TextField } from '@bunny-talks/bunny-ui';
+import type { LoginInput } from '@bunny-talks/validation';
 import { loginEmailSchema, loginSchema } from '@bunny-talks/validation';
 import { accessProgress } from './access-progress';
 import { AccessFormScreen } from './AccessFormScreen';
 import { acceptsCredentials, reportAuthenticationFailure } from './authentication';
 import { emailInput } from './email-input';
-import { authentication } from './product-authentication';
+import type { authentication as productAuthentication } from './product-authentication';
 
 export function LoginScreen({
   onBack,
   onSignup,
   onboarding = false,
+  onSignIn,
+  inspectDevice,
+  busy = false,
+  authentication,
+  snapshot,
+  lifetime,
+  deviceNotice,
 }: {
   onBack: () => void;
   onSignup: () => void;
   onboarding?: boolean;
+  onSignIn: (input: LoginInput) => Promise<unknown>;
+  inspectDevice?: () => void;
+  busy?: boolean;
+  snapshot: ReturnType<typeof productAuthentication.getSnapshot>;
+  authentication: Pick<
+    typeof productAuthentication,
+    'check' | 'retryRenewal' | 'finishLogout' | 'abandonRegistration' | 'clearCredentialNotice'
+  >;
+  lifetime: AbortSignal;
+  deviceNotice?: 'freshRequired' | 'ineligible' | 'unavailable' | undefined;
 }) {
   const { t } = useTranslation();
   const emailField = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordField = useRef<ComponentRef<typeof TextInput>>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  useEffect(() => {
+    const clear = () => setPassword('');
+    if (lifetime.aborted) clear();
+    else lifetime.addEventListener('abort', clear, { once: true });
+    return () => lifetime.removeEventListener('abort', clear);
+  }, [lifetime]);
   const [showErrors, setShowErrors] = useState(false);
 
-  const snapshot = useSyncExternalStore(authentication.subscribe, authentication.getSnapshot);
   const { session, operation, notice } = snapshot;
   const { status } = session;
-  const acceptsInput = acceptsCredentials(session);
-  const canSubmit = acceptsInput && operation === undefined;
+  const acceptsInput =
+    acceptsCredentials(session) ||
+    (session.status === 'active' && session.firstDeviceBootstrapEligible);
+  const canSubmit = acceptsInput && operation === undefined && !busy;
   const showForm = acceptsInput || status === 'disabled';
   const invalidEmail = !loginEmailSchema.safeParse(email).success;
   const invalidPassword = !loginSchema.shape.password.safeParse(password).success;
@@ -66,7 +91,7 @@ export function LoginScreen({
     else if (invalidPassword) passwordField.current?.focus();
     else {
       Keyboard.dismiss();
-      authentication.login({ email, password }).catch(reportAuthenticationFailure);
+      onSignIn({ email, password }).catch(reportAuthenticationFailure);
       setPassword('');
     }
   }
@@ -99,6 +124,9 @@ export function LoginScreen({
             : undefined
       }
     >
+      {deviceNotice && (
+        <Text accessibilityLiveRegion="polite">{t(($) => $.bootstrap[deviceNotice])}</Text>
+      )}
       {message && (
         <Text accessibilityLiveRegion="polite" variant="secondary" tone="textSecondary">
           {message}
@@ -108,7 +136,7 @@ export function LoginScreen({
         <Button
           variant="neutral"
           label={t(($) => $.registration.leaveToSignIn)}
-          disabled={operation !== undefined}
+          disabled={operation !== undefined || busy}
           onPress={() => {
             authentication.abandonRegistration().catch(reportAuthenticationFailure);
           }}
@@ -120,6 +148,14 @@ export function LoginScreen({
           <Text>{t(($) => $.access.deviceState[session.deviceState])}</Text>
           <Text tone="textSecondary">{t(($) => $.access.localIdentityUnverified)}</Text>
         </>
+      )}
+      {inspectDevice && status === 'active' && (
+        <Button
+          variant="neutral"
+          label={t(($) => $.bootstrap.inspect)}
+          disabled={operation !== undefined || busy}
+          onPress={inspectDevice}
+        />
       )}
       {showForm && (
         <>
@@ -177,7 +213,7 @@ export function LoginScreen({
           variant="primary"
           label={confirmation.label}
           busy={operation === 'retryRenewal' || operation === 'finishLogout'}
-          disabled={operation !== undefined}
+          disabled={operation !== undefined || busy}
           onPress={() => {
             confirmation.press().catch(reportAuthenticationFailure);
           }}
@@ -190,7 +226,7 @@ export function LoginScreen({
             operation === 'check' ? $.access.checkingSession : $.access.checkSession,
           )}
           busy={operation === 'check'}
-          disabled={operation !== undefined}
+          disabled={operation !== undefined || busy}
           onPress={() => {
             authentication.check().catch(reportAuthenticationFailure);
           }}

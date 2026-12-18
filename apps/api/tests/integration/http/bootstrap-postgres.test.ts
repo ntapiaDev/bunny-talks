@@ -8,7 +8,7 @@ import { createServer } from 'node:net';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sessionIssueReceiptSchema } from '@bunny-talks/validation';
 import type { PrismaClient } from '../../../generated/prisma/client.js';
 import { loadLocalEnv } from '../../../scripts/local-env.mjs';
@@ -226,6 +226,8 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
   });
   it('allows the original device to read its bootstrap receipt after access rotation without touching activity', async () => {
     const account = await registeredLoginAccount(client, true);
+    const verifier = vi.spyOn(passwords, 'verifyCredentialSecret');
+    onTestFinished(() => verifier.mockRestore());
     const token = (version: string, id: string) =>
       `${version}.${id}.${randomBytes(32).toString('base64url')}`;
     const createCandidates = (id = randomUUID()) => ({
@@ -248,6 +250,12 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     expect(credentials.status).toBe(201);
     const original = sessionIssueReceiptSchema.parse(await credentials.json());
     const sessionId = original.session.sessionId;
+    const getSession = (access: string) =>
+      fetch(`${base}/v1/session`, { headers: { Authorization: `Bearer ${access}` } });
+    await result(await getSession(input.candidates.access), 200, {
+      deviceState: 'pending',
+      firstDeviceBootstrapEligible: true,
+    });
     const body = await clientBootstrapInput(account, input.installation, sessionId, 32);
     const before = await client.session.findUniqueOrThrow({ where: { id: sessionId } });
     const committed = await result(await post(body, input.candidates.access), 200, {
@@ -288,6 +296,11 @@ describe('bootstrap over real HTTP and PostgreSQL 18.7', () => {
     expect(
       (await client.session.findUniqueOrThrow({ where: { id: sessionId } })).lastSeenAt,
     ).toEqual(activated.lastSeenAt);
+    await result(await getSession(candidates.access), 200, {
+      deviceState: 'authorized',
+      firstDeviceBootstrapEligible: false,
+    });
+    expect(verifier).toHaveBeenCalledTimes(2);
   });
   it('persists a business rejection without authorization and recovers it without a password or KDF', async () => {
     const f = await fixture();

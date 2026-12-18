@@ -36,9 +36,7 @@ const applicationCodes = new Set([
   'INVALID_RESPONSE',
   'INVALID_STATE',
   'LOCAL_ATTEMPT_REQUIRED',
-  'LOCAL_CONTEXT_ALREADY_EXISTS',
   'LOCAL_CONTEXT_DIVERGENT',
-  'LOCAL_CONTEXT_NOT_REOPENABLE',
   'LOCAL_CONTEXT_REQUIRED',
   'LOCAL_CONTEXT_UNAVAILABLE',
   'LOGIN_REFUSED',
@@ -91,20 +89,13 @@ const sessionSteps = {
 } satisfies Record<SessionValidationStep, string>;
 
 const localSteps = {
-  reservation: 'Contrôle de réservation',
   dependencies: 'Chargement des dépendances',
   'local-crypto': 'Initialisation cryptographique locale',
-} satisfies Record<
-  Exclude<InitialDeviceProgress['step'], 'session-validation' | 'session-revalidation'>,
-  string
->;
+} satisfies Record<Exclude<InitialDeviceProgress['step'], 'session-validation'>, string>;
 
 export function failureLabel(code: string, progress: InitialDeviceProgress | undefined): string {
   if (!progress || code === storeCloseFailure) return code;
-  if ('sessionStep' in progress) {
-    const step = progress.sessionStep && sessionSteps[progress.sessionStep];
-    const phase = progress.step === 'session-revalidation' ? 'Revalidation de session' : undefined;
-    return [phase, step, code].filter(Boolean).join(' · ');
-  }
+  if (progress.step === 'session-validation')
+    return `${sessionSteps[progress.sessionStep]} · ${code}`;
   return `${localSteps[progress.step]} · ${code}`;
 }

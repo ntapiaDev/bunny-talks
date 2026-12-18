@@ -1,6 +1,10 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
-import { initialVaultPublicationSchema, vaultOperationResultSchema } from '@bunny-talks/validation';
+import {
+  initialVaultPublicationSchema,
+  maxVaultPublicationBytes,
+  vaultOperationResultSchema,
+} from '@bunny-talks/validation';
 import type {
   BootstrapOperationRecord,
   BootstrapRejectionCode,
@@ -121,7 +125,7 @@ export async function prepareInitialBootstrap(input: {
     typeof input !== 'object' ||
     !(input.publicationBytes instanceof Uint8Array) ||
     input.publicationBytes.byteLength === 0 ||
-    input.publicationBytes.byteLength > 131_072 ||
+    input.publicationBytes.byteLength > maxVaultPublicationBytes ||
     !(input.recoveryKey instanceof Uint8Array) ||
     input.recoveryKey.byteLength !== 32 ||
     typeof input.recoveryVerifier?.verifyRecoveryKey !== 'function' ||

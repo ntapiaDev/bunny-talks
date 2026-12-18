@@ -26,7 +26,7 @@ type Transition =
   | { status: 'rejected'; code: BootstrapRejectionCode };
 
 function canTransition(from: BootstrapOperationStatus, to: BootstrapOperationStatus): boolean {
-  if (from === 'committed' || from === 'rejected') return false;
+  if (from === 'committed' || from === 'rejected' || from === 'conflict') return false;
   if (from === 'prepared') return to === 'emission-uncertain';
   return to !== 'prepared';
 }

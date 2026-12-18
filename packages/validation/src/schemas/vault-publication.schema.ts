@@ -7,14 +7,14 @@ export const databaseRevisionSchema = z
   .refine((value) => /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n);
 const operationId = z.uuid().refine((value) => value === value.toLowerCase());
 const account = z.string().regex(/^[!-~]{1,128}$/);
-const vaultId = z.string().regex(/^[A-Za-z0-9_-]{21}[AQgw]$/);
+export const vaultIdSchema = z.string().regex(/^[A-Za-z0-9_-]{21}[AQgw]$/);
 /** Canonical unpadded base64url encoding of a 32-byte SHA-256 digest. */
 export const publicationDigestSchema = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
-// A 131072-byte publication encodes to at most 174763 unpadded characters.
+export const maxVaultPublicationBytes = 131_072;
 const publication = z
   .string()
   .min(1)
-  .max(174763)
+  .max(Math.ceil((maxVaultPublicationBytes * 4) / 3))
   .regex(/^[A-Za-z0-9_-]+$/)
   .refine(
     (value) =>
@@ -30,7 +30,7 @@ export const initialVaultPublicationSchema = z.strictObject({
   transportVersion: z.literal(1),
   operationId,
   account,
-  vaultId,
+  vaultId: vaultIdSchema,
   expectedCredentialRevision: databaseRevisionSchema,
   expectedStorageRevision: z.null(),
   publicationBase64Url: publication,
@@ -39,7 +39,7 @@ export const ordinaryPasswordChangeSchema = z.strictObject({
   transportVersion: z.literal(1),
   operationId,
   account,
-  vaultId,
+  vaultId: vaultIdSchema,
   expected: vaultCasSchema,
   publicationBase64Url: publication,
 });
@@ -54,7 +54,7 @@ export const vaultCryptoRevisionsSchema = z.strictObject({
 export const vaultReadStateSchema = z.strictObject({
   transportVersion: z.literal(1),
   account,
-  vaultId,
+  vaultId: vaultIdSchema,
   cryptographicFormatVersion: z.literal(1),
   publicationBase64Url: publication,
   publicationDigest: publicationDigestSchema,

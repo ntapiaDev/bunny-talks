@@ -21,6 +21,7 @@ const session = {
   deviceId: context.device,
   deviceState: 'pending' as const,
   expiresAt: '2099-12-16T12:00:00.000Z',
+  firstDeviceBootstrapEligible: true,
   credentialRevision: '17',
 };
 const publication = new TextEncoder().encode('{"encrypted":"workflow candidate"}');
@@ -356,7 +357,18 @@ describe('first-device bootstrap workflow', () => {
     expect(Object.hasOwn(receiptBody, 'password')).toBe(false);
     expect(run.passwordVerificationCalls).toBe(1);
 
-    mode = 'committed';
+    await expect(
+      run.workflow.replayActivation({
+        context,
+        local: run.local,
+        password: 'fixture-password',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    expect(run.sent).toHaveLength(2);
+    expect(run.passwordVerificationCalls).toBe(1);
+
+    run.setCredentialRevision('17');
+    await run.owner.validateCurrent();
     await expect(
       run.workflow.replayActivation({
         context,
@@ -364,7 +376,11 @@ describe('first-device bootstrap workflow', () => {
         password: 'incorrect-password',
       }),
     ).rejects.toThrow();
-    expect(run.sent).toHaveLength(2);
+    expect(run.sent).toHaveLength(3);
+    expect(run.sent[2]).toEqual(run.sent[1]);
+    expect(JSON.parse(run.raw!).status).toBe('emission-uncertain');
+
+    mode = 'committed';
     expect(
       await run.workflow.replayActivation({
         context,
@@ -372,21 +388,10 @@ describe('first-device bootstrap workflow', () => {
         password: 'fixture-password',
       }),
     ).toEqual({ status: 'committed', source: 'server' });
-    const replay = run.sent[2]!.body as {
-      request: {
-        operationId: string;
-        publicationBase64Url: string;
-        expectedCredentialRevision: string;
-      };
-    };
-    expect(replay.request.operationId).toBe(original.operationId);
-    expect(replay.request.expectedCredentialRevision).toBe('17');
-    expect(replay.request.publicationBase64Url).toBe(
-      (run.sent[0]!.body as { request: { publicationBase64Url: string } }).request
-        .publicationBase64Url,
-    );
+    expect(run.sent).toHaveLength(4);
+    expect(run.sent[3]).toEqual(run.sent[1]);
     expect(run.uuidCalls).toBe(1);
-    expect(run.passwordVerificationCalls).toBe(3);
+    expect(run.passwordVerificationCalls).toBe(2);
   });
 
   it('requires explicit validation of the original bearer after activation 401 and preserves the journal', async () => {
@@ -508,6 +513,55 @@ describe('first-device bootstrap workflow', () => {
         });
         expect(run.sent).toHaveLength(2);
       }
+    },
+  );
+
+  it.each(['activate', 'replayActivation'] as const)(
+    'prevents %s from sending after cancellation during the final journal write',
+    async (command) => {
+      const prepared = {
+        format: 'bootstrap-operation-v1',
+        account: context.account,
+        device: context.device,
+        sessionId: context.sessionId,
+        vaultId: context.vaultId,
+        operationId: 'b8599652-8588-4de6-9b69-82e775929fd8',
+        expectedCredentialRevision: session.credentialRevision,
+        candidateDigest: digest,
+        status: 'prepared',
+      };
+      // The durable representation includes the bindings in the journal's canonical order.
+      const operationMetadata =
+        command === 'replayActivation' ? JSON.stringify(prepared) : undefined;
+      const run = await fixture(
+        vi.fn(),
+        operationMetadata === undefined ? {} : { operationMetadata },
+      );
+      const controller = new AbortController();
+      const metadata = run.local.bootstrapOperationMetadata;
+      const compareAndSet = metadata.compareAndSet.bind(metadata);
+      vi.spyOn(metadata, 'compareAndSet').mockImplementation(async (expected, next) => {
+        const result = await compareAndSet(expected, next);
+        if (JSON.parse(next).status === 'emission-uncertain') controller.abort();
+        return result;
+      });
+
+      await expect(
+        run.workflow[command]({
+          context,
+          local: run.local,
+          password: 'fixture-password',
+          recoveryKey: new Uint8Array(32).fill(2),
+          signal: controller.signal,
+        }),
+      ).resolves.toEqual({ status: 'not-sent' });
+      expect(controller.signal.aborted).toBe(true);
+      expect(JSON.parse(run.raw!)).toMatchObject({
+        status: 'emission-uncertain',
+        candidateDigest: digest,
+        ...(command === 'replayActivation' && { operationId: prepared.operationId }),
+      });
+      expect(run.sent).toHaveLength(0);
     },
   );
 
@@ -726,6 +780,36 @@ describe('first-device bootstrap workflow', () => {
     expect(run.passwordVerificationCalls).toBe(1);
   });
 
+  it('emits a demonstrably unsent preparation without a receipt round trip', async () => {
+    const operationMetadata = JSON.stringify({
+      format: 'bootstrap-operation-v1',
+      account: context.account,
+      device: context.device,
+      sessionId: context.sessionId,
+      vaultId: context.vaultId,
+      operationId: 'b8599652-8588-4de6-9b69-82e775929fd8',
+      expectedCredentialRevision: session.credentialRevision,
+      candidateDigest: digest,
+      status: 'prepared',
+    });
+    const run = await fixture(
+      async ({ body }) => ({
+        status: 200,
+        body: committed(body),
+      }),
+      { operationMetadata },
+    );
+    await expect(
+      run.workflow.replayActivation({
+        context,
+        local: run.local,
+        password: 'fixture-password',
+      }),
+    ).resolves.toEqual({ status: 'committed', source: 'server' });
+    expect(run.sent.map(({ path }) => path)).toEqual(['/v1/vault/bootstrap']);
+    expect(run.passwordVerificationCalls).toBe(1);
+  });
+
   it('classifies a correlated idempotency mismatch as conflict', async () => {
     const run = await fixture(async ({ body }) => {
       const result = committed(body);
@@ -749,6 +833,11 @@ describe('first-device bootstrap workflow', () => {
     await expect(run.workflow.activate(activation)).rejects.toMatchObject({
       code: 'INVALID_STATE',
     });
+    await expect(run.workflow.replayActivation(activation)).resolves.toEqual({
+      status: 'conflict',
+    });
+    await expect(run.workflow.recoverReceipt(activation)).resolves.toEqual({ status: 'conflict' });
+    expect(run.passwordVerificationCalls).toBe(1);
     expect(run.uuidCalls).toBe(1);
     expect(run.sent).toHaveLength(1);
   });

@@ -1,9 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { randomFillSync, randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionDto } from '@bunny-talks/contracts';
 import { vaultBootstrapSchema } from '@bunny-talks/validation';
+import { createAuthentication } from '../../../src/auth/authentication';
+import { deriveMobileCredential } from '../../../src/auth/expo-credential';
+import { createExpoSessionWorkflow } from '../../../src/auth/sessions/expo-session-workflow';
+import { createSessionPersistence } from '../../../src/auth/sessions/session-persistence';
 import { createSessionWorkflow } from '../../../src/auth/sessions/session-workflow';
 import { ApplicationHttpError } from '../../../src/shared/http/application-http';
 import {
@@ -11,7 +15,6 @@ import {
   initializationMetadataKey as key,
 } from '../../../src/vault/bootstrap/bootstrap-metadata-keys';
 import type { InitialBootstrapContext } from '../../../src/vault/bootstrap/bootstrap-operation-record';
-import type { CancellableRecoveryConfirmation } from '../../../src/vault/bootstrap/initial-device-application';
 import type { BootstrapHttpClient } from '../../../src/vault/bootstrap/initial-device-bootstrap-workflow';
 import { createInitialDeviceBootstrapWorkflow } from '../../../src/vault/bootstrap/initial-device-bootstrap-workflow';
 import {
@@ -34,8 +37,12 @@ const appAdapters = vi.hoisted(() => ({
   createExpoSessionPersistence: vi.fn(),
   request: vi.fn(),
   requestWithStatus: vi.fn(),
+  openProductAuthentication: vi.fn(),
 }));
 
+vi.mock('../../../src/auth/product-authentication', () => ({
+  openProductAuthentication: appAdapters.openProductAuthentication,
+}));
 vi.mock('expo-crypto', () => ({ randomUUID }));
 vi.mock('../../../src/shared/http/http-composition.js', () => ({
   createMobileApplicationHttpClient: () => appAdapters,
@@ -80,6 +87,7 @@ async function bootstrapFixture(
       return {
         ...identity,
         deviceState,
+        firstDeviceBootstrapEligible: true,
         credentialRevision: '17',
         credentialDescriptor: descriptor,
       };
@@ -179,178 +187,393 @@ describe('initial device façade and receipts with SQLCipher', () => {
       dependencies,
     );
 
-  it.each(['commit', 'lost response', 'restart after lost response'] as const)(
-    'exercises the real session, initializer and bootstrap through the façade after %s',
+  it.each([
+    'commit',
+    'ordinary login',
+    'product composition',
+    'background during vault derivation',
+    'background after local creation',
+    'warm replay cancelled by caller',
+    'warm replay abandoned',
+    'authentication refused',
+    'cold receipt',
+    'cold replay',
+  ] as const)(
+    'exercises the product budget through %s',
     async (outcome) => {
       const { createInitialDeviceApplication } =
         await import('../../../src/vault/bootstrap/initial-device-application.js');
-      const localContext = {
-        account: bootstrapContext.account,
-        device: bootstrapContext.device,
-        vaultId: bootstrapContext.vaultId,
-      };
+      const { sessionId, ...localContext } = bootstrapContext;
+      let raw: string | null = null;
+      const read = vi.fn(async () => raw);
+      const write = vi.fn(async (value: string) => {
+        raw = value;
+      });
+      const createPersistence = () =>
+        createSessionPersistence({
+          origin: 'https://api.fixture.invalid',
+          read,
+          write,
+        });
+      const persistence = createPersistence();
+      const lifetime = new AbortController();
+      const derive = vi.fn(fixture.argon2.derive);
+      if (outcome === 'background during vault derivation') {
+        derive
+          .mockImplementationOnce(fixture.argon2.derive)
+          .mockImplementationOnce(async (...input) => {
+            lifetime.abort();
+            return fixture.argon2.derive(...input);
+          });
+      }
+      appAdapters.createVaultNativeProvider.mockReturnValue({ derive });
+      const requests: string[] = [];
+      let authorized = outcome === 'ordinary login';
+      let access: string | undefined;
       const identity = {
-        accountId: bootstrapContext.account,
-        deviceId: bootstrapContext.device,
-        sessionId: bootstrapContext.sessionId,
+        accountId: localContext.account,
+        deviceId: localContext.device,
+        sessionId,
+        deviceState: 'pending' as const,
         expiresAt: '2099-12-16T12:00:00.000Z',
       };
-      const restarted = outcome === 'restart after lost response';
-      let deviceState: SessionDto['deviceState'] = 'pending';
-      const persisted = persistedSessionFixture({ ...identity, deviceState });
-      const { access: sessionToken, create: createPersistence } = persisted;
-      const persistence = createPersistence();
-      appAdapters.createExpoSessionPersistence.mockReturnValue(persistence);
-      const derive = vi.fn(fixture.argon2.derive);
-      const closes = vi.fn();
-      const instrument = (store: Store) => {
-        const closeStore = store.close.bind(store);
-        vi.spyOn(store, 'close').mockImplementation(async () => {
-          closes();
-          await closeStore();
-        });
-        return store;
-      };
-      appAdapters.createVaultNativeProvider.mockReturnValue({ derive });
-      appAdapters.openFreshStore
-        .mockReset()
-        .mockImplementation(async () => instrument(await fixture.openFreshStore()));
-      appAdapters.openExistingStore
-        .mockReset()
-        .mockImplementation(async () => instrument(await fixture.openExistingStore()));
-      appAdapters.discoverLocalStoreReservation
-        .mockReset()
-        .mockResolvedValueOnce({ status: 'none' })
-        .mockResolvedValue({ status: 'reserved', context: localContext });
-      appAdapters.request.mockReset().mockImplementation(async (request) => {
-        expect(request).toMatchObject({ path: '/v1/session', bearerToken: sessionToken });
-        return {
-          ...identity,
-          deviceState,
-          credentialRevision: '17',
-          credentialDescriptor: descriptor,
-        };
+      const warmCancellation =
+        outcome === 'warm replay cancelled by caller' || outcome === 'warm replay abandoned';
+      let afterJournalWrite: ((status: string) => void) | undefined;
+      const createSessions = (journal: typeof persistence) =>
+        createSessionWorkflow(
+          async ({ path, body, bearerToken }) => {
+            requests.push(path);
+            if (path === '/v1/auth/login/descriptor') return descriptor;
+            if (path === '/v1/auth/login') {
+              const { candidates } = body as { candidates: { access: string } };
+              access = candidates.access;
+              return {
+                operationId: candidates.access.split('.')[1],
+                generation: 1,
+                session: identity,
+              };
+            }
+            expect(bearerToken).toBe(access);
+            return {
+              ...identity,
+              deviceState: authorized ? 'authorized' : 'pending',
+              firstDeviceBootstrapEligible: !authorized,
+              credentialRevision: '17',
+              credentialDescriptor: descriptor,
+            };
+          },
+          journal,
+          {
+            uuid: randomUUID,
+            random: randomFillSync,
+            deriveCredential: deriveMobileCredential,
+            onSessionValidationLost: () => actor.requireSessionValidation(),
+          },
+        );
+
+      const track = (store: Store) => ({
+        reads: vi.spyOn(store, 'getMetadata'),
+        writes: vi.spyOn(store, 'compareAndSetMetadata'),
+        inspections: vi.spyOn(store, 'inspectLocalIdentity'),
+        inserts: vi.spyOn(store, 'initializeLocalIdentityIfAbsent'),
+        closes: vi.spyOn(store, 'close'),
       });
-      appAdapters.requestWithStatus.mockReset().mockImplementation(async (request) => {
-        expect(request.bearerToken).toBe(sessionToken);
-        if (outcome !== 'commit' && !request.path.endsWith('/receipt')) {
-          throw new ApplicationHttpError('timeout');
+      let tracked: ReturnType<typeof track> | undefined;
+      appAdapters.discoverLocalStoreReservation.mockReset().mockResolvedValue({ status: 'none' });
+      appAdapters.openExistingStore.mockReset().mockImplementation(fixture.openExistingStore);
+      appAdapters.openFreshStore.mockReset().mockImplementation(async () => {
+        const store = await fixture.openFreshStore();
+        const compareAndSet = store.compareAndSetMetadata.bind(store);
+        tracked = track(store);
+        if (warmCancellation) {
+          tracked.writes.mockImplementation(async (name, previous, next) => {
+            const saved = await compareAndSet(name, previous, next);
+            if (saved && name === initialBootstrapOperationMetadataKey && next)
+              afterJournalWrite?.(JSON.parse(next).status);
+            return saved;
+          });
         }
-        return committedReceipt(request.body);
+        if (outcome === 'background after local creation') {
+          const insert = store.initializeLocalIdentityIfAbsent.bind(store);
+          tracked.inserts.mockImplementationOnce(async (...input) => {
+            const result = await insert(...input);
+            lifetime.abort();
+            return result;
+          });
+        }
+        return store;
       });
-      const confirmation = vi.fn<CancellableRecoveryConfirmation['confirmRecoveryBackup']>(
-        async ({ account, vaultId, publicationDigest, signal }) => {
-          expect(signal.aborted).toBe(false);
-          return {
-            kind: 'user-confirmed-independent-recovery-backup',
-            account,
-            vaultId,
-            publicationDigest,
-          };
-        },
-      );
-      const createApp = () =>
-        createInitialDeviceApplication({
-          origin: 'https://api.fixture.invalid',
-          timeoutMs: 1_000,
-          maxResponseBytes: 131_072,
-          recoveryBackupConfirmation: { confirmRecoveryBackup: confirmation },
+      appAdapters.requestWithStatus
+        .mockReset()
+        .mockImplementation(async ({ path, body, bearerToken }) => {
+          requests.push(path);
+          expect(bearerToken).toBe(access);
+          if (outcome === 'authentication refused')
+            throw new ApplicationHttpError('status', 401, 'UNAUTHORIZED');
+          if (
+            (outcome === 'cold replay' || outcome === 'cold receipt') &&
+            appAdapters.requestWithStatus.mock.calls.length === 1
+          ) {
+            authorized = outcome === 'cold receipt';
+            throw new ApplicationHttpError('timeout');
+          }
+          if (outcome === 'cold replay' && path.endsWith('/receipt'))
+            return { status: 202, body: { transportVersion: 1, status: 'unknown' } };
+          authorized = true;
+          return committedReceipt(body);
         });
-      const app = createApp();
+      const sessions = createSessions(persistence);
+      const actor = createAuthentication(() => sessions);
+      const app = createInitialDeviceApplication({ http: appAdapters, sessions, persistence });
       close.push(app.close);
 
-      // Each buffer is transferred separately. Success after immediate wiping requires both real copies.
-      const createKey = Uint8Array.from(recoveryKey);
-      const activateKey = Uint8Array.from(recoveryKey);
-      const observe = vi.fn(() => {
-        throw new Error('Synthetic observer failure');
-      });
-      await expect(
-        app.initializeLocal(
-          {
-            context: localContext,
-            mode: 'create',
-            password,
-            recoveryKey: createKey,
-          },
-          outcome === 'commit' ? observe : undefined,
-        ),
-      ).resolves.toEqual({ status: 'local-attempt-open' });
-      if (outcome === 'commit')
-        expect(observe).toHaveBeenCalledExactlyOnceWith({ step: 'local-crypto' });
-      expect(createKey).toEqual(new Uint8Array(32));
-      expect(derive).toHaveBeenCalledTimes(1);
-      await expect(app.discoverLocalContext()).resolves.toMatchObject({
-        status: 'ready-without-operation',
-      });
-      expect(derive).toHaveBeenCalledTimes(1);
-      expect(appAdapters.request).toHaveBeenCalledOnce();
-      expect(appAdapters.openFreshStore).toHaveBeenCalledOnce();
-      expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
-
-      if (outcome === 'commit') {
-        await expect(
-          app.activate({ password: 'synthetic wrong password', recoveryKey: new Uint8Array(32) }),
-        ).rejects.toMatchObject({ code: 'ACCESS' });
-        await expect(
-          app.activate({ password, recoveryKey: new Uint8Array(32) }),
-        ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-        expect(derive).toHaveBeenCalledTimes(3);
-        expect(confirmation).not.toHaveBeenCalled();
-        expect(appAdapters.requestWithStatus).not.toHaveBeenCalled();
-        await expect(app.discoverLocalContext()).resolves.toMatchObject({
-          status: 'ready-without-operation',
+      await actor.check();
+      const verification = await actor.login({ email: 'user@example.com', password });
+      if (outcome === 'ordinary login') {
+        expect(verification).toBeUndefined();
+        expect(actor.getSnapshot().session).toMatchObject({
+          status: 'active',
+          deviceState: 'authorized',
         });
+        expect(requests).toEqual(['/v1/auth/login/descriptor', '/v1/auth/login', '/v1/session']);
+        expect(derive).toHaveBeenCalledOnce();
+        expect(read).toHaveBeenCalledTimes(7);
+        expect(write).toHaveBeenCalledTimes(2);
+        expect(appAdapters.discoverLocalStoreReservation).not.toHaveBeenCalled();
+        expect(appAdapters.openFreshStore).not.toHaveBeenCalled();
+        expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
+        return;
+      }
+      expect(verification).toBeDefined();
+      if (outcome === 'product composition') {
+        appAdapters.openProductAuthentication.mockResolvedValue({
+          http: appAdapters,
+          sessions,
+          persistence,
+        });
+        const { inspectProductDevice, prepareFirstDevice } =
+          await import('../../../src/vault/bootstrap/product-bootstrap');
+        const before = await inspectProductDevice(lifetime.signal);
+        const stage = await prepareFirstDevice(verification!, lifetime.signal, before);
+        expect(stage?.draft?.recoveryCode()).toHaveLength(43);
+        await expect(stage?.draft?.confirm()).resolves.toEqual({
+          status: 'committed',
+          source: 'server',
+        });
+        await expect(stage?.draft?.confirm()).resolves.toBeUndefined();
+        expect(stage?.draft?.recoveryCode()).toBeUndefined();
+        await actor.check();
+
+        expect(requests).toEqual([
+          '/v1/auth/login/descriptor',
+          '/v1/auth/login',
+          '/v1/session',
+          '/v1/vault/bootstrap',
+          '/v1/session',
+        ]);
+        expect(derive).toHaveBeenCalledTimes(3);
+        expect(appAdapters.discoverLocalStoreReservation).toHaveBeenCalledOnce();
+        expect(appAdapters.openFreshStore).toHaveBeenCalledOnce();
+        expect(tracked?.closes).toHaveBeenCalledOnce();
+        expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
+        return;
       }
 
-      await expect(app.activate({ password, recoveryKey: activateKey })).resolves.toEqual(
+      const creation = {
+        context: localContext,
+        mode: 'create' as const,
+        verifiedLogin: verification!.proof,
+        signal: lifetime.signal,
+      };
+      // Even authentic evidence cannot authorize substituting a caller-supplied password.
+      const wrongKey = Uint8Array.from(recoveryKey);
+      await expect(
+        app.initializeLocal({
+          ...creation,
+          recoveryKey: wrongKey,
+          password: 'a different password',
+        } as never),
+      ).rejects.toMatchObject({ code: 'INVALID_LOCAL_INITIALIZATION_INPUT' });
+      expect(wrongKey).toEqual(new Uint8Array(32));
+      expect(appAdapters.openFreshStore).not.toHaveBeenCalled();
+      await expect(app.inspectCurrentDevice()).resolves.toMatchObject({
+        local: { status: 'none' },
+      });
+      const initialization = app.initializeLocal({
+        ...creation,
+        recoveryKey: Uint8Array.from(recoveryKey),
+      });
+      if (outcome === 'background during vault derivation') {
+        await expect(initialization).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+        await expect(
+          app.initializeLocal({
+            ...creation,
+            signal: new AbortController().signal,
+            recoveryKey: Uint8Array.from(recoveryKey),
+          }),
+        ).rejects.toMatchObject({ code: 'SESSION_VALIDATION_REQUIRED' });
+        expect(derive).toHaveBeenCalledTimes(2);
+        expect(appAdapters.openFreshStore).not.toHaveBeenCalled();
+        expect(appAdapters.requestWithStatus).not.toHaveBeenCalled();
+        expect(requests).toEqual(['/v1/auth/login/descriptor', '/v1/auth/login', '/v1/session']);
+        return;
+      }
+      if (outcome === 'background after local creation') {
+        await expect(initialization).rejects.toMatchObject({
+          code: 'INITIAL_DEVICE_ATTEMPT_ABANDONED',
+        });
+        await expect(
+          app.initializeLocal({
+            ...creation,
+            signal: new AbortController().signal,
+            recoveryKey: Uint8Array.from(recoveryKey),
+          }),
+        ).rejects.toMatchObject({ code: 'SESSION_VALIDATION_REQUIRED' });
+        expect(derive).toHaveBeenCalledTimes(2);
+        expect(appAdapters.openFreshStore).toHaveBeenCalledOnce();
+        expect(tracked?.closes).toHaveBeenCalledOnce();
+        expect(appAdapters.requestWithStatus).not.toHaveBeenCalled();
+        const store = await fixture.openExistingStore();
+        try {
+          expect(JSON.parse((await store.getMetadata(key))!).status).toBe('ready');
+          expect(await store.getMetadata(initialBootstrapOperationMetadataKey)).toBeNull();
+        } finally {
+          await store.close();
+        }
+        return;
+      }
+
+      const opened = await initialization;
+      expect(opened.status).toBe('local-attempt-open');
+      if (warmCancellation) {
+        afterJournalWrite = (status) => {
+          if (status === 'prepared') lifetime.abort();
+        };
+        await expect(opened.activate!(Uint8Array.from(recoveryKey), localContext)).resolves.toEqual(
+          { status: 'not-sent' },
+        );
+
+        const controller = new AbortController();
+        let abandonment: Promise<void> | undefined;
+        afterJournalWrite = (status) => {
+          if (status !== 'emission-uncertain') return;
+          if (outcome === 'warm replay abandoned') abandonment = app.abandonLocalAttempt();
+          else controller.abort();
+        };
+        await expect(
+          app.replayActivation({ password, signal: controller.signal }),
+        ).resolves.toEqual({ status: 'not-sent' });
+        await (abandonment ?? app.abandonLocalAttempt());
+        expect(appAdapters.requestWithStatus).not.toHaveBeenCalled();
+        expect(derive).toHaveBeenCalledTimes(4);
+        expect(tracked?.closes).toHaveBeenCalledOnce();
+        const store = await fixture.openExistingStore();
+        try {
+          expect(
+            JSON.parse((await store.getMetadata(initialBootstrapOperationMetadataKey))!).status,
+          ).toBe('emission-uncertain');
+        } finally {
+          await store.close();
+        }
+        return;
+      }
+
+      if (outcome === 'authentication refused') {
+        await expect(opened.activate!(Uint8Array.from(recoveryKey), localContext)).resolves.toEqual(
+          { status: 'activation-auth-refused' },
+        );
+        expect(actor.getSnapshot().session).toEqual({ status: 'validationRequired' });
+        expect(requests).toEqual([
+          '/v1/auth/login/descriptor',
+          '/v1/auth/login',
+          '/v1/session',
+          '/v1/vault/bootstrap',
+        ]);
+        await actor.check();
+        expect(actor.getSnapshot().session).toMatchObject({
+          status: 'active',
+          deviceState: 'pending',
+        });
+        await expect(app.recoverReceipt()).resolves.toEqual({ status: 'receipt-unavailable' });
+        expect(actor.getSnapshot().session).toEqual({ status: 'validationRequired' });
+        expect(requests.slice(4)).toEqual(['/v1/session', '/v1/vault/bootstrap/receipt']);
+        expect(derive).toHaveBeenCalledTimes(3);
+        expect(write).toHaveBeenCalledTimes(2);
+        return;
+      }
+
+      await expect(opened.activate!(Uint8Array.from(recoveryKey), localContext)).resolves.toEqual(
         outcome === 'commit'
           ? { status: 'committed', source: 'server' }
           : { status: 'emission-uncertain' },
       );
-      expect(activateKey).toEqual(new Uint8Array(32));
-      expect(confirmation).toHaveBeenCalledOnce();
-      expect(derive).toHaveBeenCalledTimes(outcome === 'commit' ? 4 : 2);
-      expect(appAdapters.requestWithStatus).toHaveBeenCalledOnce();
-      expect(appAdapters.request).toHaveBeenCalledOnce();
-      expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
+      await expect(
+        opened.activate!(Uint8Array.from(recoveryKey), localContext),
+      ).rejects.toMatchObject({ code: 'ORIGINAL_SESSION_REQUIRED' });
+      await app.abandonLocalAttempt();
 
       if (outcome !== 'commit') {
-        await app.abandonLocalAttempt();
-        expect(closes).toHaveBeenCalledOnce();
-        deviceState = 'authorized';
-        let receiptApp = app;
-        if (restarted) {
-          await app.close();
-          appAdapters.createExpoSessionPersistence.mockReturnValue(createPersistence());
-          receiptApp = createApp();
-          close.push(receiptApp.close);
-        } else {
-          await expect(app.discoverLocalContext()).resolves.toMatchObject({
-            status: 'operation-prepared-or-uncertain',
-          });
-        }
-        expect(closes).toHaveBeenCalledTimes(restarted ? 1 : 2);
-        expect(derive).toHaveBeenCalledTimes(2);
-        const providerCalls = appAdapters.createVaultNativeProvider.mock.calls.length;
-        await expect(receiptApp.recoverReceipt()).resolves.toEqual({
-          status: 'committed',
-          source: 'server',
+        const journal = createPersistence();
+        const restoredSessions = createSessions(journal);
+        const restored = createInitialDeviceApplication({
+          http: appAdapters,
+          sessions: restoredSessions,
+          persistence: journal,
         });
-        expect(appAdapters.openExistingStore).toHaveBeenCalledTimes(restarted ? 2 : 3);
-        expect(closes).toHaveBeenCalledTimes(restarted ? 3 : 4);
-        expect(appAdapters.createVaultNativeProvider).toHaveBeenCalledTimes(providerCalls);
-        expect(derive).toHaveBeenCalledTimes(2);
-        const [activation, receipt] = appAdapters.requestWithStatus.mock.calls;
-        expect(receipt?.[0].path).toMatch(/\/receipt$/u);
-        expect(receipt?.[0].body).toEqual(receiptRequest(activation?.[0].body));
-        expect(appAdapters.request).toHaveBeenCalledTimes(2);
-        expect(appAdapters.requestWithStatus).toHaveBeenCalledTimes(2);
+        close.push(restored.close);
+        await restoredSessions.validateCurrent();
+        const providers = appAdapters.createVaultNativeProvider.mock.calls.length;
+        const replay = outcome === 'cold replay';
+        const recovered = replay
+          ? await restored.replayActivation({ context: localContext, password })
+          : await restored.recoverReceipt(localContext);
+        expect(recovered).toEqual({ status: 'committed', source: 'server' });
+        expect(derive).toHaveBeenCalledTimes(replay ? 4 : 3);
+        expect(appAdapters.openExistingStore).toHaveBeenCalledTimes(2);
+        expect(appAdapters.createVaultNativeProvider).toHaveBeenCalledTimes(
+          providers + (replay ? 1 : 0),
+        );
+        expect(requests.slice(5)).toEqual([
+          '/v1/vault/bootstrap/receipt',
+          ...(replay ? ['/v1/vault/bootstrap'] : []),
+        ]);
+        const [activation, receipt, resent] = appAdapters.requestWithStatus.mock.calls;
+        expect(receipt![0].body).toEqual(receiptRequest(activation![0].body));
+        if (replay) expect(resent![0]).toEqual(activation![0]);
+        return;
       }
 
-      await app.close();
-      expect(closes).toHaveBeenCalledTimes(outcome === 'commit' ? 1 : restarted ? 3 : 4);
-      expect(derive).toHaveBeenCalledTimes(outcome === 'commit' ? 4 : 2);
+      await expect(
+        app.initializeLocal({
+          ...creation,
+          recoveryKey: Uint8Array.from(recoveryKey),
+        }),
+      ).rejects.toMatchObject({ code: 'SESSION_VALIDATION_REQUIRED' });
+      await actor.check();
+      expect(actor.getSnapshot().session).toMatchObject({
+        status: 'active',
+        deviceState: 'authorized',
+        firstDeviceBootstrapEligible: false,
+      });
+      expect(requests).toEqual([
+        '/v1/auth/login/descriptor',
+        '/v1/auth/login',
+        '/v1/session',
+        '/v1/vault/bootstrap',
+        '/v1/session',
+      ]);
+      expect(derive).toHaveBeenCalledTimes(3);
+      expect(read).toHaveBeenCalledTimes(8);
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(tracked?.reads).toHaveBeenCalledTimes(8);
+      expect(tracked?.writes).toHaveBeenCalledTimes(5);
+      expect(tracked?.inspections).toHaveBeenCalledTimes(5);
+      expect(tracked?.inserts).toHaveBeenCalledOnce();
+      expect(tracked?.closes).toHaveBeenCalledOnce();
+      expect(appAdapters.discoverLocalStoreReservation).toHaveBeenCalledOnce();
+      expect(appAdapters.openFreshStore).toHaveBeenCalledOnce();
+      expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
     },
     15_000,
   );
@@ -403,6 +626,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
       appAdapters.request.mockResolvedValue({
         ...identity,
         deviceState: 'authorized',
+        firstDeviceBootstrapEligible: true,
         credentialRevision: '17',
         credentialDescriptor: descriptor,
       });
@@ -426,9 +650,11 @@ describe('initial device façade and receipts with SQLCipher', () => {
         committedReceipt(request.body),
       );
       const app = createInitialDeviceApplication({
-        origin: 'https://api.fixture.invalid',
-        timeoutMs: 1_000,
-        maxResponseBytes: 131_072,
+        ...createExpoSessionWorkflow({
+          origin: 'https://api.fixture.invalid',
+          timeoutMs: 1_000,
+          maxResponseBytes: 131_072,
+        }),
         recoveryBackupConfirmation: { confirmRecoveryBackup: async () => null },
       });
 
@@ -442,7 +668,11 @@ describe('initial device façade and receipts with SQLCipher', () => {
       expect(appAdapters.request).toHaveBeenCalledOnce();
       expect(appAdapters.requestWithStatus).toHaveBeenCalledTimes(failOnClose === 1 ? 0 : 1);
 
-      await expect(app.login({ email: 'user@example.com', password })).rejects.toMatchObject({
+      await expect(
+        app.runWithoutLocalAttempt(async () => {
+          throw new Error('must not dispatch');
+        }),
+      ).rejects.toMatchObject({
         code: 'INITIAL_DEVICE_STORE_CLOSE_FAILED',
       });
       await expect(app.discoverLocalContext()).rejects.toMatchObject({
@@ -451,8 +681,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
       await expect(
         app.initializeLocal({
           context: { ...bootstrapContext },
-          mode: 'create',
-          password,
+          mode: 'resume-recovery',
           recoveryKey: new Uint8Array(32).fill(12),
         }),
       ).rejects.toMatchObject({ code: 'INITIAL_DEVICE_STORE_CLOSE_FAILED' });
@@ -701,6 +930,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
     expect(argon2.derive).toHaveBeenCalledTimes(1);
 
     const sent: unknown[] = [];
+    let receiptKnown = false;
     await expect(
       ready.bootstrap.verifyActivationPassword({
         account: context.account,
@@ -717,6 +947,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
         throw new ApplicationHttpError('timeout');
       }
       expect(cold.closes).toBe(cold.opens);
+      if (!receiptKnown) return { status: 202, body: { transportVersion: 1, status: 'unknown' } };
       return committedReceipt(input.body);
     });
     const input = {
@@ -752,9 +983,10 @@ describe('initial device façade and receipts with SQLCipher', () => {
     await expect(workflow.replayActivation({ ...input, password })).resolves.toEqual({
       status: 'emission-uncertain',
     });
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(3);
     expect(argon2.derive).toHaveBeenCalledTimes(5);
     expect(warm).toEqual({ opens: 1, closes: 0, reads: beforeActivation.reads + 5, writes: 2 });
+    receiptKnown = true;
     await ready.close();
     expect(warm.closes).toBe(1);
 
@@ -772,17 +1004,18 @@ describe('initial device façade and receipts with SQLCipher', () => {
       source: 'server',
     });
     expect(cold).toEqual({ opens: 2, closes: 2, reads: 2, writes: 1 });
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(4);
     const original = vaultBootstrapSchema.parse(sent[0]);
     expect(original.descriptor).toEqual(descriptor);
-    expect(sent[1]).toEqual(original);
-    expect(sent[2]).toEqual(receiptRequest(original));
+    expect(sent[1]).toEqual(receiptRequest(original));
+    expect(sent[2]).toEqual(original);
+    expect(sent[3]).toEqual(receiptRequest(original));
     await expect(workflow.recoverReceipt(coldInput)).resolves.toEqual({
       status: 'committed',
       source: 'local-journal',
     });
     expect(cold).toEqual({ opens: 3, closes: 3, reads: 3, writes: 1 });
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(4);
     expect(argon2.derive).toHaveBeenCalledTimes(5);
   }, 15000);
 

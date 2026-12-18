@@ -9,6 +9,7 @@ import type { HttpConfig } from './config.js';
 import { DatabaseModule } from './shared/database/database.module.js';
 import { HttpInputGuard } from './shared/http/http-input.guard.js';
 import { jsonBodyPolicy, noInputPolicy } from './shared/http/http-policy.js';
+import { canStartFirstDeviceBootstrap } from './vault/bootstrap/bootstrap-eligibility.js';
 import { VaultModule } from './vault/vault.module.js';
 
 @Controller('health/live')
@@ -35,7 +36,11 @@ export class AppModule implements NestModule {
       module: AppModule,
       imports: [
         databaseModule,
-        SessionModule.register(databaseModule, config.login?.hmacKey),
+        SessionModule.register(
+          databaseModule,
+          config.login?.hmacKey,
+          config.bootstrap ? canStartFirstDeviceBootstrap : undefined,
+        ),
         LoginModule.register(databaseModule, config.login),
         RegistrationModule.register(databaseModule, config.registration),
         VaultModule.register(databaseModule, config.bootstrap),

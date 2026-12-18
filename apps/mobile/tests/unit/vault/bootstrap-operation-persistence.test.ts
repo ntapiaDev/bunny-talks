@@ -16,6 +16,7 @@ const session = {
   deviceId: context.device,
   deviceState: 'pending' as const,
   expiresAt: '2026-12-16T12:00:00.000Z',
+  firstDeviceBootstrapEligible: true,
   credentialRevision: '17',
   credentialDescriptor: {
     version: 1,

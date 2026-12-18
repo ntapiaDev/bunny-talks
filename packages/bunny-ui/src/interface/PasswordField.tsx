@@ -8,7 +8,7 @@ type PasswordFieldProps = Omit<
   TextFieldProps,
   'secureTextEntry' | 'accessory' | 'autoComplete' | 'autoCapitalize' | 'autoCorrect' | 'inputMode'
 > & {
-  autoComplete: 'current-password' | 'new-password';
+  autoComplete: 'current-password' | 'new-password' | 'off';
   showLabel: string;
   hideLabel: string;
 };

@@ -129,7 +129,7 @@ export default function InitialDeviceQualificationApp(props: {
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') {
-        application?.cancelPasswordCheck();
+        application?.discardSensitiveInput();
         setPasswordWarning(undefined);
         dispatch({ type: 'clear-secrets' });
       }
@@ -137,7 +137,7 @@ export default function InitialDeviceQualificationApp(props: {
     if (AppState.currentState !== 'active') dispatch({ type: 'clear-secrets' });
     return () => {
       subscription.remove();
-      application?.cancelPasswordCheck();
+      application?.discardSensitiveInput();
     };
   }, [application]);
 
@@ -237,12 +237,9 @@ export default function InitialDeviceQualificationApp(props: {
         throw Object.assign(new Error(), { code: 'QUALIFICATION_RECOVERY_KEY_REQUIRED' });
       }
       const operation = application!.initializeLocal(
-        {
-          context,
-          mode,
-          password: form.password,
-          ...(recoveryKey ? { recoveryKey } : {}),
-        },
+        mode === 'resume-password'
+          ? { context, mode, password: form.password }
+          : { context, mode, recoveryKey: recoveryKey! },
         observe,
       );
       if (mode === 'resume-recovery' || (mode === 'create' && !form.generatedKeyVisible)) {
@@ -553,7 +550,7 @@ export default function InitialDeviceQualificationApp(props: {
         <TextInput
           onChangeText={(value) => dispatch({ type: 'password', value })}
           testID="activation-password"
-          placeholder="Mot de passe de la session / activation"
+          placeholder="Mot de passe pour la reprise ou le rejeu"
           editable={!disableActions}
           secureTextEntry
           style={styles.input}

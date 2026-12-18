@@ -145,12 +145,12 @@ export async function runInitialization(phase: unknown) {
       const key = hexToBytes(recoveryKey);
       try {
         await expectRefusal(
-          () => app.initializeLocal({ mode: 'create', context, password, recoveryKey: key }),
-          'LOCAL_CONTEXT_ALREADY_EXISTS',
+          () => app.initializeLocal({ mode: 'create', context, recoveryKey: key }),
+          'ORIGINAL_SESSION_REQUIRED',
         );
         await expectRefusal(
           () => app.initializeLocal({ mode: 'resume-password', context, password }),
-          'LOCAL_CONTEXT_NOT_REOPENABLE',
+          'UNAVAILABLE',
         );
         await expectRefusal(() => app.recoverReceipt(), 'LOCAL_CONTEXT_REQUIRED');
       } finally {
@@ -164,12 +164,12 @@ export async function runInitialization(phase: unknown) {
         discovery.status === 'operation-prepared-or-uncertain',
         'journal-not-recoverable',
       );
-      const server = await app.recoverReceipt();
+      const server = await app.recoverReceipt(discovery.context);
       requireCheck(
         server.status === 'committed' && server.source === 'server',
         'server-receipt-mismatch',
       );
-      const local = await app.recoverReceipt();
+      const local = await app.recoverReceipt(discovery.context);
       requireCheck(
         local.status === 'committed' && local.source === 'local-journal',
         'local-receipt-mismatch',
@@ -223,14 +223,13 @@ export async function runInitialization(phase: unknown) {
           await app.initializeLocal({
             mode: 'create',
             context,
-            password,
             recoveryKey: Uint8Array.from(key),
           });
           const release = host.registerConfirmationPresenter((input) =>
             confirmFromRunner(input, backupDigest),
           );
           try {
-            const result = await app.activate({ password, recoveryKey: Uint8Array.from(key) });
+            const result = await app.activate({ recoveryKey: Uint8Array.from(key) });
             if (result.status === 'emission-uncertain') return;
             throw new Error(`activation-settled-${result.status}`);
           } finally {

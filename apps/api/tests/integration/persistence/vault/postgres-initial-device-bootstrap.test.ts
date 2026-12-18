@@ -12,6 +12,7 @@ import * as passwords from '../../../../src/auth/password-verifier.js';
 import { withSessionAccountLock } from '../../../../src/auth/sessions/postgres-session-lock.js';
 import { PostgresSessionRepository } from '../../../../src/auth/sessions/postgres-session-repository.js';
 import { VerifiedLogin } from '../../../../src/auth/verified-login.js';
+import { canStartFirstDeviceBootstrap } from '../../../../src/vault/bootstrap/bootstrap-eligibility.js';
 import { PostgresInitialDeviceBootstrap } from '../../../../src/vault/bootstrap/postgres-initial-device-bootstrap.js';
 import { PostgresVaultRepository } from '../../../../src/vault/postgres-vault-repository.js';
 import { publicationDigest } from '../../../../src/vault/publication-digest.js';
@@ -254,6 +255,10 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     const before = await snapshot(f.account);
     expect(before.registration?.bootstrapSessionId).toBeNull();
     expect((await sessions.read(f.session.token)).deviceState).toBe('pending');
+    const eligible = (deviceId: string) =>
+      canStartFirstDeviceBootstrap(client, { accountId: f.account, deviceId });
+    await expect(eligible(f.session.session.deviceId)).resolves.toBe(true);
+    await expect(eligible((await sessions.read(other.token)).deviceId)).resolves.toBe(false);
     const result = await f.activate();
     expect(result).toMatchObject({
       status: 'committed',
@@ -276,6 +281,7 @@ describe('first-device bootstrap on real PostgreSQL 18.7', () => {
     ]);
     expect(after.receipts[0]!.status).toBe('COMMITTED');
     expect((await sessions.read(f.session.token)).deviceState).toBe('authorized');
+    await expect(eligible(f.session.session.deviceId)).resolves.toBe(false);
     expect((await sessions.read(other.token)).deviceState).toBe('pending');
     expect(after.vault?.activePublicationId).toBe(after.publications[0]!.id);
   });

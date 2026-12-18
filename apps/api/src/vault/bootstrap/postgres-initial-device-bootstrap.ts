@@ -16,6 +16,7 @@ import {
 } from '../../auth/sessions/session-token.js';
 import type { PostgresVaultRepository } from '../postgres-vault-repository.js';
 import { VaultRepositoryError } from '../vault-repository-error.js';
+import { readBootstrapHistory } from './bootstrap-eligibility.js';
 import { InitialBootstrapError } from './initial-bootstrap-error.js';
 import type { PostgresBootstrapLimits } from './postgres-bootstrap-limits.js';
 
@@ -298,17 +299,8 @@ export class PostgresInitialDeviceBootstrap {
   }
 
   private async requireNeverInitialized(tx: Prisma.TransactionClient, accountId: string) {
-    const success = await tx.initialBootstrapOperation.findFirst({
-      where: { accountId, operation: { status: 'COMMITTED' } },
-    });
-    if (success) throw new InitialBootstrapError('NOT_ELIGIBLE');
-    // Check durable history, not just the current number of authorized devices.
-    if (
-      (await tx.vaultState.findUnique({ where: { accountId } })) ||
-      (await tx.vaultPublication.findFirst({ where: { accountId } })) ||
-      (await tx.vaultOperation.findFirst({ where: { accountId, status: 'COMMITTED' } })) ||
-      (await tx.device.findFirst({ where: { accountId, authorizedAt: { not: null } } }))
-    )
-      throw new InitialBootstrapError('HISTORICAL_STATE');
+    const { committed, historical } = await readBootstrapHistory(tx, accountId);
+    if (committed) throw new InitialBootstrapError('NOT_ELIGIBLE');
+    if (historical) throw new InitialBootstrapError('HISTORICAL_STATE');
   }
 }

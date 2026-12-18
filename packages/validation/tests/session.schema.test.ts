@@ -24,9 +24,15 @@ describe('shared login and session response contracts', () => {
   it('preserves a large PostgreSQL credential revision as a canonical decimal string', () => {
     const credentialRevision = '9007199254740993';
     expect(
-      sessionDtoSchema.parse({ ...session, credentialRevision, credentialDescriptor }),
+      sessionDtoSchema.parse({
+        ...session,
+        firstDeviceBootstrapEligible: true,
+        credentialRevision,
+        credentialDescriptor,
+      }),
     ).toEqual({
       ...session,
+      firstDeviceBootstrapEligible: true,
       credentialRevision,
       credentialDescriptor,
     });
@@ -36,19 +42,42 @@ describe('shared login and session response contracts', () => {
     'rejects invalid or lossy credential revisions %#',
     (credentialRevision) => {
       expect(
-        sessionDtoSchema.safeParse({ ...session, credentialRevision, credentialDescriptor })
-          .success,
+        sessionDtoSchema.safeParse({
+          ...session,
+          firstDeviceBootstrapEligible: true,
+          credentialRevision,
+          credentialDescriptor,
+        }).success,
       ).toBe(false);
     },
   );
 
-  it('requires the current credential descriptor in the session snapshot', () => {
-    expect(sessionDtoSchema.safeParse({ ...session, credentialRevision: '1' }).success).toBe(false);
+  it('requires the current descriptor and an explicit bootstrap projection in the session snapshot', () => {
+    expect(
+      sessionDtoSchema.safeParse({
+        ...session,
+        credentialRevision: '1',
+        firstDeviceBootstrapEligible: false,
+      }).success,
+    ).toBe(false);
+    expect(
+      sessionDtoSchema.safeParse({
+        ...session,
+        credentialRevision: '1',
+        credentialDescriptor,
+      }).success,
+    ).toBe(false);
   });
 
   it('requires the strict public issuance receipt shape', () => {
     const receipt = { operationId: session.deviceId, generation: 1, session };
     expect(sessionIssueReceiptSchema.parse(receipt)).toEqual(receipt);
+    expect(
+      sessionIssueReceiptSchema.safeParse({
+        ...receipt,
+        session: { ...session, firstDeviceBootstrapEligible: true },
+      }).success,
+    ).toBe(false);
     expect(
       sessionIssueReceiptSchema.safeParse({ ...receipt, sessionToken: 'fixture' }).success,
     ).toBe(false);

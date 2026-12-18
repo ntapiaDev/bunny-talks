@@ -43,6 +43,7 @@ export type OperationJournalDiscovery =
   | {
       readonly status: 'operation-prepared-or-uncertain';
       readonly context: BootstrapStoreContext;
+      readonly replayOnThisSession: boolean;
     }
   | { readonly status: 'terminal-historical'; readonly context: BootstrapStoreContext }
   | { readonly status: 'partial' }
@@ -99,8 +100,14 @@ export function classifyOperationJournal(
   const record = receiptRecord(fields, raw, context);
   if (!record) return { status: 'divergent' };
   const { status } = record;
+  if (status === 'prepared' && record.sessionId !== sessionId)
+    return { status: 'ready-without-operation', context: storeContext };
   return status === 'prepared' || status === 'emission-uncertain' || status === 'unknown'
-    ? { status: 'operation-prepared-or-uncertain', context: storeContext }
+    ? {
+        status: 'operation-prepared-or-uncertain',
+        context: storeContext,
+        replayOnThisSession: record.sessionId === sessionId,
+      }
     : { status: 'terminal-historical', context: storeContext };
 }
 

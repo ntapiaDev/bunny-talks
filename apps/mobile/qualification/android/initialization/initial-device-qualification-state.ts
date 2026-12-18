@@ -1,9 +1,6 @@
-import type {
-  createInitialDeviceApplication,
-  LocalBootstrapDiscovery,
-} from '../../../src/vault/bootstrap/initial-device-application';
+import type { LocalBootstrapDiscovery } from '../../../src/vault/bootstrap/initial-device-application';
+import type { InitialDeviceQualificationApplication as Application } from '../../initialization/initial-device-qualification-host';
 
-type Application = ReturnType<typeof createInitialDeviceApplication>;
 type SessionResult = Awaited<ReturnType<Application['validateOriginalSession']>>;
 type LoginResult = Awaited<ReturnType<Application['login']>>;
 type QualificationSessionStatus =

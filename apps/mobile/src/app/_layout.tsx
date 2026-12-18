@@ -2,7 +2,10 @@ import { Slot } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
-import { authentication } from '../auth/product-authentication';
+import {
+  resumeProductAuthentication,
+  suspendProductAuthentication,
+} from '../auth/product-authentication';
 import {
   initializeLocalization,
   refreshSystemLanguage,
@@ -22,13 +25,20 @@ export default function RootLayout() {
   initializeLocalization();
   useEffect(() => {
     const stopLanguage = watchApplicationLanguage();
+    if (AppState.currentState === 'background' || AppState.currentState === 'inactive')
+      suspendProductAuthentication();
+    else resumeProductAuthentication();
     const lifecycle = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
+      if (state !== 'active') {
+        suspendProductAuthentication();
+        return;
+      }
       refreshSystemLanguage();
-      authentication.reconcileOnForeground();
+      resumeProductAuthentication();
     });
     return () => {
       lifecycle.remove();
+      suspendProductAuthentication();
       stopLanguage();
     };
   }, []);

@@ -134,6 +134,7 @@ describe('HTTP components (isolated, without authentication claims)', () => {
       deviceId: 'device',
       deviceState: 'pending',
       expiresAt: date.toISOString(),
+      firstDeviceBootstrapEligible: false,
       credentialRevision: '9007199254740993',
       credentialDescriptor,
     });

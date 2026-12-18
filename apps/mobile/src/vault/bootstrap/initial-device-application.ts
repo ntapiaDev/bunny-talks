@@ -1,37 +1,28 @@
 import * as Crypto from 'expo-crypto';
-import { createPasswordCheck } from '../../auth/password-check.js';
-import type {
-  RegistrationCompleteInput,
-  RegistrationRequestInput,
-  RegistrationRetryInput,
-} from '../../auth/registration-workflow.js';
-import { createExpoSessionWorkflow } from '../../auth/sessions/expo-session-workflow.js';
-import type { SessionValidationStep } from '../../auth/sessions/session-workflow.js';
-import { SessionValidationProgress } from '../../auth/sessions/session-workflow.js';
-import {
-  createMobileApplicationHttpClient,
-  mobilePasswordRange,
-} from '../../shared/http/http-composition.js';
+import type { SessionDto } from '@bunny-talks/contracts';
+import type { createExpoSessionWorkflow } from '../../auth/sessions/expo-session-workflow';
+import type { SessionValidationStep, VerifiedLogin } from '../../auth/sessions/session-workflow';
+import { SessionValidationProgress } from '../../auth/sessions/session-workflow';
 import type {
   InitialBootstrapContext,
   OperationJournalDiscovery,
-} from './bootstrap-operation-record.js';
-import { classifyOperationJournal } from './bootstrap-operation-record.js';
-import type { BootstrapStoreContext } from './bootstrap-store-context.js';
+} from './bootstrap-operation-record';
+import { classifyOperationJournal } from './bootstrap-operation-record';
+import type { BootstrapStoreContext } from './bootstrap-store-context';
 import type {
   RecoveryBackupConfirmation,
   RecoveryBackupConfirmationCapability,
-} from './initial-device-bootstrap.js';
-import type { createInitialDeviceBootstrapWorkflow } from './initial-device-bootstrap-workflow.js';
+} from './initial-device-bootstrap';
+import type { createInitialDeviceBootstrapWorkflow } from './initial-device-bootstrap-workflow';
 import type {
   LocalBootstrapAttempt,
   LocalBootstrapHandle,
   LocalBootstrapRequest,
   OpenLocalBootstrap,
-} from './local-bootstrap-capabilities.js';
-import { InitialDeviceStoreCloseError, LocalStoreCloseError } from './local-store-close-error.js';
+} from './local-bootstrap-capabilities';
+import { InitialDeviceStoreCloseError, LocalStoreCloseError } from './local-store-close-error';
 
-type ApplicationHttp = ReturnType<typeof createMobileApplicationHttpClient>;
+type ExpoSessionWorkflow = ReturnType<typeof createExpoSessionWorkflow>;
 type BootstrapWorkflow = ReturnType<typeof createInitialDeviceBootstrapWorkflow>;
 
 export type CancellableRecoveryConfirmation = {
@@ -50,11 +41,8 @@ export type LocalBootstrapDiscovery =
   | { readonly status: 'unavailable' };
 
 export type InitialDeviceProgress =
-  | {
-      readonly step: 'session-validation' | 'session-revalidation';
-      readonly sessionStep: SessionValidationStep | undefined;
-    }
-  | { readonly step: 'reservation' | 'dependencies' | 'local-crypto' };
+  | { readonly step: 'session-validation'; readonly sessionStep: SessionValidationStep }
+  | { readonly step: 'dependencies' | 'local-crypto' };
 
 export type InitialDeviceProgressObserver = (
   progress: InitialDeviceProgress,
@@ -69,11 +57,34 @@ function reportProgress(observe: InitialDeviceProgressObserver, progress: Initia
   }
 }
 
+export type LocalInitializationInput = {
+  readonly context: BootstrapStoreContext;
+  readonly signal?: AbortSignal;
+} & (
+  | {
+      readonly mode: 'create';
+      readonly verifiedLogin: VerifiedLogin;
+      readonly recoveryKey: Uint8Array;
+      readonly password?: never;
+    }
+  | {
+      readonly mode: 'resume-password';
+      readonly password: string;
+      readonly recoveryKey?: never;
+    }
+  | {
+      readonly mode: 'resume-recovery';
+      readonly recoveryKey: Uint8Array;
+      readonly password?: never;
+    }
+);
+
 type AttemptOwner = {
   readonly controller: AbortController;
   local: LocalBootstrapHandle | undefined;
   sessionId: string | undefined;
   cleanup: Promise<void> | undefined;
+  discardVerifiedPassword?: () => void;
 };
 
 function codedError(code: string) {
@@ -82,15 +93,12 @@ function codedError(code: string) {
 
 /** App-scoped composition. Bearers, SDK clients and journal mutation capabilities stay private. */
 export function createInitialDeviceApplication(config: {
-  readonly origin: string;
-  readonly timeoutMs: number;
-  readonly maxResponseBytes: number;
-  /** Must be backed by an explicit, cancellable user confirmation in the host flow. */
-  readonly recoveryBackupConfirmation: CancellableRecoveryConfirmation;
+  readonly http: Pick<ExpoSessionWorkflow['http'], 'requestWithStatus'>;
+  readonly sessions: Pick<ExpoSessionWorkflow['sessions'], 'bootstrapSession' | 'validateCurrent'>;
+  readonly persistence: Pick<ExpoSessionWorkflow['persistence'], 'read'>;
+  readonly recoveryBackupConfirmation?: CancellableRecoveryConfirmation;
 }) {
-  const http: ApplicationHttp = createMobileApplicationHttpClient(config);
-  const passwordCheck = createPasswordCheck(mobilePasswordRange, { checkOnDemand: false });
-  const { sessions, persistence } = createExpoSessionWorkflow(config.origin, http.request);
+  const { http, sessions, persistence } = config;
   let owner: AttemptOwner | undefined;
   let localInitializer: Promise<OpenLocalBootstrap> | undefined;
   let bootstrapWorkflow: Promise<BootstrapWorkflow> | undefined;
@@ -135,22 +143,23 @@ export function createInitialDeviceApplication(config: {
     return operation;
   };
 
-  // Install Expo's CSPRNG before loading the crypto runtime.
-  const loadBootstrapRuntime = async () => {
-    await import('../../shared/crypto/random-provider.js');
-    return import('./expo-bootstrap-runtime.js');
-  };
+  const loadBootstrapRuntime = () => import('./expo-bootstrap-runtime');
 
   const loadBootstrapWorkflow = async () => {
     bootstrapWorkflow ??= Promise.all([
       loadBootstrapRuntime(),
-      import('./initial-device-bootstrap-workflow.js'),
+      import('./initial-device-bootstrap-workflow'),
     ]).then(([runtime, { createInitialDeviceBootstrapWorkflow }]) =>
       createInitialDeviceBootstrapWorkflow({
         http: { requestWithStatus: (input) => http.requestWithStatus(input) },
         randomUuid: () => Crypto.randomUUID(),
         session: sessions.bootstrapSession,
-        recoveryBackupConfirmation,
+        recoveryBackupConfirmation: {
+          confirmRecoveryBackup: (input) =>
+            owner?.local
+              ? recoveryConfirmation(owner.controller.signal).confirmRecoveryBackup(input)
+              : Promise.resolve(null),
+        },
         recognizesLocalCapability: runtime.isOwnedBootstrapCapability,
       }),
     );
@@ -163,8 +172,8 @@ export function createInitialDeviceApplication(config: {
   };
 
   const loadLocalInitializer = () => {
-    localInitializer ??= Promise.all([loadBootstrapRuntime(), loadBootstrapWorkflow()])
-      .then(([runtime]) => runtime.createLocalBootstrapInitializer())
+    localInitializer ??= loadBootstrapRuntime()
+      .then((runtime) => runtime.createLocalBootstrapInitializer())
       .catch((error: unknown) => {
         localInitializer = undefined;
         throw error;
@@ -172,12 +181,12 @@ export function createInitialDeviceApplication(config: {
     return localInitializer;
   };
 
-  const readReservationForSession = async (
-    session: { readonly accountId: string; readonly deviceId: string },
-    requireCurrent: () => void,
-  ) => {
-    const adapter = await import('./expo-local-store.js').catch(() => undefined);
-    requireCurrent();
+  const readReservationForSession = async (session: {
+    readonly accountId: string;
+    readonly deviceId: string;
+  }) => {
+    const adapter = await import('./expo-local-store').catch(() => undefined);
+    requireOpen();
     return (
       adapter?.discoverLocalStoreReservation(session.accountId, session.deviceId) ?? {
         status: 'unavailable' as const,
@@ -190,7 +199,7 @@ export function createInitialDeviceApplication(config: {
     readonly deviceId: string;
     readonly sessionId: string;
   }): Promise<LocalBootstrapDiscovery> => {
-    const reservation = await readReservationForSession(session, requireOpen);
+    const reservation = await readReservationForSession(session);
     if (reservation.status !== 'reserved') return reservation;
     requireOpen();
     const runtime = await loadBootstrapRuntime().catch(() => undefined);
@@ -220,8 +229,10 @@ export function createInitialDeviceApplication(config: {
       owned: {
         readonly context: InitialBootstrapContext;
         readonly local: LocalBootstrapAttempt;
+        readonly signal: AbortSignal;
       },
     ) => Promise<T>,
+    callerSignal?: AbortSignal,
   ): Promise<T> => {
     requireIdle();
     const attempt = owner;
@@ -232,36 +243,55 @@ export function createInitialDeviceApplication(config: {
       context: { ...attempt.local.bootstrap.context, sessionId: attempt.sessionId },
       local: attempt.local.bootstrap,
     };
-    return runOperation(() => {
+    return runOperation(async () => {
       requireNotAborted(attempt);
-      return loadBootstrapWorkflow().then((bootstrap) => work(bootstrap, owned));
+      const bootstrap = await loadBootstrapWorkflow();
+      const ownerSignal = attempt.controller.signal;
+      if (!callerSignal) return work(bootstrap, { ...owned, signal: ownerSignal });
+
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      if (callerSignal.aborted || ownerSignal.aborted) cancel();
+      else {
+        callerSignal.addEventListener('abort', cancel, { once: true });
+        ownerSignal.addEventListener('abort', cancel, { once: true });
+      }
+      try {
+        return await work(bootstrap, { ...owned, signal: controller.signal });
+      } finally {
+        callerSignal.removeEventListener('abort', cancel);
+        ownerSignal.removeEventListener('abort', cancel);
+      }
     });
   };
 
-  const recoveryBackupConfirmation: RecoveryBackupConfirmationCapability = {
-    async confirmRecoveryBackup(input) {
-      const attempt = owner;
-      if (!attempt?.local || attempt.controller.signal.aborted) return null;
-      const signal = attempt.controller.signal;
-      return new Promise((resolve) => {
-        let settled = false;
-        const finish = (confirmation: RecoveryBackupConfirmation | null) => {
-          if (settled) return;
-          settled = true;
-          signal.removeEventListener('abort', cancel);
-          resolve(signal.aborted ? null : confirmation);
-        };
-        const cancel = () => finish(null);
-        signal.addEventListener('abort', cancel, { once: true });
-        void Promise.resolve()
-          .then(() => {
-            if (signal.aborted) return null;
-            return config.recoveryBackupConfirmation.confirmRecoveryBackup({ ...input, signal });
-          })
-          .then(finish, () => finish(null));
-      });
-    },
-  };
+  function recoveryConfirmation(signal: AbortSignal): RecoveryBackupConfirmationCapability {
+    return {
+      async confirmRecoveryBackup(input) {
+        if (signal.aborted) return null;
+        return new Promise((resolve) => {
+          let settled = false;
+          const finish = (confirmation: RecoveryBackupConfirmation | null) => {
+            if (settled) return;
+            settled = true;
+            signal.removeEventListener('abort', cancel);
+            resolve(signal.aborted ? null : confirmation);
+          };
+          const cancel = () => finish(null);
+          signal.addEventListener('abort', cancel, { once: true });
+          void Promise.resolve()
+            .then(() => {
+              if (signal.aborted) return null;
+              return config.recoveryBackupConfirmation?.confirmRecoveryBackup({ ...input, signal });
+            })
+            .then(
+              (value) => finish(value ?? null),
+              () => finish(null),
+            );
+        });
+      },
+    };
+  }
 
   const abandonLocalAttempt = (): Promise<void> => {
     const attempt = owner;
@@ -280,61 +310,80 @@ export function createInitialDeviceApplication(config: {
       owner = undefined;
     });
     attempt.controller.abort();
+    attempt.discardVerifiedPassword?.();
     return attempt.cleanup;
   };
 
-  function verifyEmail(
-    work: () =>
-      | ReturnType<typeof sessions.readRegistrationReceipt>
-      | ReturnType<typeof sessions.completeRegistration>,
-  ) {
-    if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
-    return runOperation(async () => {
-      const result = await work();
-      if (result.status !== 'missing') passwordCheck.cancel();
-      return { status: result.status };
+  async function coldOperation(context: BootstrapStoreContext) {
+    const sessionId = await sessions.bootstrapSession.withValidatedSession(async ({ session }) => {
+      if (session.accountId !== context.account || session.deviceId !== context.device)
+        throw codedError('ORIGINAL_SESSION_REQUIRED');
+      return session.sessionId;
     });
+    const [runtime, workflow] = await Promise.all([
+      loadBootstrapRuntime(),
+      loadBootstrapWorkflow(),
+    ]);
+    requireOpen();
+    return {
+      workflow,
+      context: { ...context, sessionId },
+      local: runtime.openExistingBootstrapMetadata(context),
+    };
+  }
+
+  /** Takes ownership of recoveryKey at invocation, including when the activation is refused. */
+  async function activate(
+    input: {
+      readonly password: string;
+      readonly recoveryKey: Uint8Array;
+      readonly confirmedContext?: BootstrapStoreContext;
+      readonly signal?: AbortSignal;
+    },
+    verifiedAttempt?: AttemptOwner,
+  ) {
+    const recoveryKey = input?.recoveryKey;
+    let transferredKey: Uint8Array | undefined = recoveryKey;
+    try {
+      if (owner?.discardVerifiedPassword && owner !== verifiedAttempt)
+        throw codedError('ORIGINAL_SESSION_REQUIRED');
+      const { password, signal } = input;
+      const confirmedContext = input.confirmedContext && { ...input.confirmedContext };
+      return await withAttempt((bootstrap, owned) => {
+        const operation = bootstrap.activate({
+          ...owned,
+          password,
+          recoveryKey,
+          ...(confirmedContext && {
+            confirmation: {
+              async confirmRecoveryBackup(binding) {
+                if (
+                  owned.signal.aborted ||
+                  confirmedContext.device !== owned.context.device ||
+                  confirmedContext.account !== binding.account ||
+                  confirmedContext.vaultId !== binding.vaultId
+                )
+                  return null;
+                return { ...binding, kind: 'user-confirmed-independent-recovery-backup' };
+              },
+            },
+          }),
+          ...(!confirmedContext && signal && { confirmation: recoveryConfirmation(owned.signal) }),
+        });
+        // The workflow takes its working copy synchronously before its first await.
+        if (recoveryKey instanceof Uint8Array) recoveryKey.fill(0);
+        transferredKey = undefined;
+        return operation;
+      }, signal);
+    } finally {
+      if (transferredKey instanceof Uint8Array) transferredKey.fill(0);
+    }
   }
 
   return {
-    checkNewPassword(password: string) {
-      requireOpen();
-      return passwordCheck.check(password);
-    },
-    confirmNewPassword(password: string) {
-      requireOpen();
-      return passwordCheck.confirm(password);
-    },
-    cancelPasswordCheck: passwordCheck.cancel,
-    async requestEmailVerification(input: RegistrationRequestInput) {
+    async runWithoutLocalAttempt<T>(work: () => Promise<T>) {
       if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
-      return runOperation(async () => {
-        const { status } = await sessions.requestRegistration(input);
-        return { status };
-      });
-    },
-
-    async completeEmailVerification(input: RegistrationCompleteInput) {
-      return verifyEmail(() => sessions.completeRegistration(input, passwordCheck));
-    },
-
-    async retryEmailVerification(input: RegistrationRetryInput) {
-      return verifyEmail(() => sessions.retryRegistration(input, passwordCheck));
-    },
-
-    async readEmailVerificationReceipt(token: string) {
-      return verifyEmail(() => sessions.readRegistrationReceipt({ token }));
-    },
-
-    async login(input: unknown) {
-      requireIdle();
-      if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
-      // Preserve the strict login schema's unknown fields until the session workflow validates.
-      const credentials =
-        input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
-      // Enumerable getters can reenter the façade while the input is copied.
-      if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
-      return runOperation(() => sessions.login(credentials));
+      return runOperation(work);
     },
 
     async validateOriginalSession(observe?: InitialDeviceProgressObserver) {
@@ -350,7 +399,7 @@ export function createInitialDeviceApplication(config: {
             validated.session.deviceId !== context.device ||
             validated.session.sessionId !== attempt.sessionId
           ) {
-            if (progress) SessionValidationProgress.record(progress, 'session-dto');
+            SessionValidationProgress.record(progress, 'session-dto');
             throw codedError('ORIGINAL_SESSION_REQUIRED');
           }
         }
@@ -362,6 +411,16 @@ export function createInitialDeviceApplication(config: {
           reportProgress(observe, { step: 'session-validation', sessionStep: progress.step });
         }
       });
+    },
+
+    inspectCurrentDevice() {
+      return runOperation(() =>
+        sessions.bootstrapSession.withValidatedSession(async ({ session }) => ({
+          accountId: session.accountId,
+          deviceId: session.deviceId,
+          local: await discoverForSession(session),
+        })),
+      );
     },
 
     async discoverLocalContext(): Promise<LocalBootstrapDiscovery> {
@@ -382,7 +441,6 @@ export function createInitialDeviceApplication(config: {
               : { status: 'unavailable' };
           }
         }
-        requireOpen();
         let persisted;
         try {
           persisted = await persistence.read();
@@ -400,32 +458,27 @@ export function createInitialDeviceApplication(config: {
 
     /** Takes ownership of recoveryKey at invocation. The caller must stop using its bytes and aliases. */
     async initializeLocal(
-      input: {
-        readonly context: BootstrapStoreContext;
-        readonly mode: 'create' | 'resume-password' | 'resume-recovery';
-        readonly password: string;
-        readonly recoveryKey?: Uint8Array;
-      },
+      input: LocalInitializationInput,
       observe?: InitialDeviceProgressObserver,
     ) {
       let key = input?.recoveryKey;
-      const progress = observe ? new SessionValidationProgress() : undefined;
-      let step:
-        'session-revalidation' | 'reservation' | 'dependencies' | 'local-crypto' | undefined;
+      let step: 'dependencies' | 'local-crypto' | undefined;
       try {
         requireIdle();
         const source = input?.context;
         const mode = input?.mode;
-        const password = input?.password;
         if (
           !source ||
           (mode !== 'create' && mode !== 'resume-password' && mode !== 'resume-recovery') ||
-          typeof password !== 'string' ||
+          (mode === 'resume-password'
+            ? typeof input.password !== 'string'
+            : input.password !== undefined) ||
           (mode !== 'resume-password' && (!(key instanceof Uint8Array) || key.byteLength !== 32))
-        ) {
+        )
           throw codedError('INVALID_LOCAL_INITIALIZATION_INPUT');
-        }
         const context = { account: source.account, device: source.device, vaultId: source.vaultId };
+        const { signal, password } = input;
+        const proof = input.mode === 'create' ? input.verifiedLogin : undefined;
 
         if (owner) throw codedError('INITIAL_DEVICE_OPERATION_BUSY');
         const attempt: AttemptOwner = {
@@ -434,71 +487,90 @@ export function createInitialDeviceApplication(config: {
           sessionId: undefined,
           cleanup: undefined,
         };
-        const requireCurrent = () => requireNotAborted(attempt);
+        const requireCurrent = () => {
+          requireNotAborted(attempt);
+          if (signal?.aborted) throw codedError('INITIAL_DEVICE_ATTEMPT_ABANDONED');
+        };
         const operation = runOperation(async () => {
           try {
             requireCurrent();
-            if (observe) step = 'session-revalidation';
-            const validated = await sessions.validateCurrent(progress);
-            requireCurrent();
-            if (
-              validated.status !== 'active' ||
-              validated.session.accountId !== context.account ||
-              validated.session.deviceId !== context.device
-            ) {
-              if (progress && validated.status === 'active') {
-                SessionValidationProgress.record(progress, 'session-dto');
+            const initializeFor = async (
+              session: Readonly<SessionDto>,
+              checkedPassword?: string,
+            ) => {
+              requireCurrent();
+              if (session.accountId !== context.account || session.deviceId !== context.device) {
+                throw codedError('ORIGINAL_SESSION_REQUIRED');
               }
-              throw codedError('ORIGINAL_SESSION_REQUIRED');
-            }
-            const sessionId = validated.session.sessionId;
-            if (observe) step = 'reservation';
-            const reservation = await readReservationForSession(validated.session, requireCurrent);
-            requireCurrent();
-            if (mode === 'create' && reservation.status !== 'none') {
-              throw codedError('LOCAL_CONTEXT_ALREADY_EXISTS');
-            }
-            if (
-              mode !== 'create' &&
-              (reservation.status !== 'reserved' || reservation.context.vaultId !== context.vaultId)
-            ) {
-              throw codedError('LOCAL_CONTEXT_NOT_REOPENABLE');
-            }
-
-            if (observe) step = 'dependencies';
-            const initialize = await loadLocalInitializer();
-            requireCurrent();
-            if (observe) step = 'local-crypto';
-            const request: LocalBootstrapRequest =
-              mode === 'create'
-                ? await sessions.bootstrapSession.withValidatedSession(async ({ session }) => {
-                    if (session.sessionId !== sessionId)
-                      throw codedError('ORIGINAL_SESSION_REQUIRED');
-                    return {
+              if (observe) step = 'dependencies';
+              const initialize = await loadLocalInitializer();
+              requireCurrent();
+              if (observe) step = 'local-crypto';
+              const request: LocalBootstrapRequest =
+                checkedPassword !== undefined
+                  ? {
                       mode: 'create',
-                      password,
+                      password: checkedPassword,
                       recoveryKey: key!,
                       credentialDescriptor: JSON.stringify(session.credentialDescriptor),
+                      assertCurrent: () => {
+                        requireCurrent();
+                        if (Date.parse(session.expiresAt) <= Date.now())
+                          throw codedError('ORIGINAL_SESSION_REQUIRED');
+                      },
+                    }
+                  : {
+                      mode: 'resume',
+                      access:
+                        password !== undefined
+                          ? { type: 'password', password }
+                          : { type: 'recovery', recoveryKey: key! },
                     };
-                  })
-                : {
-                    mode: 'resume',
-                    access:
-                      mode === 'resume-password'
-                        ? { type: 'password', password }
-                        : { type: 'recovery', recoveryKey: key! },
-                  };
-            requireCurrent();
-            const opening = initialize(context, request);
-            // The initializer takes its working copy synchronously before its first await.
-            if (key instanceof Uint8Array) key.fill(0);
-            key = undefined;
-            attempt.local = await opening;
-            requireCurrent();
-            attempt.sessionId = sessionId;
-            return { status: 'local-attempt-open' as const };
+              const opening = initialize(context, request);
+              key?.fill(0);
+              key = undefined;
+              attempt.local = await opening;
+              requireCurrent();
+              attempt.sessionId = session.sessionId;
+              return checkedPassword;
+            };
+            let verifiedPassword =
+              mode === 'create'
+                ? await sessions.bootstrapSession.withVerifiedLogin(proof!, initializeFor)
+                : await sessions.bootstrapSession.withValidatedSession(({ session }) =>
+                    initializeFor(session),
+                  );
+            if (mode === 'create')
+              attempt.discardVerifiedPassword = () => {
+                verifiedPassword = undefined;
+              };
+            return {
+              status: 'local-attempt-open' as const,
+              ...(verifiedPassword !== undefined && {
+                async activate(recoveryKey: Uint8Array, confirmedContext?: BootstrapStoreContext) {
+                  const value = verifiedPassword;
+                  verifiedPassword = undefined;
+                  if (value === undefined || owner !== attempt || signal?.aborted) {
+                    recoveryKey.fill(0);
+                    throw codedError('ORIGINAL_SESSION_REQUIRED');
+                  }
+                  return activate(
+                    {
+                      password: value,
+                      recoveryKey,
+                      ...(confirmedContext && { confirmedContext }),
+                      ...(signal && { signal }),
+                    },
+                    attempt,
+                  );
+                },
+              }),
+            };
           } catch (error) {
-            if (!attempt.cleanup && !(error instanceof LocalStoreCloseError)) owner = undefined;
+            if (!attempt.cleanup && !(error instanceof LocalStoreCloseError)) {
+              await attempt.local?.close();
+              owner = undefined;
+            }
             throw error;
           }
         });
@@ -515,69 +587,63 @@ export function createInitialDeviceApplication(config: {
         }
       } finally {
         if (key instanceof Uint8Array) key.fill(0);
-        if (observe && step !== undefined) {
-          if (step === 'session-revalidation') {
-            reportProgress(observe, { step, sessionStep: progress?.step });
-          } else {
-            reportProgress(observe, { step });
-          }
-        }
+        if (observe && step !== undefined) reportProgress(observe, { step });
       }
     },
 
-    /** Takes ownership of recoveryKey at invocation, including when the activation is refused. */
-    async activate(input: { readonly password: string; readonly recoveryKey: Uint8Array }) {
-      const recoveryKey = input?.recoveryKey;
-      let transferredKey: Uint8Array | undefined = recoveryKey;
-      try {
-        const password = input?.password;
-        return await withAttempt((bootstrap, owned) => {
-          const operation = bootstrap.activate({ ...owned, password, recoveryKey });
-          // The workflow takes its working copy synchronously before its first await.
-          if (recoveryKey instanceof Uint8Array) recoveryKey.fill(0);
-          transferredKey = undefined;
-          return operation;
-        });
-      } finally {
-        if (transferredKey instanceof Uint8Array) transferredKey.fill(0);
-      }
-    },
+    activate: (input: Parameters<typeof activate>[0]) => activate(input),
 
-    async recoverReceipt() {
+    async recoverReceipt(context?: BootstrapStoreContext) {
       if (owner?.local) return withAttempt((bootstrap, owned) => bootstrap.recoverReceipt(owned));
       return runOperation(async () => {
-        const validated = await sessions.validateCurrent();
-        if (validated.status !== 'active') throw codedError('ORIGINAL_SESSION_REQUIRED');
-        const reservation = await readReservationForSession(validated.session, requireOpen);
-        if (reservation.status !== 'reserved') {
-          throw codedError(
-            reservation.status === 'unavailable'
-              ? 'LOCAL_CONTEXT_UNAVAILABLE'
-              : 'LOCAL_CONTEXT_REQUIRED',
-          );
+        if (!context) {
+          const validated = await sessions.validateCurrent();
+          if (validated.status !== 'active') throw codedError('ORIGINAL_SESSION_REQUIRED');
+          const reservation = await readReservationForSession(validated.session);
+          if (reservation.status !== 'reserved') throw codedError('LOCAL_CONTEXT_REQUIRED');
+          context = reservation.context;
         }
-        const [runtime, bootstrap] = await Promise.all([
-          loadBootstrapRuntime(),
-          loadBootstrapWorkflow(),
-        ]);
-        requireOpen();
-        const local = runtime.openExistingBootstrapMetadata(reservation.context);
-        return bootstrap.recoverReceipt({
-          context: { ...reservation.context, sessionId: validated.session.sessionId },
-          local,
+        const owned = await coldOperation(context);
+        return owned.workflow.recoverReceipt(owned);
+      });
+    },
+
+    async replayActivation(input: {
+      readonly password: string;
+      readonly context?: BootstrapStoreContext;
+      readonly signal?: AbortSignal;
+    }) {
+      const { password, context, signal } = input;
+      if (!context || owner?.local)
+        return withAttempt(
+          (bootstrap, owned) => bootstrap.replayActivation({ ...owned, password }),
+          signal,
+        );
+      return runOperation(async () => {
+        if (signal?.aborted) return { status: 'not-sent' as const };
+        const owned = await coldOperation(context);
+        if (signal?.aborted) return { status: 'not-sent' as const };
+        return owned.workflow.replayActivation({
+          ...owned,
+          password,
+          ...(signal && { signal }),
+          async openLocal() {
+            if (signal?.aborted) throw codedError('INITIAL_DEVICE_ATTEMPT_ABANDONED');
+            const initialize = await loadLocalInitializer();
+            if (signal?.aborted) throw codedError('INITIAL_DEVICE_ATTEMPT_ABANDONED');
+            return initialize(context, { mode: 'replay' });
+          },
         });
       });
     },
 
-    async replayActivation(input: { readonly password: string }) {
-      const password = input?.password;
-      return withAttempt((bootstrap, owned) => bootstrap.replayActivation({ ...owned, password }));
-    },
-
     abandonLocalAttempt,
 
+    discardVerifiedPassword() {
+      owner?.discardVerifiedPassword?.();
+    },
+
     close() {
-      passwordCheck.cancel();
       closePromise ??= Promise.resolve().then(async () => {
         const results = await Promise.allSettled([abandonLocalAttempt(), activeOperation]);
         // Operation outcomes remain available through their own promises. Only cleanup can fail close.

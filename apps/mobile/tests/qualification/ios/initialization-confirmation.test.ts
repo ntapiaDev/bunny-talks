@@ -109,9 +109,9 @@ it.each(['refused', 'admitted'])('reports the partial-state operations as %s', a
   app.initializeLocal.mockImplementation(async ({ recoveryKey }: { recoveryKey?: Uint8Array }) => {
     if (recoveryKey) {
       expect([...recoveryKey]).toEqual(Array<number>(32).fill(0x42));
-      throw Object.assign(new Error(), { code: 'LOCAL_CONTEXT_ALREADY_EXISTS' });
+      throw Object.assign(new Error(), { code: 'ORIGINAL_SESSION_REQUIRED' });
     }
-    throw Object.assign(new Error(), { code: 'LOCAL_CONTEXT_NOT_REOPENABLE' });
+    throw Object.assign(new Error(), { code: 'UNAVAILABLE' });
   });
   if (outcome === 'refused')
     app.recoverReceipt.mockRejectedValue(
@@ -126,7 +126,6 @@ it.each(['refused', 'admitted'])('reports the partial-state operations as %s', a
   expect(app.initializeLocal).toHaveBeenNthCalledWith(1, {
     context,
     mode: 'create',
-    password,
     recoveryKey: new Uint8Array(32),
   });
   expect(app.initializeLocal).toHaveBeenNthCalledWith(2, {

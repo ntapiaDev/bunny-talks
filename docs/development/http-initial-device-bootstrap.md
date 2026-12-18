@@ -10,9 +10,31 @@ Avant le premier résultat durable, une nouvelle session valide de l’installat
 
 En J2-B, après l’écriture interne de l’effet et du reçu mais avant l’autorisation durable, la transaction vérifie encore l’âge de la preuve et l’échéance de la session et de l’appareil en attente. Un dépassement de délai annule ensemble l’effet, le reçu et la liaison. Ces garanties sont acceptées dans le périmètre des fondations indépendantes de J2-B. [Acceptation et preuves](j2-crypto-foundations.md#critères-dacceptation-de-j2-b-et-preuves)
 
-Les sections suivantes décrivent le contrat historique 4.4C3 et les qualifications antérieures dans leurs versions respectives.
-
 Statut de l’implémentation 4.4C3. Activation indépendante, désactivée par défaut et interdite en production. Les appareils supplémentaires, la reconnexion à un appareil historique, le transfert d’identité et la récupération de compte restent hors périmètre. SEC-CRYPTO-002 et SEC-CRYPTO-003 restent ouverts et bloquants pour la production.
+
+## Intégration J3-B.3
+
+La validation ordinaire de la session fournit l’éligibilité au premier amorçage via `firstDeviceBootstrapEligible`. La projection utilise les données de l’inscription et de l’appareil désigné ainsi que l’historique durable du coffre. Une lecture de projection s’ajoute à `GET /v1/session` pour un appareil en attente lorsque le module d’amorçage est actif. Le guard et les reçus d’émission gardent leurs contrats. La mutation conserve la revalidation et le verrou transactionnels. [Contrat de session](http-sessions.md#session-logique-j1-d)
+
+Le 6/7 réutilise la connexion et son journal. Seule une réponse directe valide de connexion, confirmée dans le journal puis rapprochée du contexte courant par `GET /v1/session`, autorise la création locale avec cette saisie. Une capacité à usage unique fournit la saisie déjà vérifiée au créateur du coffre. Une saisie distincte, la perte de la preuve ou un contexte différent interdisent la création. Le coffre est préparé après la confirmation de sauvegarde. L’application prouve ensuite l’ouverture de la publication exacte avec le mot de passe et la clé indépendante. Les données d’activation restent liées à cette publication, à sa révision et à la session d’origine. Un reçu `unknown` laisse les octets et l’état durable inchangés. Chaque rejeu explicite d’une émission possible relit le reçu avant l’ouverture cryptographique ou l’envoi. Une préparation `prepared` de la session courante peut être émise sans requête de reçu. Un conflit observé et journalisé interdit toute émission de cette préparation. L’activation et le rejeu vérifient l’annulation après la dernière confirmation du journal et avant l’appel HTTP. Un coffre ouvert combine l’annulation du demandeur et l’abandon du propriétaire. La préparation durable reste en place, avec une lecture de reçu obligatoire si le journal porte déjà `emission-uncertain`. Un refus HTTP 401 pendant l’activation ou la lecture du reçu fait passer la session à « à vérifier ». Le contrôle explicite de la session et la réconciliation au premier plan conservent leurs déclencheurs. La réconciliation peut confirmer un reçu historique depuis la même installation sans recréer de clé.
+
+Les coûts sont exprimés par commande. Pour les reprises, les comptes supposent une session déjà validée et un contexte local déjà identifié. Une nouvelle prise de focus peut demander une validation. La connexion à un appareil autorisé ne déclenche aucune inspection du coffre. Après confirmation d’une connexion existante, la composition peut réutiliser l’inspection préalable pour les mêmes identifiants de compte et d’appareil. La réservation et l’ouverture du store gardent leurs propres contrôles.
+
+| Parcours                                                 | HTTP | Argon2id mobile | Ouvertures / fermetures SQLCipher |
+| -------------------------------------------------------- | ---: | --------------: | --------------------------------: |
+| Connexion ordinaire sur appareil déjà autorisé           |    3 |               1 |                             0 / 0 |
+| Connexion, coffre, activation et validation finale       |    5 |               3 |                             1 / 1 |
+| Résultat terminal déjà journalisé, à froid               |    0 |               0 |                             1 / 1 |
+| Reçu terminal à froid après réponse perdue               |    1 |               0 |                             2 / 2 |
+| Rejeu à froid après reçu inconnu, puis résultat terminal |    2 |               1 |                             2 / 2 |
+
+La connexion ordinaire compte le descripteur, la connexion et la validation de la session, avec sept lectures et deux écritures du journal de session en incluant la consultation initiale vide. Le nominal d’amorçage ajoute l’activation et la validation finale. L’intégration mobile observe, avec SQLCipher réel et HTTP simulé sous Node, huit lectures et deux écritures du journal de session en incluant la consultation initiale vide. Le coffre effectue huit lectures et cinq CAS de métadonnées, cinq inspections et une insertion conditionnelle d’identité. Une seule découverte de réservation précède la création. L’activation rouvre une fois le coffre avec le mot de passe et une fois avec la clé, sur le handle encore ouvert. Le rejeu à froid rouvre la publication avec un seul Argon2id et garde le journal de la tentative sous la même ouverture pour la nouvelle émission. Les lectures terminales à froid gardent les contrôles du store avant lecture et confirmation. Sur Nest et PostgreSQL réels, la connexion et l’activation exécutent ensemble deux vérifications du credential. La consultation du reçu n’en ajoute aucune. [Suite mobile](../../apps/mobile/tests/integration/vault/initial-device-sqlcipher.test.ts) · [Suite HTTP](../../apps/api/tests/integration/http/bootstrap-postgres.test.ts)
+
+L’intégration à chaud arrête un rejeu portant sur une préparation établie pendant sa dernière transition durable. Elle observe zéro requête HTTP à cette étape, aucune réouverture et une dérivation de vérification déjà terminée. Le journal conserve le marqueur d’émission possible.
+
+Le rôle de l’écran, le cycle de vie et le stockage sont décrits dans l’[architecture mobile](mobile-architecture.md#amorçage-du-premier-appareil-en-j3-b3). Les observations interactives du produit, les qualifications standard Android Release et iOS, et les mesures physiques restent `NOT_RUN` dans le périmètre de J3-D.
+
+Les sections à partir de « Audit et organisation » décrivent les contrats et mesures historiques de 4.4C3, 3A et des qualifications indiquées, avec leurs versions d’origine.
 
 ## Audit et organisation
 
@@ -146,7 +168,7 @@ Le backend reçoit temporairement mot de passe, Bearer, métadonnées, coffre ch
 
 Structure, contexte, digest et invariants persistés ne prouvent ni authenticité du manifest client, ni déchiffrement, ni possession des clés privées. `authorizedAt` reste une décision serveur. Il n’ouvre ici aucune route de téléchargement, transfert ou ajout d’appareil. Un attaquant détenteur des identifiants peut gagner la première activation. Aucun booléen client n’est présenté comme preuve de sauvegarde de récupération.
 
-La composition mobile utilise les schémas partagés. Le propriétaire de session valide les deux formes strictes du DTO attendu par `GET /v1/session`, conserve la nouvelle révision de credential et fournit au workflow une capacité d’usage exclusif de la session validée. Les anciens builds utilisaient deux entrées SecureStore. Depuis la correction J1-D, le propriétaire utilise le seul journal sécurisé `s2`, lié à son origine et à sa génération. Le redémarrage exige la validation ou la reprise de session avant accès. [Contrat mobile](mobile-application-http.md#reprise-métier-après-résultat-incertain)
+Dans cette étape historique, la composition mobile utilise les schémas partagés. Le propriétaire de session valide les formes du DTO attendues alors par `GET /v1/session`, conserve la nouvelle révision de credential et fournit au workflow une capacité d’usage exclusif de la session validée. Les anciens builds utilisaient deux entrées SecureStore. Depuis la correction J1-D, le propriétaire utilise le seul journal sécurisé `s2`, lié à son origine et à sa génération. Le redémarrage exige la validation ou la reprise de session avant accès. [Contrat mobile](mobile-application-http.md#reprise-métier-après-résultat-incertain)
 
 ### Mesures client acceptées à l’étape 2
 

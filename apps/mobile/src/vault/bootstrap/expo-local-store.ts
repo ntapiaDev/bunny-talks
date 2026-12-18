@@ -199,6 +199,7 @@ async function assertReservation(db: SQLiteDatabase, paths: StorePaths) {
 async function openGuardedStore(
   paths: StorePaths,
   fresh: boolean,
+  assertCurrent?: () => void,
 ): Promise<ExpoSignalProtocolStore> {
   let db: SQLiteDatabase | undefined;
   let store: ExpoSignalProtocolStore | undefined;
@@ -259,6 +260,7 @@ async function openGuardedStore(
       ) {
         throw new ExpoLocalStoreError('KEY');
       }
+      assertCurrent?.();
       const { changes } = await db.runAsync(
         'INSERT INTO reservation (scope, name, vault_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
         paths.scope,
@@ -351,8 +353,8 @@ async function openGuardedStore(
   }
 }
 
-export async function openFreshStore(context: BootstrapStoreContext) {
-  return openGuardedStore(localExpoStorePaths(context), true);
+export async function openFreshStore(context: BootstrapStoreContext, assertCurrent?: () => void) {
+  return openGuardedStore(localExpoStorePaths(context), true, assertCurrent);
 }
 
 export async function openExistingStore(context: BootstrapStoreContext) {

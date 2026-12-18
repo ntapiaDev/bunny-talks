@@ -7,6 +7,7 @@ export interface SessionIdentityDto {
 }
 
 export interface SessionDto extends SessionIdentityDto {
+  readonly firstDeviceBootstrapEligible: boolean;
   readonly credentialRevision: string;
   readonly credentialDescriptor: {
     readonly version: 1;

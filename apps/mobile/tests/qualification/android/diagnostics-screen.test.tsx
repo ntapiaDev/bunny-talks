@@ -19,6 +19,7 @@ const nativeState = vi.hoisted(() => ({
 const application = vi.hoisted(() => ({
   close: vi.fn(),
   cancelPasswordCheck: vi.fn(),
+  discardVerifiedPassword: vi.fn(),
   validateOriginalSession: vi.fn(),
   discoverLocalContext: vi.fn(),
   recoverReceipt: vi.fn(),
@@ -102,6 +103,10 @@ vi.mock('react-native-safe-area-context', () => ({
   SafeAreaView: 'SafeAreaView',
 }));
 vi.mock('expo', () => ({ reloadAppAsync: vi.fn(), requireNativeModule: vi.fn() }));
+vi.mock('../../../src/auth/sessions/expo-session-workflow', () => ({
+  createExpoSessionWorkflow: () => ({ http: {}, persistence: {}, sessions: {} }),
+}));
+vi.mock('../../../src/shared/http/http-composition', () => ({ mobilePasswordRange: vi.fn() }));
 vi.mock('../../../src/vault/bootstrap/initial-device-application', () => ({
   createInitialDeviceApplication: createApplication,
 }));
@@ -359,13 +364,18 @@ describe('first-device qualification screen', () => {
     expect(unlocked.secrets.every(({ props }) => props.editable === true)).toBe(true);
     unlocked.field('activation-password').onChangeText!(password);
     renderFirstDevice().field('replay-activation').onPress!();
-    expect(application.replayActivation).toHaveBeenCalledExactlyOnceWith({ password });
+    expect(application.replayActivation).toHaveBeenCalledExactlyOnceWith({
+      password,
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it('passes cancellation to the real preparation guard and prepares only after explicit consent', async () => {
     const { prepareInitialBootstrap } =
       await import('../../../src/vault/bootstrap/initial-device-bootstrap');
-    const { recoveryBackupConfirmation } = createApplication.mock.calls[0]![0];
+    const config = createApplication.mock.calls[0]![0];
+    if (!config.recoveryBackupConfirmation) throw new Error('Expected qualification host');
+    const { recoveryBackupConfirmation } = config;
     const prepared = vi.fn();
     const publicationDigest = 'V8thZSVE1sag7nQf4uL-YmjJUmMrlIVShrgmNZdAfq4';
     const signal = new AbortController().signal;
@@ -404,6 +414,7 @@ describe('first-device qualification screen', () => {
     start();
     expect(application.activate).toHaveBeenCalledExactlyOnceWith({
       password,
+      signal: expect.any(AbortSignal),
       recoveryKey: new Uint8Array(32).fill(7),
     });
     await vi.waitFor(() => expect(renderFirstDevice().hasConfirmation).toBe(true));

@@ -1,11 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
-import { MAX_REGISTRATION_ID, MIN_REGISTRATION_ID } from '@open-e2ee/signal-protocol-sdk';
-import { createSignalProtocolClient } from '@open-e2ee/signal-protocol-sdk/client';
 import type { IdentityKeyPair } from '@open-e2ee/signal-protocol-sdk/keys';
-import {
-  generateIdentityKeyPair,
-  generateRegistrationId,
-} from '@open-e2ee/signal-protocol-sdk/keys';
+import { MAX_REGISTRATION_ID, MIN_REGISTRATION_ID } from '@open-e2ee/signal-protocol-sdk/types';
 import type { SessionDto } from '@bunny-talks/contracts';
 import type {
   AccountVaultAccess,
@@ -23,11 +18,6 @@ import {
 } from '@bunny-talks/crypto-backup';
 import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
 import type { SqliteIdentityStore } from '@bunny-talks/crypto-engine/open-e2ee';
-import {
-  decodeExportedIdentityKeyPairs,
-  prepareImportedIdentity,
-  prepareImportedIdentityFromKeyPairs,
-} from '@bunny-talks/crypto-engine/open-e2ee';
 import type { PasswordChange } from '@bunny-talks/validation';
 import { passwordChangeSchema, sessionDtoSchema } from '@bunny-talks/validation';
 import {
@@ -53,7 +43,10 @@ import { createRestrictedSignalStore } from './restricted-signal-store.ts';
 
 interface Dependencies {
   /** Takes exclusive custody of a provably new, reserved store for this context. */
-  openFreshStore(context: BootstrapStoreContext): Promise<SqliteIdentityStore>;
+  openFreshStore(
+    context: BootstrapStoreContext,
+    assertCurrent?: () => void,
+  ): Promise<SqliteIdentityStore>;
   /** Takes exclusive custody of the existing store. Must refuse missing files/keys. */
   openExistingStore(context: BootstrapStoreContext): Promise<SqliteIdentityStore>;
   random: CryptographicRandomSource;
@@ -126,6 +119,14 @@ function requireProtectedStore(store: SqliteIdentityStore) {
   }
 }
 
+async function readReadyAttempt(store: SqliteIdentityStore, context: BootstrapStoreContext) {
+  const raw = await store.getMetadata(initializationMetadataKey);
+  if (raw === null) throw new LocalCryptoInitializationError('STATE');
+  const attempt = readAttempt(raw, context);
+  if (attempt.status !== 'ready') throw new LocalCryptoInitializationError('STATE');
+  return attempt;
+}
+
 async function withExistingBootstrapStore<T>(
   context: BootstrapStoreContext,
   dependencies: Pick<Dependencies, 'openExistingStore'>,
@@ -135,11 +136,7 @@ async function withExistingBootstrapStore<T>(
   try {
     owned = acquireStore(await dependencies.openExistingStore(context));
     requireProtectedStore(owned);
-    const raw = await owned.getMetadata(initializationMetadataKey);
-    if (raw === null) throw new LocalCryptoInitializationError('STATE');
-    const attempt = readAttempt(raw, context);
-    if (attempt.status !== 'ready') throw new LocalCryptoInitializationError('STATE');
-    return await work(owned, attempt);
+    return await work(owned, await readReadyAttempt(owned, context));
   } catch (error) {
     if (error instanceof LocalCryptoInitializationError || error instanceof LocalStoreCloseError) {
       throw error;
@@ -386,6 +383,13 @@ async function prepareAttempt(
   request: Extract<LocalBootstrapRequest, { mode: 'create' }>,
   { random, argon2 }: Dependencies,
 ) {
+  const [
+    { generateIdentityKeyPair, generateRegistrationId },
+    { prepareImportedIdentity, decodeExportedIdentityKeyPairs },
+  ] = await Promise.all([
+    import('@open-e2ee/signal-protocol-sdk/keys'),
+    import('@bunny-talks/crypto-engine/open-e2ee'),
+  ]);
   const generated = await generateIdentityKeyPair();
   let registrationId = generated.registrationId;
   while (!validRegistrationId(registrationId)) registrationId = await generateRegistrationId();
@@ -435,10 +439,10 @@ async function openVaultIdentity(
   return decodeInitialVaultIdentity(opened, registrationId);
 }
 
-function decodeInitialVaultIdentity(
+async function decodeInitialVaultIdentity(
   opened: Extract<Awaited<ReturnType<typeof openAccountVaultWithPassword>>, { ok: true }>,
   registrationId: number,
-): IdentityKeyPair {
+): Promise<IdentityKeyPair> {
   try {
     const revisions = opened.revisions;
     if (
@@ -449,18 +453,23 @@ function decodeInitialVaultIdentity(
     ) {
       throw new LocalCryptoInitializationError('STATE');
     }
-    return decodeRecoveryIdentity(opened.plaintext, registrationId);
+    return await decodeRecoveryIdentity(opened.plaintext, registrationId);
   } finally {
     opened.plaintext.fill(0);
   }
 }
 
-function decodeRecoveryIdentity(plaintext: Uint8Array, registrationId: number): IdentityKeyPair {
+async function decodeRecoveryIdentity(
+  plaintext: Uint8Array,
+  registrationId: number,
+): Promise<IdentityKeyPair> {
   const decoded = decodeRecoveryPayloadV1(plaintext);
   if (!decoded.ok) throw new LocalCryptoInitializationError('STATE');
   const { identity, archiveKeys } = decoded.payload;
   try {
     if (archiveKeys.length !== 0) throw new LocalCryptoInitializationError('STATE');
+    const { prepareImportedIdentityFromKeyPairs } =
+      await import('@bunny-talks/crypto-engine/open-e2ee');
     return prepareImportedIdentityFromKeyPairs(identity, registrationId);
   } finally {
     for (const key of Object.values(identity)) key.fill(0);
@@ -486,8 +495,9 @@ function matchesLocalIdentity(
 async function completeInitialization(
   store: SqliteIdentityStore,
   context: BootstrapStoreContext,
-  request: LocalBootstrapRequest,
+  request: Exclude<LocalBootstrapRequest, { mode: 'replay' }>,
   dependencies: Dependencies,
+  prepared?: Awaited<ReturnType<typeof prepareAttempt>>,
 ) {
   const existing = await store.getMetadata(initializationMetadataKey);
   const local = await store.inspectLocalIdentity();
@@ -498,7 +508,7 @@ async function completeInitialization(
     if (existing !== null || local.status !== 'absent') {
       throw new LocalCryptoInitializationError('STATE');
     }
-    ({ attempt, identity } = await prepareAttempt(context, request, dependencies));
+    ({ attempt, identity } = prepared ?? (await prepareAttempt(context, request, dependencies)));
     pending = JSON.stringify(attempt);
     await persistAttempt(store, null, pending);
   } else {
@@ -537,7 +547,7 @@ async function completeInitialization(
   ) {
     throw new LocalCryptoInitializationError('STATE');
   }
-  return { publication: encoder.encode(attempt.publication), identity };
+  return attempt;
 }
 
 export async function initializeLocalCrypto(
@@ -546,11 +556,42 @@ export async function initializeLocalCrypto(
   dependencies: Dependencies,
 ): Promise<LocalBootstrapHandle> {
   const { bootstrap, close } = await openLocalCrypto(expected, input, dependencies);
-  return { bootstrap, close };
+  return { bootstrap, close: () => close() };
 }
 
 /** Experimental access for diagnostics and tests that exercise the protocol and its store. */
-export { openLocalCrypto as initializeLocalCryptoForQualification };
+export async function initializeLocalCryptoForQualification(
+  context: BootstrapStoreContext,
+  request: Exclude<LocalBootstrapRequest, { mode: 'replay' }>,
+  dependencies: Dependencies,
+) {
+  const local = await openLocalCrypto(context, request, dependencies);
+  try {
+    const { createSignalProtocolClient } = await import('@open-e2ee/signal-protocol-sdk/client');
+    const storage = createRestrictedSignalStore(local.store);
+    const client = await createSignalProtocolClient({
+      identity: { userId: local.bootstrap.context.account, enablePniKeys: false },
+      adapters: { storage },
+    });
+    let closing: Promise<void> | undefined;
+    return {
+      status: 'ready' as const,
+      publication: local.bootstrap.publication,
+      storage,
+      client,
+      bootstrap: local.bootstrap,
+      close() {
+        closing ??= local.close(() => client.stop());
+        return closing;
+      },
+    };
+  } catch (error) {
+    await local.close();
+    if (error instanceof LocalCryptoInitializationError || error instanceof LocalStoreCloseError)
+      throw error;
+    throw new LocalCryptoInitializationError('UNAVAILABLE');
+  }
+}
 
 async function openLocalCrypto(
   expected: BootstrapStoreContext,
@@ -574,40 +615,48 @@ async function openLocalCrypto(
           password: input.password,
           recoveryKey: Uint8Array.from(input.recoveryKey),
           credentialDescriptor: input.credentialDescriptor,
+          ...(input.assertCurrent && { assertCurrent: input.assertCurrent }),
         }
-      : {
-          mode: 'resume',
-          access:
-            input.access.type === 'password'
-              ? { type: 'password', password: input.access.password }
-              : { type: 'recovery', recoveryKey: Uint8Array.from(input.access.recoveryKey) },
-        };
+      : input.mode === 'replay'
+        ? input
+        : {
+            mode: 'resume',
+            access:
+              input.access.type === 'password'
+                ? { type: 'password', password: input.access.password }
+                : { type: 'recovery', recoveryKey: Uint8Array.from(input.access.recoveryKey) },
+          };
   const recoveryKey =
     request.mode === 'create'
       ? request.recoveryKey
-      : request.access.type === 'recovery'
+      : request.mode === 'resume' && request.access.type === 'recovery'
         ? request.access.recoveryKey
         : undefined;
   let owned: SqliteIdentityStore | undefined;
   try {
+    const assertCurrent = request.mode === 'create' ? request.assertCurrent : undefined;
+    let prepared;
+    if (request.mode === 'create' && assertCurrent) {
+      // Keep cancellation during the KDF on the non-durable side of the reservation.
+      assertCurrent();
+      prepared = await prepareAttempt(context, request, dependencies);
+      assertCurrent();
+    }
     const store = acquireStore(
       request.mode === 'create'
-        ? await dependencies.openFreshStore(context)
+        ? await dependencies.openFreshStore(context, assertCurrent)
         : await dependencies.openExistingStore(context),
     );
     owned = store;
     requireProtectedStore(store);
-    const initialized = await completeInitialization(store, context, request, dependencies);
-    const publication = initialized.publication;
-    const localRegistrationId = initialized.identity.registrationId;
-    const verificationPublication = Uint8Array.from(publication);
+    const attempt =
+      request.mode === 'replay'
+        ? await readReadyAttempt(store, context)
+        : await completeInitialization(store, context, request, dependencies, prepared);
+    const verificationPublication = encoder.encode(attempt.publication);
+    const localRegistrationId = attempt.registrationId;
     const lifetime = createBootstrapStoreLifetime();
     const publicationDigest = digestPublication(verificationPublication);
-    const storage = createRestrictedSignalStore(store);
-    const client = await createSignalProtocolClient({
-      identity: { userId: context.account, enablePniKeys: false },
-      adapters: { storage },
-    });
     async function verifyOpenedIdentity(access: AccountVaultAccess) {
       const recovered = await openVaultIdentity(
         verificationPublication,
@@ -714,7 +763,7 @@ async function openLocalCrypto(
               if (opened.ok) opened.plaintext.fill(0);
               throw new LocalCryptoInitializationError('ACCESS');
             }
-            const recovered = decodeInitialVaultIdentity(opened, localRegistrationId);
+            const recovered = await decodeInitialVaultIdentity(opened, localRegistrationId);
             await requireMatchingIdentity(recovered);
           } catch (error) {
             credentialSecret?.fill(0);
@@ -733,17 +782,14 @@ async function openLocalCrypto(
 
     let closing: Promise<void> | undefined;
     return {
-      status: 'ready' as const,
-      publication,
-      storage,
-      client,
+      store,
       bootstrap,
-      close() {
+      close(stop?: () => Promise<void>) {
         closing ??= (async () => {
           await lifetime.drain();
           verificationPublication.fill(0);
           try {
-            await client.stop();
+            await stop?.();
           } finally {
             await releaseStore(store);
           }

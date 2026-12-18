@@ -6,12 +6,19 @@ import type {
 } from './initial-device-bootstrap.ts';
 
 export type LocalBootstrapRequest =
-  | { mode: 'create'; password: string; recoveryKey: Uint8Array; credentialDescriptor: string }
+  | {
+      mode: 'create';
+      password: string;
+      recoveryKey: Uint8Array;
+      credentialDescriptor: string;
+      assertCurrent?: () => void;
+    }
   | {
       mode: 'resume';
       access:
         { type: 'password'; password: string } | { type: 'recovery'; recoveryKey: Uint8Array };
-    };
+    }
+  | { mode: 'replay' };
 
 export interface LocalBootstrapAttempt extends RecoveryKeyVerificationCapability {
   readonly context: BootstrapStoreContext;

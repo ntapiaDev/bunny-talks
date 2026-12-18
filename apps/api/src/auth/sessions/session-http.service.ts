@@ -8,6 +8,7 @@ export class SessionHttpService {
       PostgresSessionRepository,
       'read' | 'readWithCredentialRevision'
     >,
+    private readonly firstDeviceEligible?: (session: SessionState) => Promise<boolean>,
   ) {}
   public authenticate(token: string): Promise<SessionState> {
     return this.repository.read(token);
@@ -21,6 +22,8 @@ export class SessionHttpService {
       deviceId: session.deviceId,
       deviceState: session.deviceState,
       expiresAt: session.expiresAt.toISOString(),
+      firstDeviceBootstrapEligible:
+        session.deviceState === 'pending' && (await this.firstDeviceEligible?.(session)) === true,
       credentialRevision,
       credentialDescriptor,
     };

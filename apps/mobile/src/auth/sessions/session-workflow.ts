@@ -31,7 +31,7 @@ import { operationId, pendingRegistration } from './installation-session-journal
 import type { createSessionPersistence } from './session-persistence';
 import { SessionWorkflowError } from './session-workflow-error';
 
-export type SessionRequest = (input: {
+type SessionRequest = (input: {
   readonly path: string;
   readonly method: 'GET' | 'POST';
   readonly body?: unknown;
@@ -66,9 +66,38 @@ type ValidatedSession = Readonly<{
   installation: string;
 }>;
 
+let consumeFreshLogin: (proof: FreshLogin) => string | undefined;
+class FreshLogin {
+  #password: string | undefined;
+  constructor(
+    password: string,
+    readonly descriptor: CredentialDescriptor,
+    private readonly releaseBinding: () => void,
+  ) {
+    this.#password = password;
+  }
+  discard() {
+    this.#password = undefined;
+    this.releaseBinding();
+  }
+  static {
+    consumeFreshLogin = (proof) => {
+      const password = proof.#password;
+      proof.discard();
+      return password;
+    };
+  }
+}
+
+export type VerifiedLogin = Readonly<Pick<FreshLogin, 'discard' | 'descriptor'>>;
+
 export interface BootstrapSessionAccess {
   withValidatedSession<T>(
     work: (current: ValidatedSession, requireRevalidation: () => void) => Promise<T>,
+  ): Promise<T>;
+  withVerifiedLogin<T>(
+    proof: VerifiedLogin,
+    work: (session: Readonly<SessionDto>, password: string) => Promise<T>,
   ): Promise<T>;
 }
 
@@ -94,6 +123,7 @@ export function createSessionWorkflow(
   request: SessionRequest,
   persistence: ReturnType<typeof createSessionPersistence>,
   deps: {
+    readonly onSessionValidationLost?: () => void;
     readonly random: (bytes: Uint8Array) => void;
     readonly uuid: () => string;
     readonly now?: () => number;
@@ -123,20 +153,28 @@ export function createSessionWorkflow(
     return parsed.data;
   }
 
-  let busy = false;
+  let running: Promise<unknown> | undefined;
   let invalid: SessionIdentityDto | undefined;
   let validated: ValidatedSession | undefined;
+  type VerifiedGeneration = { readonly access: string; session?: Readonly<SessionDto> };
+  const verifiedAccess = new WeakMap<VerifiedLogin, VerifiedGeneration>();
+  let awaitingValidation: VerifiedGeneration | undefined;
   const requireRevalidation = () => {
     validated = undefined;
   };
+  const invalidateBootstrapValidation = () => {
+    requireRevalidation();
+    deps.onSessionValidationLost?.();
+  };
 
   async function exclusively<T>(work: () => Promise<T>) {
-    if (busy) throw new SessionWorkflowError('OPERATION_BUSY');
-    busy = true;
+    if (running) throw new SessionWorkflowError('OPERATION_BUSY');
+    const operation = Promise.resolve().then(work);
+    running = operation;
     try {
-      return await work();
+      return await operation;
     } finally {
-      busy = false;
+      running = undefined;
     }
   }
 
@@ -398,23 +436,57 @@ export function createSessionWorkflow(
       }),
       installation: journal.installation,
     });
+    if (awaitingValidation?.access === current.access)
+      awaitingValidation.session = validated.session;
+    awaitingValidation = undefined;
     return { status: 'active' as const, session: validated.session };
   }
 
   const bootstrapSession: BootstrapSessionAccess = {
     withValidatedSession(work) {
       return exclusively(async () => {
-        if (validated && Date.parse(validated.session.expiresAt) <= now()) await validate();
-        if (invalid) throw new SessionWorkflowError('SESSION_INVALID');
-        if (!validated || Date.parse(validated.session.expiresAt) <= now())
+        try {
+          if (validated && Date.parse(validated.session.expiresAt) <= now()) await validate();
+          if (invalid) throw new SessionWorkflowError('SESSION_INVALID');
+          if (!validated || Date.parse(validated.session.expiresAt) <= now())
+            throw new SessionWorkflowError('SESSION_VALIDATION_REQUIRED');
+        } catch (error) {
+          invalidateBootstrapValidation();
+          throw error;
+        }
+        return work(validated, invalidateBootstrapValidation);
+      });
+    },
+    withVerifiedLogin(proof, work) {
+      return exclusively(async () => {
+        const generation = verifiedAccess.get(proof);
+        if (!(proof instanceof FreshLogin) || !generation)
           throw new SessionWorkflowError('SESSION_VALIDATION_REQUIRED');
-        return work(validated, requireRevalidation);
+        const password = consumeFreshLogin(proof);
+        const session = validated?.session;
+        if (
+          !password ||
+          !session ||
+          session !== generation.session ||
+          validated?.sessionToken !== generation.access ||
+          Date.parse(session.expiresAt) <= now() ||
+          session.deviceState !== 'pending' ||
+          !session.firstDeviceBootstrapEligible ||
+          session.credentialDescriptor.salt !== proof.descriptor.salt
+        )
+          throw new SessionWorkflowError('SESSION_VALIDATION_REQUIRED');
+        return work(session, password);
       });
     },
   };
 
   return {
     bootstrapSession,
+    waitForSessionOperation: () =>
+      running?.then(
+        () => undefined,
+        () => undefined,
+      ),
     ...createRegistrationWorkflow({
       exclusively,
       persistence,
@@ -426,10 +498,26 @@ export function createSessionWorkflow(
       deriveCredential,
     }),
 
-    login(input: unknown) {
+    login(input: unknown, captureVerified?: (proof: VerifiedLogin) => void) {
       const credentials = loginSchema.safeParse(input);
       if (!credentials.success) return Promise.reject(new SessionWorkflowError('INVALID_INPUT'));
+      const reportVerified = (issued: InstallationGeneration, descriptor: CredentialDescriptor) => {
+        if (captureVerified) {
+          const generation: VerifiedGeneration = { access: issued.access };
+          const proof = Object.freeze(
+            new FreshLogin(credentials.data.password, Object.freeze({ ...descriptor }), () => {
+              if (awaitingValidation === generation) awaitingValidation = undefined;
+              verifiedAccess.delete(proof);
+            }),
+          );
+          awaitingValidation = generation;
+          verifiedAccess.set(proof, generation);
+          captureVerified(proof);
+        }
+        return publicGeneration(issued);
+      };
       return exclusively(async () => {
+        awaitingValidation = undefined;
         requireRevalidation();
         invalid = undefined;
         const journal = await persistence.readInstallation();
@@ -443,10 +531,10 @@ export function createSessionWorkflow(
             throw new SessionWorkflowError('SESSION_REPLAY_REQUIRED');
           if (journal.pending.email !== email)
             throw new SessionWorkflowError('LOGIN_REPLAY_MISMATCH');
-          return publicGeneration(
-            (await recover(journal))?.current ??
-              (await sendIssuance(journal, false, credentials.data)),
-          );
+          const recovered = await recover(journal);
+          if (recovered) return publicGeneration(recovered.current);
+          const issued = await sendIssuance(journal, false, credentials.data);
+          return reportVerified(issued, descriptorForSalt(journal.pending.credentialSalt));
         }
         const descriptor = await readDescriptor('/v1/auth/login/descriptor', {
           email,
@@ -466,7 +554,8 @@ export function createSessionWorkflow(
           },
         } satisfies PreparedInstallation;
         await persistence.replaceInstallation(journal, prepared);
-        return publicGeneration(await sendIssuance(prepared, true, credentials.data));
+        const issued = await sendIssuance(prepared, true, credentials.data);
+        return reportVerified(issued, descriptor);
       });
     },
 

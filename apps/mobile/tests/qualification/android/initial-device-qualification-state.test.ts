@@ -18,6 +18,7 @@ const identity = {
   deviceId: 'synthetic-device',
   sessionId: 'synthetic-session',
   deviceState: 'pending' as const,
+  firstDeviceBootstrapEligible: true,
   credentialRevision: '1',
   credentialDescriptor: {
     version: 1,
@@ -75,13 +76,13 @@ describe('initial-device qualification diagnostics', () => {
     expect(codeOf(new SessionWorkflowError('LOGIN_REPLAY_REFUSED'))).toBe('LOGIN_REPLAY_REFUSED');
   });
 
-  it('distinguishes a failed revalidation from later failures and gives uncertain closure priority', () => {
-    const revalidation = {
-      step: 'session-revalidation',
+  it('distinguishes a failed validation from later failures and gives uncertain closure priority', () => {
+    const validation = {
+      step: 'session-validation',
       sessionStep: 'authenticated-request',
     } as const;
-    expect(failureLabel('HTTP_NETWORK', revalidation)).toBe(
-      'Revalidation de session · Requête HTTP authentifiée · HTTP_NETWORK',
+    expect(failureLabel('HTTP_NETWORK', validation)).toBe(
+      'Requête HTTP authentifiée · HTTP_NETWORK',
     );
     expect(failureLabel('UNAVAILABLE', { step: 'local-crypto' })).toBe(
       'Initialisation cryptographique locale · UNAVAILABLE',
@@ -89,7 +90,7 @@ describe('initial-device qualification diagnostics', () => {
     expect(failureLabel('ACCESS', { step: 'local-crypto' })).toBe(
       'Initialisation cryptographique locale · ACCESS',
     );
-    expect(failureLabel(codeOf(new InitialDeviceStoreCloseError()), revalidation)).toBe(
+    expect(failureLabel(codeOf(new InitialDeviceStoreCloseError()), validation)).toBe(
       storeCloseFailure,
     );
   });
