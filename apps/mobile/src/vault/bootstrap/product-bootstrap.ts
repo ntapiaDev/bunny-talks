@@ -52,7 +52,8 @@ export type BootstrapDraft = {
 type Discovery = Extract<LocalBootstrapDiscovery, { context: BootstrapStoreContext }>;
 export type FirstDevicePhase = { draft: BootstrapDraft } | { discovery: Discovery };
 export type DeviceAccess =
-  FirstDevicePhase | { notice: 'freshRequired' | 'ineligible' | 'unavailable' };
+  | FirstDevicePhase
+  | { notice: 'freshRequired' | 'ineligible' | 'localIdentityMissing' | 'unavailable' };
 
 export function accessAfterDiscovery(
   local: LocalBootstrapDiscovery,
@@ -65,8 +66,11 @@ export function accessAfterDiscovery(
     ('context' in local && session.firstDeviceBootstrapEligible)
   )
     return { discovery: local };
-  if (local.status === 'none' && session.deviceState === 'pending')
+  if (local.status === 'none') {
+    if (session.deviceState === 'authorized') return { notice: 'localIdentityMissing' };
     return { notice: session.firstDeviceBootstrapEligible ? 'freshRequired' : 'ineligible' };
+  }
+  if (local.status === 'ready-without-operation' && session.deviceState === 'authorized') return;
   return { notice: 'unavailable' };
 }
 

@@ -1,7 +1,7 @@
 export const fr = {
   profile: {
     title: 'Ton identité',
-    open: 'Continuer vers ton profil',
+    backToLogin: 'Retour à la connexion',
     nickname: 'Pseudonyme',
     handle: 'Identifiant',
     gender: 'Genre (facultatif)',
@@ -46,6 +46,7 @@ export const fr = {
     },
   },
   common: {
+    back: 'Retour',
     dismiss: 'Fermer',
     retry: 'Réessayer',
     returnHome: 'Revenir à l’accueil',
@@ -56,8 +57,14 @@ export const fr = {
     start: 'Commencer',
     signIn: 'Se connecter',
   },
+  home: {
+    title: 'Accueil',
+    greeting: 'Bienvenue, {{nickname}} !',
+    comingSoon: 'Bientôt sur Bunny Talks',
+    findSomeone: 'Retrouver une personne que tu connais',
+    discoverPeople: 'Découvrir de nouvelles personnes',
+  },
   onboarding: {
-    back: 'Retour',
     skip: 'Passer',
     next: 'Suivant',
     createAccount: 'Créer mon compte',
@@ -141,9 +148,14 @@ export const fr = {
     termsError: 'Accepte les conditions d’utilisation pour continuer.',
   },
   bootstrap: {
-    title: 'Sécurise ton premier appareil',
+    title: 'Sécurise ton cocon',
+    introduction:
+      'Ton coffre protège les clés de ton identité Bunny Talks. Vérifie ton mot de passe pour préparer ta clé de récupération.',
+    backupTitle: 'Ta clé de récupération',
     inspect: 'Examiner cet appareil',
     freshRequired: 'Reconnecte-toi avec ton mot de passe pour créer ton coffre.',
+    localIdentityMissing:
+      'L’identité locale est absente sur cet appareil. Utilise ton installation d’origine si elle est encore disponible.',
     ineligible:
       'Cet appareil ne peut pas servir à l’amorçage. Retrouve l’installation utilisée lors de l’inscription.',
     unavailable: 'Impossible de préparer ou de vérifier cet appareil pour le moment.',
@@ -162,7 +174,7 @@ export const fr = {
     committed: 'Le reçu d’amorçage a été confirmé.',
     localIdentityVerified: 'L’identité locale a été vérifiée sur cet appareil.',
     backupInstructions:
-      'Note cette clé et garde-la hors de l’application. Elle permet de retrouver l’accès au coffre.',
+      'Note cette clé et conserve-la en lieu sûr hors de ce téléphone. Elle permet de retrouver l’accès au coffre. Garde-la pour toi.',
     savedKey: 'Clé de récupération sauvegardée',
     showKey: 'Afficher la clé',
     hideKey: 'Masquer la clé',
@@ -177,9 +189,10 @@ export const fr = {
     verifyTitle: 'Vérifie ton adresse e-mail',
     requestAccepted:
       'Nous avons reçu ta demande. Consulte la boîte correspondant à l’adresse ci-dessous.',
-    awaitingProof: 'Si tu as reçu un courriel de vérification, colle la preuve ci-dessous.',
+    awaitingProof: 'Consulte la boîte e-mail utilisée pour ton inscription.',
     leaveToSignIn: 'Quitter l’inscription et se connecter',
     proof: 'Preuve de vérification',
+    proofHint: 'Saisis ou colle la preuve complète reçue par e-mail.',
     verify: 'Vérifier et créer le compte',
     receipt: 'Vérifier le résultat de l’inscription',
     resend: 'Demander un autre courriel',

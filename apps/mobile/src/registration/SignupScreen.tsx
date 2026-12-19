@@ -16,6 +16,7 @@ import {
 import {
   loginEmailSchema,
   registrationAgeStatus,
+  registrationProofInputSchema,
   syntheticRegistrationTermsVersion,
 } from '@bunny-talks/validation';
 import { accessProgress } from '../access/access-progress';
@@ -27,6 +28,7 @@ import { acceptsNewPassword, evaluateNewPassword } from '../auth/password-policy
 import {
   authentication,
   createSignupPasswordCheck,
+  isAuthenticationForeground,
   qualificationRegistrationAvailable,
 } from '../auth/product-authentication';
 import { SignupDetails } from './SignupDetails';
@@ -84,7 +86,7 @@ export function SignupScreen({
   }, [clearProof, passwordCheck]);
   useFocusEffect(
     useCallback(() => {
-      const stop = authentication.observeSession();
+      const stop = authentication.observeSession(isAuthenticationForeground);
       return () => {
         stop();
         focusVersion.current++;
@@ -113,7 +115,8 @@ export function SignupScreen({
   const replayId =
     prepared && !receiptOnly && prepared.preparationId === missingFor ? missingFor : undefined;
   const verificationAction = replayId ? 'retryFinalization' : prepared ? 'receipt' : 'verify';
-  const verificationEnabled = enabled && token.length > 0;
+  const validProof = registrationProofInputSchema.safeParse({ token }).success;
+  const verificationEnabled = enabled && validProof;
   const passwordWarning =
     message === 'passwordCompromised' || message === 'passwordCheckUnavailable';
   const acceptedTerms = terms?.rejected ? undefined : terms?.version;
@@ -224,6 +227,7 @@ export function SignupScreen({
   }
 
   function finalize() {
+    if (!verificationEnabled) return;
     if (!acceptsNewPassword(password)) {
       setFieldError('password');
       passwordField.current?.focus();
@@ -255,6 +259,7 @@ export function SignupScreen({
   }
 
   function readReceipt() {
+    if (!verificationEnabled) return;
     Keyboard.dismiss();
     apply(authentication.checkRegistrationReceipt({ token }), { forProof: true });
   }
@@ -309,7 +314,7 @@ export function SignupScreen({
 
   return (
     <AccessFormScreen
-      illustration="registration"
+      illustration={phase === 'details' ? 'registration' : 'verification'}
       title={t(($) =>
         phase === 'created'
           ? $.registration.created
@@ -352,15 +357,18 @@ export function SignupScreen({
       ) : phase === 'verification' ? (
         <>
           {!prepared && (
-            <Text>
-              {t(($) =>
-                progress && progress !== 'created' && progress.email === pending?.email
-                  ? $.registration.requestAccepted
-                  : $.registration.awaitingProof,
-              )}
-              {'\n'}
-              {pending?.email}
-            </Text>
+            <>
+              <Text align="center">
+                {t(($) =>
+                  progress && progress !== 'created' && progress.email === pending?.email
+                    ? $.registration.requestAccepted
+                    : $.registration.awaitingProof,
+                )}
+              </Text>
+              <Text align="center" variant="emphasizedBody">
+                {pending?.email}
+              </Text>
+            </>
           )}
           {receiptOnly ? (
             <Text accessibilityLiveRegion="polite">
@@ -373,6 +381,8 @@ export function SignupScreen({
           ) : null}
           <TextField
             label={t(($) => $.registration.proof)}
+            hint={t(($) => $.registration.proofHint)}
+            error={token && !validProof ? t(($) => $.registration.invalidVerification) : undefined}
             value={token}
             onChangeText={(value) => {
               clearProof(value);
@@ -389,6 +399,7 @@ export function SignupScreen({
           <Button
             variant="primary"
             label={t(($) => $.registration[verificationAction])}
+            endIcon="arrowRight"
             busy={busy}
             disabled={
               !verificationEnabled ||
@@ -433,7 +444,11 @@ export function SignupScreen({
             </>
           )}
           {!prepared && canRequest && pending && (
-            <Inline gap={spacing.xs}>
+            <Inline gap={spacing.xs} centered>
+              <FormLink
+                label={t(($) => $.registration.resend)}
+                onPress={() => request(pending.email)}
+              />
               <FormLink
                 label={t(($) => $.registration.changeEmail)}
                 onPress={() => {
@@ -442,10 +457,6 @@ export function SignupScreen({
                   clearProof();
                   setMessage(undefined);
                 }}
-              />
-              <FormLink
-                label={t(($) => $.registration.resend)}
-                onPress={() => request(pending.email)}
               />
               <FormLink label={t(($) => $.registration.abandon)} onPress={() => abandon(onBack)} />
             </Inline>

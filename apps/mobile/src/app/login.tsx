@@ -1,4 +1,5 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import type { NavigationProp } from 'expo-router/react-navigation';
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import type { LoginInput } from '@bunny-talks/validation';
 import { useAccessLifetime } from '../access/use-access-lifetime';
@@ -15,6 +16,7 @@ import {
 
 export default function Login() {
   const router = useRouter();
+  const navigation = useNavigation<NavigationProp<{ index: undefined }>>();
   const params = useLocalSearchParams<{ onboarding?: string }>();
   const onboarding = params.onboarding === '1';
   const snapshot = useSyncExternalStore(authentication.subscribe, authentication.getSnapshot);
@@ -27,7 +29,7 @@ export default function Login() {
       reason === 'suspend' && previous && 'discovery' in previous ? previous : undefined,
     );
   }, []);
-  const { signal: lifetime, currentSignal, renew } = useAccessLifetime({ onEnd: clearDevice });
+  const { signal: lifetime, currentSignal, renew } = useAccessLifetime(clearDevice);
 
   async function run(action: (scope: AbortSignal) => Promise<DeviceAccess | undefined>) {
     const signal = currentSignal();
@@ -67,23 +69,25 @@ export default function Login() {
     });
   }
 
-  function continueToProfile() {
-    const current = authentication.getSnapshot().session;
+  function continueToApp() {
+    const { session: current, operation } = authentication.getSnapshot();
+    const signal = currentSignal();
     if (
-      currentSignal() &&
+      signal &&
+      !signal.aborted &&
       isAuthenticationForeground() &&
       !running.current &&
+      !operation &&
       current.status === 'active' &&
       current.deviceState === 'authorized'
     )
-      router.navigate('/identity');
+      navigation.reset({ index: 0, routes: [{ name: 'index' }] });
   }
 
   if (device && !('notice' in device) && lifetime) {
     return (
       <FirstDeviceAccessScreen
         phase={device}
-        onboarding={onboarding}
         onBack={() => {
           renew();
           clearDevice('blur');
@@ -93,7 +97,7 @@ export default function Login() {
         eligible={session.status === 'active' && session.firstDeviceBootstrapEligible}
         checkingSession={snapshot.operation !== undefined}
         refreshAuthorization={authentication.check}
-        continueToProfile={continueToProfile}
+        continueToApp={continueToApp}
       />
     );
   }
@@ -106,10 +110,10 @@ export default function Login() {
       busy={busy}
       lifetime={lifetime}
       deviceNotice={device && 'notice' in device ? device.notice : undefined}
-      onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/welcome'))}
       onSignup={() => router.replace('/signup')}
       {...(session.status === 'active' &&
-        session.deviceState === 'authorized' && { continueToProfile })}
+        session.deviceState === 'authorized' && { continueToApp })}
       {...(session.status === 'active' && {
         inspectDevice: () => {
           run(async (signal) => {

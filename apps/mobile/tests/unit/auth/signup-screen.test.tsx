@@ -48,6 +48,7 @@ vi.mock('../../../src/access/AccessFormScreen', () => ({ AccessFormScreen: 'Acce
 vi.mock('../../../src/registration/SignupDetails', () => ({ SignupDetails: 'SignupDetails' }));
 vi.mock('../../../src/auth/product-authentication', () => ({
   qualificationRegistrationAvailable: true,
+  isAuthenticationForeground: () => true,
   createSignupPasswordCheck: () => ({ cancel: vi.fn() }),
   authentication: {
     observeSession: () => () => {},
@@ -100,6 +101,20 @@ beforeEach(() => {
   fixture.blur = undefined;
   fixture.stage = 'prepared';
   vi.resetAllMocks();
+});
+
+it('preserves the full pasted proof and refuses a value over the shared bound', () => {
+  const token = `e1.${'A'.repeat(125)}`;
+  fixture.receipt.mockResolvedValueOnce({ status: 'missing', preparationId: 'preparation' });
+  render().field(en.registration.proof).onChangeText!(`${token}A`);
+  expect(render().primary().disabled).toBe(true);
+  render().primary().onPress!();
+  expect(fixture.receipt).not.toHaveBeenCalled();
+
+  render().field(en.registration.proof).onChangeText!(token);
+  expect(render().primary().disabled).toBe(false);
+  render().primary().onPress!();
+  expect(fixture.receipt).toHaveBeenCalledExactlyOnceWith({ token });
 });
 
 it.each(['prepared', 'historical'] as const)(

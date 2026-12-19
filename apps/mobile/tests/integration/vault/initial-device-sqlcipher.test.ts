@@ -448,36 +448,65 @@ describe('initial device façade and receipts with SQLCipher', () => {
         await inspection;
         expect(routes).toEqual([]);
         expect(appAdapters.openExistingStore).toHaveBeenCalledOnce();
-        const first = profile.open(lifetime.signal);
+        const identityLifetime = new AbortController();
+        const stopIdentity = actor.observeSession();
+        const first = profile.open(identityLifetime.signal);
         expect(profile.open(new AbortController().signal)).toBe(first);
         await first;
         expect(profile.getSnapshot()).toBe('missing');
-        await expect(profile.checkHandle(posted.handle, lifetime.signal)).resolves.toEqual({
+        await expect(profile.checkHandle(posted.handle, identityLifetime.signal)).resolves.toEqual({
           available: true,
         });
         await Promise.all([
-          profile.submit(posted, lifetime.signal),
-          profile.submit(posted, lifetime.signal),
+          profile.submit(posted, identityLifetime.signal),
+          profile.submit(posted, identityLifetime.signal),
         ]);
         expect(profile.getSnapshot()).toEqual(persistedProfile);
-        await profile.open(lifetime.signal);
-        await profile.submit(posted, lifetime.signal);
-        expect(routes).toEqual([
-          'GET /v1/me/profile',
-          'POST /v1/me/profile/handle-availability',
-          'POST /v1/me/profile',
-          'GET /v1/me/profile',
-        ]);
-        expect(requests.slice(5)).toEqual(['/v1/session']);
-        expect(read).toHaveBeenCalledTimes(reads);
-        expect(write).toHaveBeenCalledTimes(writes);
-        expect(derive).toHaveBeenCalledTimes(3);
-        expect(appAdapters.openExistingStore).toHaveBeenCalledOnce();
+        stopIdentity();
+        identityLifetime.abort();
+        const stopHome = actor.observeSession();
+        try {
+          const homeLifetime = new AbortController();
+          await profile.open(homeLifetime.signal);
+          expect(profile.getSnapshot()).toEqual(persistedProfile);
+          expect(routes).toEqual([
+            'GET /v1/me/profile',
+            'POST /v1/me/profile/handle-availability',
+            'POST /v1/me/profile',
+            'GET /v1/me/profile',
+          ]);
+          expect(requests.slice(5)).toEqual(['/v1/session']);
+          expect(read).toHaveBeenCalledTimes(reads);
+          expect(write).toHaveBeenCalledTimes(writes);
+          expect(derive).toHaveBeenCalledTimes(3);
+          expect(appAdapters.openExistingStore).toHaveBeenCalledOnce();
+
+          homeLifetime.abort();
+          actor.reconcileOnForeground();
+          await actor.check();
+          await profile.open(new AbortController().signal);
+          expect(profile.getSnapshot()).toEqual(persistedProfile);
+          expect(requests.slice(5)).toEqual(['/v1/session', '/v1/session']);
+          expect(write).toHaveBeenCalledTimes(writes);
+          expect(derive).toHaveBeenCalledTimes(3);
+        } finally {
+          stopHome();
+        }
         actor.requireSessionValidation();
         expect(profile.getSnapshot()).toBe('unobserved');
         await profile.open(lifetime.signal);
         expect(routes).toHaveLength(4);
         expect(appAdapters.openExistingStore).toHaveBeenCalledOnce();
+
+        await actor.check();
+        await profile.open(lifetime.signal);
+        await profile.open(new AbortController().signal);
+        expect(profile.getSnapshot()).toEqual(persistedProfile);
+        expect(requests.slice(7)).toEqual(['/v1/session']);
+        expect(routes.slice(4)).toEqual(['GET /v1/me/profile']);
+        expect(appAdapters.openExistingStore).toHaveBeenCalledTimes(2);
+        expect(write).toHaveBeenCalledTimes(writes);
+        expect(derive).toHaveBeenCalledTimes(3);
         return;
       }
 

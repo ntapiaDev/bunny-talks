@@ -18,7 +18,7 @@ export function LoginScreen({
   onboarding = false,
   onSignIn,
   inspectDevice,
-  continueToProfile,
+  continueToApp,
   busy = false,
   authentication,
   snapshot,
@@ -30,7 +30,7 @@ export function LoginScreen({
   onboarding?: boolean;
   onSignIn: (input: LoginInput) => Promise<unknown>;
   inspectDevice?: () => void;
-  continueToProfile?: () => void;
+  continueToApp?: () => void;
   busy?: boolean;
   snapshot: ReturnType<typeof productAuthentication.getSnapshot>;
   authentication: Pick<
@@ -38,7 +38,8 @@ export function LoginScreen({
     'check' | 'retryRenewal' | 'finishLogout' | 'abandonRegistration' | 'clearCredentialNotice'
   >;
   lifetime: AbortSignal | undefined;
-  deviceNotice?: 'freshRequired' | 'ineligible' | 'unavailable' | undefined;
+  deviceNotice?:
+    'freshRequired' | 'ineligible' | 'localIdentityMissing' | 'unavailable' | undefined;
 }) {
   const { t } = useTranslation();
   const emailField = useRef<ComponentRef<typeof TextInput>>(null);
@@ -62,6 +63,8 @@ export function LoginScreen({
   const canSubmit =
     acceptsInput && operation === undefined && !busy && Boolean(lifetime && !lifetime.aborted);
   const showForm = acceptsInput || status === 'disabled';
+  const firstDevice =
+    onboarding || (session.status === 'active' && session.firstDeviceBootstrapEligible);
   const invalidEmail = !loginEmailSchema.safeParse(email).success;
   const invalidPassword = !loginSchema.shape.password.safeParse(password).success;
   const confirmation =
@@ -102,10 +105,10 @@ export function LoginScreen({
 
   return (
     <AccessFormScreen
-      illustration="login"
-      title={t(($) => $.access.loginTitle)}
+      illustration={firstDevice ? 'vault' : 'login'}
+      title={t(($) => (firstDevice ? $.bootstrap.title : $.access.loginTitle))}
       onBack={onBack}
-      {...(onboarding
+      {...(firstDevice
         ? {
             progress: {
               current: accessProgress.firstDevice,
@@ -128,6 +131,9 @@ export function LoginScreen({
             : undefined
       }
     >
+      {firstDevice && acceptsInput && (
+        <Text align="center">{t(($) => $.bootstrap.introduction)}</Text>
+      )}
       {deviceNotice && (
         <Text accessibilityLiveRegion="polite">{t(($) => $.bootstrap[deviceNotice])}</Text>
       )}
@@ -161,13 +167,13 @@ export function LoginScreen({
           onPress={inspectDevice}
         />
       )}
-      {continueToProfile && (
+      {continueToApp && (
         <Button
           variant="primary"
-          label={t(($) => $.profile.open)}
+          label={t(($) => $.access.continue)}
           busy={busy}
           disabled={operation !== undefined || busy}
-          onPress={continueToProfile}
+          onPress={continueToApp}
         />
       )}
       {showForm && (

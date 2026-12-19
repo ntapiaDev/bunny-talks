@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
-import { Button, Checkbox, PasswordField, Text } from '@bunny-talks/bunny-ui';
+import {
+  Button,
+  Checkbox,
+  PasswordField,
+  radii,
+  spacing,
+  Text,
+  useTheme,
+} from '@bunny-talks/bunny-ui';
 import { decodeFixedBase64Url } from '@bunny-talks/crypto-backup/base64url';
 import { loginSchema } from '@bunny-talks/validation';
 import { accessProgress } from '../../access/access-progress';
@@ -14,7 +22,6 @@ import { openProductBootstrap, resumeProductDevice } from './product-bootstrap';
 type Message = InitialBootstrapOutcome['status'] | 'unavailable';
 
 export function FirstDeviceAccessScreen({
-  onboarding,
   onBack,
   phase,
   lifetime,
@@ -22,9 +29,8 @@ export function FirstDeviceAccessScreen({
   eligible,
   checkingSession,
   refreshAuthorization,
-  continueToProfile,
+  continueToApp,
 }: {
-  onboarding: boolean;
   onBack: () => void;
   phase: FirstDevicePhase;
   lifetime: AbortSignal;
@@ -32,9 +38,10 @@ export function FirstDeviceAccessScreen({
   eligible: boolean;
   checkingSession: boolean;
   refreshAuthorization: () => Promise<void>;
-  continueToProfile?: () => void;
+  continueToApp: () => void;
 }) {
   const { t } = useTranslation();
+  const { colors } = useTheme();
   const current = 'draft' in phase ? phase.draft : undefined;
   const discovery = 'discovery' in phase ? phase.discovery : undefined;
   const [message, setMessage] = useState<Message>();
@@ -120,15 +127,14 @@ export function FirstDeviceAccessScreen({
     discovery.replayOnThisSession;
   const disabled = busy || checkingSession || deviceState === undefined;
   const needsInspection = discovery && !checkReceipt && !terminal && !resumeVault && message;
+  const backupStep = showBackup || resumeVault;
 
   return (
     <AccessFormScreen
-      title={t(($) => $.bootstrap.title)}
-      illustration="login"
+      title={t(($) => (backupStep ? $.bootstrap.backupTitle : $.bootstrap.title))}
+      illustration={backupStep ? 'backup' : 'vault'}
       onBack={onBack}
-      {...(onboarding && {
-        progress: { current: accessProgress.firstDevice, total: accessProgress.total },
-      })}
+      progress={{ current: accessProgress.firstDevice, total: accessProgress.total }}
     >
       {deviceState ? (
         <>
@@ -159,16 +165,30 @@ export function FirstDeviceAccessScreen({
           )}
         </Text>
       )}
-      {message === 'committed' && deviceState === 'authorized' && continueToProfile && (
+      {message === 'committed' && deviceState === 'authorized' && (
         <Button
           variant="primary"
-          label={t(($) => $.profile.open)}
-          onPress={continueToProfile}
+          label={t(($) => $.access.continue)}
+          onPress={continueToApp}
           disabled={disabled}
         />
       )}
-      {showBackup && <Text>{t(($) => $.bootstrap.backupInstructions)}</Text>}
-      {showBackup && <Text>{recoveryCode}</Text>}
+      {showBackup && (
+        <>
+          <Text align="center">{t(($) => $.bootstrap.backupInstructions)}</Text>
+          <Text
+            align="center"
+            variant="emphasizedBody"
+            style={{
+              backgroundColor: colors.surface,
+              borderRadius: radii.md,
+              padding: spacing.md,
+            }}
+          >
+            {recoveryCode}
+          </Text>
+        </>
+      )}
       {(resumeVault || replay) && (
         <PasswordField
           label={t(($) => $.access.password)}

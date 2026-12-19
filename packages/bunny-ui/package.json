@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./access-illustrations": "./src/assets/access/illustrations.ts",
+    "./home-illustration": "./src/assets/home/illustration.ts",
     "./onboarding-illustrations": "./src/assets/onboarding/illustrations.ts",
     "./welcome-illustration": "./src/assets/welcome/illustration.ts",
     "./wordmark": "./src/assets/brand/wordmark.ts"

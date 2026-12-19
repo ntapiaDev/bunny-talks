@@ -11,7 +11,7 @@ export default function NotFound() {
       <Button
         variant="neutral"
         label={t(($) => $.common.returnHome)}
-        onPress={() => router.replace('/')}
+        onPress={() => router.dismissTo('/')}
       />
     </Screen>
   );

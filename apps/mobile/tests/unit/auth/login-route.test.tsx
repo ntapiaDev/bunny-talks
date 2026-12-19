@@ -27,8 +27,9 @@ const fixture = vi.hoisted(() => ({
   inspect: vi.fn(),
   prepare: vi.fn(),
   recover: vi.fn(),
-  navigate: vi.fn(),
+  reset: vi.fn(),
   profileOpen: vi.fn(),
+  profileSnapshot: vi.fn(),
   profileSubmit: vi.fn(),
   identityEffect: undefined as (() => void) | undefined,
   captureIdentityEffect: false,
@@ -59,7 +60,8 @@ vi.mock('expo-router', () => ({
   useFocusEffect: (focus: () => () => void) => {
     fixture.blur ??= focus();
   },
-  useRouter: () => ({ canGoBack: () => false, replace: vi.fn(), navigate: fixture.navigate }),
+  useRouter: () => ({ canGoBack: () => false, replace: vi.fn() }),
+  useNavigation: () => ({ reset: fixture.reset }),
   useLocalSearchParams: () => ({ onboarding: '1' }),
 }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }));
@@ -82,10 +84,12 @@ vi.mock('@bunny-talks/bunny-ui', () => ({
   Checkbox: 'Checkbox',
   FormLink: 'FormLink',
   PasswordField: 'PasswordField',
+  radii: { md: 12 },
   Radio: 'Radio',
   spacing: { sm: 8, xs: 4 },
   Text: 'Text',
   TextField: 'TextField',
+  useTheme: () => ({ colors: { surface: 'white' } }),
 }));
 vi.mock('../../../src/access/AccessFormScreen', () => ({ AccessFormScreen: 'AccessFormScreen' }));
 vi.mock('../../../src/auth/sessions/expo-session-workflow', () => ({
@@ -101,7 +105,7 @@ vi.mock('../../../src/vault/bootstrap/product-bootstrap', async (original) => ({
 vi.mock('../../../src/profile/product-profile', () => ({
   profile: {
     open: fixture.profileOpen,
-    getSnapshot: () => 'missing',
+    getSnapshot: fixture.profileSnapshot,
     subscribe: vi.fn(),
     submit: fixture.profileSubmit,
   },
@@ -186,6 +190,7 @@ function loginResult(session: SessionDto) {
 }
 beforeEach(async () => {
   vi.clearAllMocks();
+  fixture.profileSnapshot.mockReturnValue('missing');
   vi.stubEnv('EXPO_PUBLIC_BUNNY_API_ORIGIN', 'https://session-fixture.invalid');
   vi.stubEnv('EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION', undefined);
   fixture.sessions.validateCurrent.mockResolvedValue({ status: 'none' });
@@ -203,7 +208,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it('keeps ordinary sign-in independent of vault discovery and opens the 7/7 only on request', async () => {
+it('returns from ordinary sign-in to the main route without inspecting the vault in the login screen', async () => {
   const authorized = {
     ...pending,
     deviceState: 'authorized',
@@ -231,11 +236,50 @@ it('keeps ordinary sign-in independent of vault discovery and opens the 7/7 only
   expect(fixture.prepare).not.toHaveBeenCalled();
 
   controls(loginForm())
-    .find(({ props }) => props.label === en.profile.open)
+    .find(({ props }) => props.label === en.access.continue)
     ?.props.onPress?.();
-  expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith('/identity');
+  expect(fixture.reset).toHaveBeenCalledExactlyOnceWith({ index: 0, routes: [{ name: 'index' }] });
   expect(fixture.inspect).not.toHaveBeenCalled();
   expect(fixture.sessions.validateCurrent).toHaveBeenCalledTimes(2);
+});
+
+it('offers only the creation check while the profile outcome is uncertain', async () => {
+  loginResult({ ...pending, deviceState: 'authorized', firstDeviceBootstrapEligible: false });
+  await route().props.onSignIn(credentials);
+  blurRoute();
+  fixture.profileSnapshot.mockReturnValue('uncertain');
+  identityRoute();
+  const view = identityRoute();
+  const presented = controls(identityForm(view));
+  expect(presented.some(({ props }) => props.label === en.profile.nickname)).toBe(false);
+  presented.find(({ props }) => props.label === en.profile.verify)?.props.onPress?.();
+  expect(fixture.profileSubmit).toHaveBeenCalledExactlyOnceWith(undefined, view.props.lifetime);
+});
+
+it('explains a verified local absence when the user examines an authorized device', async () => {
+  loginResult({ ...pending, deviceState: 'authorized', firstDeviceBootstrapEligible: false });
+  await route().props.onSignIn(credentials);
+  fixture.inspect.mockResolvedValueOnce({ local: { status: 'none' } });
+  controls(loginForm())
+    .find(({ props }) => props.label === en.bootstrap.inspect)
+    ?.props.onPress?.();
+  await vi.waitFor(() => {
+    expect(
+      controls(loginForm()).some(
+        ({ props }) => props.children === en.bootstrap.localIdentityMissing,
+      ),
+    ).toBe(true);
+  });
+  fixture.inspect.mockResolvedValueOnce({ local: { status: 'ready-without-operation' } });
+  controls(loginForm())
+    .find(({ props }) => props.label === en.bootstrap.inspect)
+    ?.props.onPress?.();
+  await vi.waitFor(() => {
+    expect(route().props).toMatchObject({ busy: false, deviceNotice: undefined });
+  });
+  expect(fixture.sessions.validateCurrent).toHaveBeenCalledTimes(2);
+  expect(fixture.prepare).not.toHaveBeenCalled();
+  expect(fixture.reset).not.toHaveBeenCalled();
 });
 
 it('binds the real identity route to the focused lifetime and keeps manual profile input', async () => {
@@ -285,6 +329,28 @@ it('binds the real identity route to the focused lifetime and keeps manual profi
   expect(fixture.profileOpen).toHaveBeenLastCalledWith(resumed);
   blurRoute();
   expect(resumed.aborted).toBe(true);
+});
+
+it('replaces the access history only while the profile and route lifetime remain applicable', async () => {
+  loginResult({ ...pending, deviceState: 'authorized', firstDeviceBootstrapEligible: false });
+  await route().props.onSignIn(credentials);
+  blurRoute();
+
+  identityRoute();
+  const view = identityRoute();
+  view.props.onContinue();
+  expect(fixture.reset).not.toHaveBeenCalled();
+
+  fixture.profileSnapshot.mockReturnValue({ nickname: 'Élodie' });
+  const action = controls(identityForm(view)).find(
+    ({ props }) => props.label === en.access.continue,
+  );
+  action?.props.onPress?.();
+  expect(fixture.reset).toHaveBeenCalledExactlyOnceWith({ index: 0, routes: [{ name: 'index' }] });
+  blurRoute();
+  action?.props.onPress?.();
+  expect(fixture.reset).toHaveBeenCalledOnce();
+  expect(fixture.sessions.validateCurrent).toHaveBeenCalledTimes(2);
 });
 
 it('shows only a fresh eligible draft and discards late navigation after leaving the route', async () => {

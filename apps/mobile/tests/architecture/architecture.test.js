@@ -164,7 +164,7 @@ function localTarget(file, specifier) {
     if (target) return target;
     // Metro consumes these files as assets, without module imports to follow.
     if (
-      /\.(json|png|webp)$/u.test(candidate) &&
+      /\.(json|jpg|png|webp)$/u.test(candidate) &&
       statSync(candidate, { throwIfNoEntry: false })?.isFile()
     )
       return candidate;

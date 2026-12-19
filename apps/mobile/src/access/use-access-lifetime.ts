@@ -6,13 +6,7 @@ import {
   observeFocusedAccess,
 } from '../auth/product-authentication';
 
-export function useAccessLifetime({
-  reuseActive = false,
-  onEnd,
-}: {
-  reuseActive?: boolean;
-  onEnd?: (reason: 'suspend' | 'blur') => void;
-} = {}) {
+export function useAccessLifetime(onEnd?: (reason: 'suspend' | 'blur') => void) {
   const scope = useRef<AbortController | undefined>(undefined);
   const [signal, setSignal] = useState<AbortSignal>();
   const start = useCallback(() => {
@@ -20,11 +14,10 @@ export function useAccessLifetime({
     scope.current = new AbortController();
     setSignal(scope.current.signal);
   }, []);
-
   useFocusEffect(
     useCallback(() => {
       start();
-      const stop = authentication.observeSession(isAuthenticationForeground, { reuseActive });
+      const stop = authentication.observeSession(isAuthenticationForeground);
       const unbind = observeFocusedAccess(() => {
         start();
         onEnd?.('suspend');
@@ -36,7 +29,7 @@ export function useAccessLifetime({
         stop();
         onEnd?.('blur');
       };
-    }, [onEnd, reuseActive, start]),
+    }, [onEnd, start]),
   );
 
   return {

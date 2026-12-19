@@ -228,6 +228,16 @@ export function createAuthentication(
           ? failure(error, previous)
           : { session: previous.session, notice: 'configurationError' };
       }
+      // A foreground transition can invalidate the projection while this operation settles.
+      if (
+        snapshot.session !== previous.session &&
+        snapshot.session.status === 'unverified' &&
+        next.session.status !== 'signedOut' &&
+        next.session.status !== 'registrationPending' &&
+        next.session.status !== 'disabled'
+      ) {
+        next = { ...next, session: snapshot.session };
+      }
       running = undefined;
       publish(next);
     });
@@ -346,11 +356,8 @@ export function createAuthentication(
       if (snapshot.session.status === 'active')
         publish({ ...snapshot, session: { status: 'validationRequired' } });
     },
-    observeSession(
-      isForeground: () => boolean = () => true,
-      options?: { readonly reuseActive?: boolean },
-    ) {
-      if (++observers === 1 && (!options?.reuseActive || snapshot.session.status !== 'active'))
+    observeSession(isForeground: () => boolean = () => true) {
+      if (++observers === 1 && snapshot.session.status === 'unverified')
         check(() => observers > 0 && isForeground()).catch(reportAuthenticationFailure);
       return () => {
         observers--;
@@ -358,8 +365,24 @@ export function createAuthentication(
     },
     reconcileOnForeground(isForeground: () => boolean = () => true) {
       const { status } = snapshot.session;
-      if (observers > 0 && status !== 'signedOut' && status !== 'registrationPending')
-        check(() => observers > 0 && isForeground()).catch(reportAuthenticationFailure);
+      const current = () => observers > 0 && isForeground();
+      const stable =
+        status === 'signedOut' || status === 'registrationPending' || status === 'disabled';
+      if (observers > 0) {
+        if (!stable) check(current).catch(reportAuthenticationFailure);
+        return;
+      }
+      const pending = running;
+      if (pending ? snapshot.operation === 'registration' : stable || status === 'unverified')
+        return;
+
+      publish({ ...snapshot, session: { status: 'unverified' } });
+      pending
+        ?.then(() => {
+          if (current() && snapshot.session.status === 'unverified') return check(current);
+          return undefined;
+        })
+        .catch(reportAuthenticationFailure);
     },
     check,
     login: (input: LoginInput, signal?: AbortSignal) => signIn(input, 'login', signal),

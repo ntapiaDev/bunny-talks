@@ -1,7 +1,7 @@
 export const en = {
   profile: {
     title: 'Your identity',
-    open: 'Continue to your profile',
+    backToLogin: 'Back to sign-in',
     nickname: 'Display name',
     handle: 'Username',
     gender: 'Gender (optional)',
@@ -46,6 +46,7 @@ export const en = {
     },
   },
   common: {
+    back: 'Back',
     dismiss: 'Dismiss',
     retry: 'Try again',
     returnHome: 'Return to home',
@@ -56,8 +57,14 @@ export const en = {
     start: 'Get started',
     signIn: 'Sign in',
   },
+  home: {
+    title: 'Home',
+    greeting: 'Welcome, {{nickname}}!',
+    comingSoon: 'Coming to Bunny Talks',
+    findSomeone: 'Find someone you know',
+    discoverPeople: 'Discover new people',
+  },
   onboarding: {
-    back: 'Back',
     skip: 'Skip',
     next: 'Next',
     createAccount: 'Create my account',
@@ -139,9 +146,14 @@ export const en = {
     termsError: 'Accept the terms of use to continue.',
   },
   bootstrap: {
-    title: 'Secure your first device',
+    title: 'Secure your cocoon',
+    introduction:
+      'Your vault protects your Bunny Talks identity keys. Verify your password to prepare your recovery key.',
+    backupTitle: 'Your recovery key',
     inspect: 'Check this device',
     freshRequired: 'Sign in again with your password to create your vault.',
+    localIdentityMissing:
+      'This device is missing its local identity. Use your original installation if it is still available.',
     ineligible:
       'This device cannot be used for setup. Return to the installation you used to register.',
     unavailable: 'This device could not be prepared or checked right now.',
@@ -160,7 +172,7 @@ export const en = {
     committed: 'The setup receipt has been confirmed.',
     localIdentityVerified: 'The local identity was verified on this device.',
     backupInstructions:
-      'Write down this key and keep it outside the app. It can restore access to your vault.',
+      'Write down this key and keep it somewhere safe outside this phone. It lets you recover access to your vault. Keep it private.',
     savedKey: 'Saved recovery key',
     showKey: 'Show key',
     hideKey: 'Hide key',
@@ -174,9 +186,10 @@ export const en = {
     resume: 'Resume registration',
     verifyTitle: 'Verify your email',
     requestAccepted: 'We received your request. Check the email address shown below.',
-    awaitingProof: 'If you received a verification message, paste the proof below.',
+    awaitingProof: 'Check the email inbox you used to sign up.',
     leaveToSignIn: 'Leave registration and sign in',
     proof: 'Verification proof',
+    proofHint: 'Enter or paste the full proof you received by email.',
     verify: 'Verify and create account',
     receipt: 'Check registration result',
     resend: 'Request another email',

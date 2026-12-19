@@ -18,6 +18,7 @@ export function ProfileScreen({
   foreground,
   retry,
   onBack,
+  onContinue,
 }: {
   access: ProfileAccess;
   lifetime: AbortSignal | undefined;
@@ -25,9 +26,10 @@ export function ProfileScreen({
   foreground: boolean;
   retry: () => void;
   onBack: () => void;
+  onContinue: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { width, height, fontScale } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const confirmed = useSyncExternalStore(access.subscribe, access.getSnapshot);
   const [nickname, setNickname] = useState('');
   const [visibility, setVisibility] = useState<CreateProfile['visibility']>();
@@ -74,7 +76,10 @@ export function ProfileScreen({
     setSubmitFeedback(undefined);
     Keyboard.dismiss();
     try {
-      const result = await access.submit(input.success ? input.data : undefined, lifetime);
+      const result = await access.submit(
+        confirmed === 'missing' && input.success ? input.data : undefined,
+        lifetime,
+      );
       if (lifetime.aborted) return;
       if (result === 'handle-unavailable') handle.reportConflict();
       else setSubmitFeedback(result);
@@ -88,7 +93,6 @@ export function ProfileScreen({
     <AccessFormScreen
       title={t(($) => $.profile.title)}
       illustration="identity"
-      illustrationMaxHeight={Math.max(100, height * 0.26)}
       progress={{ current: accessProgress.identity, total: accessProgress.total }}
       onBack={onBack}
     >
@@ -107,9 +111,29 @@ export function ProfileScreen({
           />
         </>
       ) : typeof confirmed !== 'string' ? (
-        <Text accessibilityLiveRegion="polite">
-          {t(($) => $.profile.confirmed, { nickname: confirmed.nickname })}
-        </Text>
+        <>
+          <Text accessibilityLiveRegion="polite">
+            {t(($) => $.profile.confirmed, { nickname: confirmed.nickname })}
+          </Text>
+          <Button
+            variant="primary"
+            label={t(($) => $.access.continue)}
+            endIcon="arrowRight"
+            disabled={!active || busy}
+            onPress={onContinue}
+          />
+        </>
+      ) : confirmed === 'uncertain' ? (
+        <>
+          <Text accessibilityLiveRegion="polite">{t(($) => $.profile.verifyCreation)}</Text>
+          <Button
+            variant="primary"
+            label={t(($) => $.profile.verify)}
+            busy={busy}
+            disabled={!active || busy}
+            onPress={() => void submit()}
+          />
+        </>
       ) : (
         <>
           <TextField
@@ -209,26 +233,20 @@ export function ProfileScreen({
             <Text accessibilityLiveRegion="polite">{t(($) => $.profile.visibilityError)}</Text>
           )}
           <Text tone="textSecondary">{t(($) => $.profile.contactsHint)}</Text>
-          {confirmed === 'uncertain' ? (
-            <Text accessibilityLiveRegion="polite">{t(($) => $.profile.verifyCreation)}</Text>
-          ) : (
-            submitFeedback && (
-              <Text accessibilityLiveRegion="polite">
-                {t(($) => $.profile.submission[submitFeedback])}
-              </Text>
-            )
+          {submitFeedback && (
+            <Text accessibilityLiveRegion="polite">
+              {t(($) => $.profile.submission[submitFeedback])}
+            </Text>
           )}
           <Button
             variant="primary"
-            label={t(($) => (confirmed === 'uncertain' ? $.profile.verify : $.access.continue))}
+            label={t(($) => $.access.continue)}
             endIcon="arrowRight"
             busy={busy}
             onPress={() => {
               void submit();
             }}
-            disabled={
-              busy || !active || (confirmed === 'missing' && handle.status === 'unavailable')
-            }
+            disabled={busy || !active || handle.status === 'unavailable'}
           />
         </>
       )}

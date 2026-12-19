@@ -15,7 +15,7 @@ export function AccessHeader({
 
   return (
     <View style={styles.navigation}>
-      <IconButton icon="chevronLeft" label={t(($) => $.onboarding.back)} onPress={onBack} />
+      <IconButton icon="chevronLeft" label={t(($) => $.common.back)} onPress={onBack} />
       {progress && (
         <View style={styles.progress}>
           <ProgressIndicator {...progress} label={t(($) => $.onboarding.progress, progress)} />

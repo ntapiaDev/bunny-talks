@@ -60,7 +60,7 @@ it('reuses the same Android application and session owner across route mounts', 
   await authentication.check();
   stop();
   const stopAgain = authentication.observeSession();
-  await authentication.check();
+  expect(authentication.getSnapshot().operation).toBeUndefined();
   stopAgain();
   expect(authentication.getSnapshot()).toEqual({ session: { status: 'signedOut' } });
   expect(nativeClient).toHaveBeenCalledOnce();
@@ -121,4 +121,69 @@ it('does no vault work for ordinary login and coalesces foreground checks behind
   suspendProductAuthentication();
   resumeProductAuthentication();
   expect(owner.validateCurrent).toHaveBeenCalledTimes(3);
+  expect(authentication.getSnapshot().session.status).toBe('unverified');
+
+  const stopAfterResume = authentication.observeSession();
+  await authentication.check();
+  expect(owner.validateCurrent).toHaveBeenCalledTimes(4);
+  expect(authentication.getSnapshot().session.status).toBe('active');
+  stopAfterResume();
 });
+
+it.each(['before', 'after'] as const)(
+  'revalidates on a new foreground observed %s the previous check settles',
+  async (observation) => {
+    platform.OS = 'android';
+    vi.stubEnv('EXPO_PUBLIC_BUNNY_API_ORIGIN', 'https://session-fixture.invalid');
+    vi.stubEnv('EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION', undefined);
+    const {
+      authentication,
+      isAuthenticationForeground,
+      resumeProductAuthentication,
+      suspendProductAuthentication,
+    } = await import('../../../src/auth/product-authentication');
+    await authentication.check();
+    const owner = sessionWorkflow.mock.results[0]!.value;
+    const active = {
+      status: 'active',
+      session: { deviceState: 'authorized', firstDeviceBootstrapEligible: false },
+    };
+    owner.validateCurrent.mockResolvedValueOnce(active);
+    await authentication.check();
+    owner.validateCurrent.mockClear();
+
+    const stop = authentication.observeSession(isAuthenticationForeground);
+    let finish!: (result: unknown) => void;
+    owner.validateCurrent.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const previousCheck = authentication.check();
+    await vi.waitFor(() => expect(owner.validateCurrent).toHaveBeenCalledOnce());
+    stop();
+    suspendProductAuthentication();
+    resumeProductAuthentication();
+    expect(authentication.getSnapshot()).toMatchObject({
+      session: { status: 'unverified' },
+      operation: 'check',
+    });
+
+    const publish = vi.fn(() => authentication.getSnapshot().session.status);
+    const unsubscribe = authentication.subscribe(publish);
+    let stopAfterResume =
+      observation === 'before'
+        ? authentication.observeSession(isAuthenticationForeground)
+        : undefined;
+    expect(owner.validateCurrent).toHaveBeenCalledOnce();
+    finish(active);
+    await previousCheck;
+
+    if (observation === 'after') {
+      expect(owner.validateCurrent).toHaveBeenCalledOnce();
+      stopAfterResume = authentication.observeSession(isAuthenticationForeground);
+    }
+    await vi.waitFor(() => expect(authentication.getSnapshot().session.status).toBe('signedOut'));
+    expect(owner.validateCurrent).toHaveBeenCalledTimes(2);
+    expect(publish.mock.results.map(({ value }) => value)).not.toContain('active');
+    expect(owner.login).not.toHaveBeenCalled();
+    stopAfterResume?.();
+    unsubscribe();
+  },
+);

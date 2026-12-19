@@ -48,7 +48,7 @@ export default function Onboarding() {
     <Screen key={active} fillViewport>
       <AccessHeader
         progress={{ current, total: accessProgress.total }}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/welcome'))}
         onSkip={() => router.navigate('/signup')}
       />
       <View

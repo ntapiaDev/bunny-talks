@@ -270,9 +270,7 @@ describe('installation credentials and durable issuance journal', () => {
       deviceState: 'authorized',
       firstDeviceBootstrapEligible: false,
     });
-    application.reconcileOnForeground();
-    expect(application.getSnapshot().operation).toBeUndefined();
-    const stopObserving = application.observeSession(() => true, { reuseActive: true });
+    const stopObserving = application.observeSession();
     expect(application.getSnapshot().operation).toBeUndefined();
     application.reconcileOnForeground();
     const resumed = application.check();
