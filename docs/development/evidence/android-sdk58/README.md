@@ -257,3 +257,27 @@ Les deux vérifications TypeScript, ESLint, Prettier et 20 tests ciblés passent
 ## J3-B.2 — Présentation de l’inscription après revue
 
 Sur `Pixel_8` (API 37, x86_64), le SHA-256 de l’APK installé correspond à la candidate Standard Debug d’identité visuelle attestée ci-dessus. Avec Metro 8082, le parcours en français du carrousel au 4/7, le passage du clavier de l’e-mail au mot de passe, l’affichage et le remasquage avec conservation du focus, puis la réouverture sans les deux saisies synthétiques sont observés. La date de naissance, les conditions et Continuer sont indisponibles sur ce profil. Les échanges HTTPS du 5/7 restent `NOT_RUN` sur cette candidate.
+
+## J3-D.1 — Candidate Standard Debug durable
+
+Le développeur atteste la compilation locale du 19 décembre 2026 sur `151827a3f8cd8d8289768b4de2ff2e4b55df5717`, avec un worker Gradle en 5 min 39 s, suivie de l’inspection automatisée et de la publication. Le checkout dédié indique la révision approuvée. Le lockfile installé et les fichiers de configuration et d’outillage comparés concordent. Les métadonnées Gradle de la sortie Debug concordent avec l’identité et le code de version relevés dans l’APK. Le rapport v3 identifie le binaire par son empreinte. Le lien à la révision source repose sur le relevé du développeur et l’état du checkout producteur.
+
+| Élément | Valeur |
+| --- | --- |
+| SHA-256 de `app.apk` | `64505592b3c1c3e7c380236ae6b0e76ae8aa19e1bac0b1ef3d76a0c8a0bec8ff` |
+| Publication locale | `standard-64505592b3c1c3e7c380236ae6b0e76ae8aa19e1bac0b1ef3d76a0c8a0bec8ff` dans le cache Android, avec `app.apk` et `report.json` |
+| Profil et identité | `standard`, `fr.bunnytalks.mobile`, Debug `x86_64`, version `0.1.0`, code `1` |
+| SHA-256 du certificat signataire Debug | `fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c` |
+| SHA-256 de la CA publique | `63e559f22d9048a8510500ac386a5ff8621b1ae51a40c74e0399d32b04b5230b` |
+| Origine applicative native | `https://10.0.2.2:30443` |
+| APK précédent à vérifier avant mise à jour | `8539bb8ac77b7ce812863a46b95cee67e9bf5f5461a849f1a5ab71c57f2df2a8` |
+
+**Inspection statique `PASS`.** Le SHA recalculé et les champs du rapport concordent. La signature est valide. Le paquet, le signataire et le code de version correspondent à l’APK historique. Le manifeste associe la CA attendue au seul hôte `10.0.2.2` et fixe l’origine HTTPS du client natif. La politique réseau autorise explicitement le HTTP sur `127.0.0.1` pour Metro. L’APK ne contient ni bundle Hermes embarqué ni marqueur de bundle. Les DEX contiennent notamment les modules Font, SystemUI, SplashScreen, Localization, SecureStore, SQLite et ApplicationHttps. Les bibliothèques SQLite et Argon2id attendues sont présentes. Les quatre polices correspondent aux sources et les graisses inscrites sont 400, 600 et 700 selon la famille. Les icônes raster et le splash jour et nuit correspondent aux ressources historiques. Les XML d’icônes adaptatives, les couleurs des deux thèmes, les schémas URI, le portrait et `adjustResize` sont présents. Les permissions déclarées sont identiques à celles du précédent APK. Les règles déclarent l’exclusion de `SecureStore` pour la sauvegarde classique, le cloud et le transfert. Le DEX de `MainActivity` appelle `setRecentsScreenshotEnabled(false)` à partir de l’API 33, après l’enregistrement du splash et avant `ReactActivity.onCreate`.
+
+**Installation `PASS`.** Le développeur atteste la mise à jour en place. Le relevé indépendant du seul `base.apk` installé confirme l’empreinte de cette candidate sur `Pixel_8`, `emulator-5554`, transport ADB `1`, Android API 37 `x86_64`.
+
+**Banc et démarrage `PASS`.** `pnpm workspace:prepare` a actualisé les sorties. Le PostgreSQL de qualification 18.7 a démarré, puis les migrations gardées ont réussi. Une transaction en lecture seule avant démarrage a relevé zéro compte, inscription, profil, appareil, session, coffre, publication, opération et liaison d’amorçage. SMTP TLS a validé la CA et la boîte était vide. L’API a renvoyé `200` sur `/health/live` avec la CA depuis WSL et Windows, ce dernier avec curl OpenSSL. Sur `Pixel_8`, un `GET /health/live` sans autorisation ni donnée de compte a renvoyé `200` avec `status: ok` via le pont HTTPS natif de l’APK sur son origine compilée. Metro a servi `apps/mobile/index.ts` sur `8082` via la redirection ADB ciblée. Le lancement à froid de `MainActivity` a affiché l’action « Commencer ».
+
+**Cycle Fast Refresh `PASS`.** Le client HMR était actif. Un événement de surveillance sur un fichier témoin temporaire vide, hors des routes, a déclenché deux appels à `update-done` dans le client Expo de la session Hermes de `Pixel_8`. Le témoin et le point de trace DevTools ont été retirés. Le PID `31380` et l’écran d’entrée ont été confirmés après le contrôle. Le second relevé SQL a conservé les neuf compteurs à zéro. PostgreSQL, SMTP, API et Metro ont été laissés actifs pour la recette.
+
+**Observations encore `NOT_RUN`.** La recette personnelle, la validation graphique et ergonomique, un changement visuel après Fast Refresh, le rendu du splash, les effets de la protection du sélecteur d’applications et les captures ordinaires restent à observer. Les preuves historiques, les qualifications différées et les verrous d’activation gardent leur portée. Le lot `chore(mobile): prepare standard debug for product testing` est soumis à clôture définitive à l’issue du démarrage. [Recette J3-D.1](../../mobile-qualification-prerequisites.md#recette-utilisateur-et-socle-bunny-ui)

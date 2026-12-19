@@ -27,11 +27,16 @@ it('routes Android application requests through ApplicationHttps', async () => {
     contentType: null,
     bytes: new ArrayBuffer(0),
   }));
-  requireNativeModule.mockReturnValue({ reserve: () => 'fixture-id', execute, cancel: vi.fn() });
+  requireNativeModule.mockReturnValue({
+    applicationOrigin: () => config.origin,
+    reserve: () => 'fixture-id',
+    execute,
+    cancel: vi.fn(),
+  });
 
   const client = createMobileApplicationHttpClient(config);
   await client.request({ method: 'GET', path: '/v1/fixture', expectedStatuses: [204] });
-  expect(requireNativeModule).toHaveBeenCalledExactlyOnceWith('ApplicationHttps');
+  expect(requireNativeModule).toHaveBeenCalledWith('ApplicationHttps');
   expect(execute).toHaveBeenCalledExactlyOnceWith(
     'fixture-id',
     'https://fixture.invalid/v1/fixture',
@@ -41,6 +46,27 @@ it('routes Android application requests through ApplicationHttps', async () => {
     50,
   );
 });
+
+it.each([{}, { applicationOrigin: () => 'https://another.invalid' }])(
+  'refuses a missing or different Android APK origin before reserving a request',
+  (native) => {
+    platform.OS = 'android';
+    const reserve = vi.fn();
+    requireNativeModule.mockReturnValue({ ...native, reserve });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('__DEV__', true);
+    try {
+      expect(() => createMobileApplicationHttpClient(config)).toThrow('HTTP configuration');
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Check Metro and the installed APK'),
+      );
+      expect(reserve).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 it('requires the exact native admission on the iOS Initialization profile', async () => {
   platform.OS = 'ios';

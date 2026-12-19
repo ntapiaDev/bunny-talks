@@ -5,7 +5,7 @@ umask 077
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
 script_dir="$repo_root/apps/mobile/qualification/android"
 usage() {
-  echo 'Usage: pnpm android:build /absolute/build-checkout {standard|standard-release|synthetic-release|initialization-https [--argon2-contexts] [--ca /absolute/public-ca.pem]}' >&2
+  echo 'Usage: pnpm android:build /absolute/build-checkout {standard [--ca /absolute/public-ca.pem]|standard-release|synthetic-release|initialization-https [--argon2-contexts] [--ca /absolute/public-ca.pem]}' >&2
   exit 2
 }
 
@@ -14,14 +14,19 @@ profile=$2
 shift 2
 selection=$(env -i "PATH=$PATH" node --input-type=commonjs - "$script_dir/profiles.json" "$profile" <<'JS'
 const [path, name] = process.argv.slice(2);
-const { abi, profiles } = require(path);
+const { abi, profiles, qualificationOrigin } = require(path);
 if (!Object.hasOwn(profiles, name)) process.exit(2);
-const { variant, package: id, https } = profiles[name];
-console.log([variant, id, abi, https].join('\n'));
+const { variant, package: id, https, embeddedBundle } = profiles[name];
+const initialization = name === 'initialization-https';
+if (https !== (name === 'standard' || initialization) ||
+    variant !== (https ? 'debug' : 'release') || embeddedBundle !== (variant === 'release' || initialization) ||
+    !/^https:\/\/(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[1-9][0-9]*$/.test(qualificationOrigin)) process.exit(2);
+console.log([variant, id, abi, https, embeddedBundle, qualificationOrigin].join('\n'));
 JS
 ) || usage
 mapfile -t fields <<< "$selection"
 variant=${fields[0]} package=${fields[1]} abi=${fields[2]} https=${fields[3]}
+embedded=${fields[4]} origin=${fields[5]}
 argon2_contexts=false
 if [[ "$profile" == initialization-https && "${1:-}" == --argon2-contexts ]]; then
   argon2_contexts=true
@@ -106,7 +111,8 @@ if [[ "$profile" == synthetic-release ]]; then
 fi
 ca=
 if [[ -n "$ca_path" ]]; then
-  resources="$work/res"
+  generated="$work/https"
+  resources="$generated/res"
   ca="$resources/raw/bunny_initialization_qualification_ca.pem"
   mkdir -p "$resources/raw" "$resources/xml"
   # Accept only one certificate: OpenSSL alone can ignore trailing PEM blocks or DER bytes.
@@ -127,10 +133,37 @@ if [[ -n "$ca_path" ]]; then
     echo 'Provide exactly one public CA certificate in PEM format, valid and self-signed.' >&2
     exit 2
   fi
-  cp -- "$script_dir/initialization-https/res/xml/bunny_initialization_qualification_network_security.xml" "$resources/xml/"
-  init_scripts+=(-I ../qualification/android/initialization-https.init.gradle "-PbunnyInitializationHttpsResources=$resources")
-  profile_env+=(BUNNY_CRYPTO_QUALIFICATION=initialization EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization
-    EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN=https://10.0.2.2:30443)
+  authority=${origin#https://}
+  network=bunny_initialization_qualification_network_security
+  sed "s/@QUALIFICATION_HOST@/${authority%:*}/" \
+    "$script_dir/initialization-https/res/xml/$network.xml" > "$resources/xml/$network.xml"
+  profile_env+=("BUNNY_ANDROID_HTTPS_PROFILE=$profile")
+  if [[ "$profile" == standard ]]; then
+    # Keep Metro on the device loopback, including Android versions before API 37.
+    sed -i '/<\/network-security-config>/i\  <domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">127.0.0.1</domain></domain-config>' \
+      "$resources/xml/$network.xml"
+    profile_env+=("EXPO_PUBLIC_BUNNY_API_ORIGIN=$origin")
+  else
+    profile_env+=(BUNNY_CRYPTO_QUALIFICATION=initialization EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization
+      "EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN=$origin")
+  fi
+  {
+    cat <<EOF_MANIFEST
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+EOF_MANIFEST
+    if [[ "$profile" == standard ]]; then
+      echo '  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />'
+    fi
+    cat <<EOF_MANIFEST
+  <application android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/$network">
+    <meta-data android:name="BunnyApplicationHttpsOrigin" android:value="$origin" />
+EOF_MANIFEST
+    if [[ "$embedded" == true ]]; then
+      echo '    <meta-data android:name="EXDevClientEmbeddedBundle" android:value="true" />'
+    fi
+    printf '  </application>\n</manifest>\n'
+  } > "$generated/AndroidManifest.xml"
+  init_scripts+=(-I ../qualification/android/qualification-https.init.gradle "-PbunnyQualificationHttpsResources=$generated")
 fi
 
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-"$HOME/Android/Sdk"}}
@@ -178,7 +211,7 @@ printf '[android:build] Compiling %s (%s) with %s Gradle workers.\n' "$variant" 
 
 apk="$PWD/app/build/outputs/apk/$variant/app-$variant.apk"
 printf '[android:build] Inspecting the APK.\n' >&2
-"${clean_env[@]}" bash "$script_dir/inspect-android.sh" "$aapt" "$apk" "$package" "$variant" "$work" "$ca" "$abi" "$test_apk" "$profile"
+"${clean_env[@]}" bash "$script_dir/inspect-android.sh" "$aapt" "$apk" "$package" "$variant" "$work" "$ca" "$abi" "$test_apk" "$profile" "$embedded" "$origin"
 
 # Publish the inspected bytes and their report in one rename on the output filesystem.
 digest=$(sha256sum < "$apk")
@@ -202,11 +235,11 @@ if [[ -n "$test_apk" ]]; then
 fi
 mv -- "$apk" "$pending/app.apk"
 "${clean_env[@]}" node --input-type=commonjs - \
-  "$pending/report.json" "$profile" "$package" "$variant" "$abi" "$digest" "$test_digest" "$work" <<'JS'
+  "$pending/report.json" "$profile" "$package" "$variant" "$abi" "$digest" "$test_digest" "$work" "$origin" <<'JS'
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 const { dirname, join } = require('node:path');
-const [report, profile, id, variant, abi, sha256, testSha256, work] = process.argv.slice(2);
+const [report, profile, id, variant, abi, sha256, testSha256, work, origin] = process.argv.slice(2);
 const inspection = (name) => {
   const path = work + '/' + name + '.sha256';
   return fs.existsSync(path) ? fs.readFileSync(path, 'utf8').trim() : null;
@@ -215,10 +248,11 @@ const r8Digest = (name) => createHash('sha256')
   .update(fs.readFileSync(join(dirname(report), name)))
   .digest('hex');
 fs.writeFileSync(report, JSON.stringify({
-  version: 2, profile, package: id, variant, abi, sha256,
+  version: profile === 'standard' ? 3 : 2, profile, package: id, variant, abi, sha256,
   signerSha256: inspection('signer'),
   hermesSha256: inspection('hermes'),
   caSha256: inspection('ca'),
+  ...(profile === 'standard' && { applicationOrigin: origin }),
   ...(profile === 'synthetic-release' && {
     r8: {
       configurationSha256: r8Digest('configuration.txt'),

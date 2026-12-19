@@ -73,7 +73,7 @@ Après arbitrage et autorisation, choisir `ios-observe` avec une candidate `cryp
 
 ### Qualification Android
 
-La recette active construit le standard ou Initialization. Le profil Initialization HTTPS exerce le premier appareil, les refus d’origine et les diagnostics Argon2id requis. Les sources et résultats du laboratoire HTTPS Android large sont référencés dans l’archive. [Build Android](local-development.md#construire-un-apk-android) · [Observations d’Initialization](mobile-qualification-prerequisites.md#conduite-des-observations-en-e) · [Archive](https-archive-index.md#bancs-android-retirés-en-i3)
+La recette active construit les quatre profils du catalogue. Standard Debug et Initialization HTTPS partagent l’installation de la politique TLS et de la CA limitée. Standard Debug réserve la boucle locale HTTP à Metro. Initialization HTTPS embarque son entrée et son bundle Hermes pour observer le premier appareil, les refus d’origine et les diagnostics Argon2id requis. Les deux profils Release excluent ces ressources HTTPS. Les sources et résultats du laboratoire HTTPS Android large sont référencés dans l’archive. [Build Android](local-development.md#construire-un-apk-android) · [Observations d’Initialization](mobile-qualification-prerequisites.md#conduite-des-observations-en-e) · [Archive](https-archive-index.md#bancs-android-retirés-en-i3)
 
 ### Oracles et tests locaux
 
@@ -88,19 +88,20 @@ for suite in apps/mobile/tests/qualification/ios/*.test.py; do python3 -IB "$sui
 
 Le contrôle Groovy exécute les callbacks de l’init Gradle sur des doubles du DSL. Il vérifie la séparation des ressources et points d’entrée de qualification. Utiliser le répertoire `lib` d’une distribution Gradle installée. Le contrôle 6A a utilisé Gradle 9.3.1 avec Groovy 4.0.29 et Java 17.
 
-Depuis la racine, donner à `GRADLE_LIB` le chemin absolu de ce répertoire et à `generated` celui d’un répertoire temporaire privé. Pour `standard`, laisser le répertoire vide.
+Depuis la racine, donner à `GRADLE_LIB` le chemin absolu de ce répertoire et à `generated` celui d’un répertoire temporaire privé. Pour `standard` et `initialization-https`, préparer des témoins non vides sous `AndroidManifest.xml`, `res/raw/bunny_initialization_qualification_ca.pem` et `res/xml/bunny_initialization_qualification_network_security.xml` dans `generated`. Le contrôle du DSL vérifie le rattachement de ces fichiers. L’inspecteur d’APK vérifie leur contenu une fois compilé. Pour `standard-release` ou `synthetic-release`, choisir le profil sans sélecteur HTTPS.
 
 ```sh
+origin=$(node -p 'require("./apps/mobile/qualification/android/profiles.json").qualificationOrigin')
 env -i PATH="$PATH" java -cp "$GRADLE_LIB/*" groovy.ui.GroovyMain \
   apps/mobile/tests/qualification/android/verify-android-qualification-resources.groovy \
   "$PWD/apps/mobile" "$profile" "$generated"
 ```
 
-Pour `https`, préparer `raw/bunny_initialization_qualification_ca.pem` avec du texte factice et copier le XML de `apps/mobile/qualification/android/initialization-https/res/xml/` sous `xml/` dans le même répertoire. Ajouter les trois affectations suivantes entre `PATH` et `java` dans la commande.
+Pour `standard`, ajouter `BUNNY_ANDROID_HTTPS_PROFILE=standard` et `EXPO_PUBLIC_BUNNY_API_ORIGIN` avec la valeur du catalogue entre `PATH` et `java` dans la commande. Pour `initialization-https`, utiliser les sélecteurs suivants et la même origine du catalogue.
 
 ```sh
-BUNNY_CRYPTO_QUALIFICATION=initialization EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization \
-EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN=https://10.0.2.2:30443
+BUNNY_ANDROID_HTTPS_PROFILE=initialization-https BUNNY_CRYPTO_QUALIFICATION=initialization \
+EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN="$origin"
 ```
 
 Pour contrôler le refus d’incohérence, donner `synthetic` à la seule variable `EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION`.

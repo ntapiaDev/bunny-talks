@@ -75,13 +75,16 @@ case "$mode" in
     require_prepared
     cd apps/mobile
     metro=(EXPO_OFFLINE=1 EXPO_NO_DOTENV=1 EXPO_NO_GIT_STATUS=1)
+    origin=$("${local_env[@]}" node -p 'require("./qualification/android/profiles.json").qualificationOrigin')
     port=8082
     if [[ "${1:-}" == --initialization && $# == 1 ]]; then
       port=8083
       metro+=(BUNNY_CRYPTO_QUALIFICATION=initialization EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION=initialization
-        EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN=https://10.0.2.2:30443)
+        "EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN=$origin")
     elif [[ $# != 0 ]]; then
       exit 2
+    else
+      metro+=("EXPO_PUBLIC_BUNNY_API_ORIGIN=$origin")
     fi
     listeners=$(ss -H -ltn "sport = :$port")
     [[ -z "$listeners" ]] ||

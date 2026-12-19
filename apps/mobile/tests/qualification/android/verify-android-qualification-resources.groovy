@@ -14,7 +14,9 @@ def sourceSet = { model ->
 }
 def applicationIds = [
   standard: 'fr.bunnytalks.mobile',
-  https: 'fr.bunnytalks.mobile.cryptoinitialization',
+  'standard-release': 'fr.bunnytalks.mobile',
+  'synthetic-release': 'fr.bunnytalks.mobile.cryptoqualification',
+  'initialization-https': 'fr.bunnytalks.mobile.cryptoinitialization',
 ]
 def android = [
   defaultConfig: [applicationId: applicationIds[profile]],
@@ -38,36 +40,36 @@ def model = [
   extensions: [getByName: { plugins[it] }],
   findProperty: { generated.path },
 ]
-def shell = new GroovyShell(new Binding(gradle: [beforeProject: { it(model) }]))
+def shell = new GroovyShell(new Binding(gradle: [parent: null, beforeProject: { it(model) }]))
 def runInit = { name ->
   shell.evaluate('import org.gradle.api.GradleException\n' + new File(qualification, name).text)
 }
-if (profile == 'https') runInit('android/initialization-https.init.gradle')
+def https = profile in ['standard', 'initialization-https']
+if (https) runInit('android/qualification-https.init.gradle')
 
 def xml = 'xml/bunny_initialization_qualification_network_security.xml'
 def ca = 'raw/bunny_initialization_qualification_ca.pem'
 def includes = { sources, name -> sources.resources.any { new File(it, name).isFile() } }
 assert !includes(release, xml) && !includes(release, ca) && !release.manifest
-assert includes(debug, xml) == (profile == 'https')
-assert includes(debug, ca) == (profile == 'https')
-if (profile == 'https') {
+assert includes(debug, xml) == https
+assert includes(debug, ca) == https
+if (https) {
   assert !releaseVariant.enable
+  assert debug.manifest == new File(generated, 'AndroidManifest.xml')
+  android.defaultConfig.applicationId = 'wrong.application'
+  try {
+    runInit('android/qualification-https.init.gradle')
+    assert false : 'The HTTPS profile accepted a different application identity'
+  } catch (org.gradle.api.GradleException failure) {
+    assert failure.message == 'Android Qualification HTTPS application identity mismatch'
+  }
+} else {
+  assert releaseVariant.enable && !debug.manifest
+}
+if (profile == 'initialization-https') {
   assert react.debuggableVariants == []
   assert react.entry == new File(qualification, 'android/initialization-entry.tsx')
-  assert debug.manifest.isFile()
-  assert debug.manifest.text.contains('@xml/' + new File(xml).name - '.xml')
-}
-if (profile == 'standard') {
-  assert !debug.manifest
-  assert react.debuggableVariants == null
-}
-if (profile == 'https') {
-  android.defaultConfig.applicationId = applicationIds.standard
-  try {
-    runInit('android/initialization-https.init.gradle')
-    assert false : 'The initialization entry accepted a different application identity'
-  } catch (org.gradle.api.GradleException failure) {
-    assert failure.message == 'Initialization HTTPS application identity mismatch'
-  }
+} else {
+  assert react.debuggableVariants == null && react.entry == null
 }
 println "Android source set isolation: $profile"

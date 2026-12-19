@@ -94,6 +94,8 @@ if (require('node:path').resolve('../..') !== require('node:path').resolve(proce
 if (process.argv.slice(2).join(' ') !== 'prebuild --platform android --no-install' ||
     process.env.EXPO_NO_DOTENV !== '1' || process.env.NODE_OPTIONS || process.env.API_TLS_KEY_FILE ||
     process.env.BUNNY_HTTPS_STANDARD_JSON) process.exit(2);
+if (process.env.BUNNY_ANDROID_HTTPS_PROFILE === 'standard' &&
+    process.env.EXPO_PUBLIC_BUNNY_API_ORIGIN !== 'https://10.0.2.2:30443') process.exit(2);
 if (fs.existsSync(process.env.HOME + '/fail-expo')) {
   console.error('simulated Expo failure');
   process.exit(41);
@@ -134,17 +136,32 @@ if [[ "$profile" == synthetic ]]; then
 else
   [[ -z "${'$'}{ENTRY_FILE:-}" ]]
 fi
-if [[ -n "${'$'}{EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN:-}" ]]; then
-  [[ "$profile" == initialization && "$variant" == debug ]]
-  [[ "$EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN" == https://10.0.2.2:30443 ]]
-  [[ "$*" == *'-I ../qualification/android/initialization-https.init.gradle'* ]]
+if [[ "$variant" == debug ]]; then
+  [[ "$*" == *'-I ../qualification/android/qualification-https.init.gradle'* ]]
   for arg in "$@"; do
-    if [[ "$arg" == -PbunnyInitializationHttpsResources=* ]]; then resources=${'$'}{arg#*=}; fi
+    if [[ "$arg" == -PbunnyQualificationHttpsResources=* ]]; then staged=${'$'}{arg#*=}; fi
   done
+  resources="$staged/res"
   ca="$resources/raw/${caName}"
   xml="$resources/xml/bunny_initialization_qualification_network_security.xml"
-  cmp "$xml" ../qualification/android/initialization-https/res/xml/bunny_initialization_qualification_network_security.xml
+  grep -Fq '>10.0.2.2</domain>' "$xml"
+  grep -Fq 'android:value="https://10.0.2.2:30443"' "$staged/AndroidManifest.xml"
+  if [[ "$profile" == initialization ]]; then
+    [[ "$BUNNY_ANDROID_HTTPS_PROFILE" == initialization-https ]]
+    [[ "$EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN" == https://10.0.2.2:30443 && -z "${'$'}{EXPO_PUBLIC_BUNNY_API_ORIGIN:-}" ]]
+    if grep -Fq '127.0.0.1' "$xml"; then exit 2; fi
+    grep -Fq EXDevClientEmbeddedBundle "$staged/AndroidManifest.xml"
+  else
+    [[ "$BUNNY_ANDROID_HTTPS_PROFILE" == standard && -z "$profile" ]]
+    [[ "$EXPO_PUBLIC_BUNNY_API_ORIGIN" == https://10.0.2.2:30443 && -z "${'$'}{EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN:-}" ]]
+    grep -Fq 'cleartextTrafficPermitted="true"><domain includeSubdomains="false">127.0.0.1</domain>' "$xml"
+    if grep -Fq EXDevClientEmbeddedBundle "$staged/AndroidManifest.xml"; then exit 2; fi
+    grep -Fq android.permission.SYSTEM_ALERT_WINDOW "$staged/AndroidManifest.xml"
+  fi
   [[ "$(stat -c '%a' "$resources" "$ca" "$xml" | paste -sd ' ')" == '700 600 600' ]]
+else
+  [[ -z "${'$'}{BUNNY_ANDROID_HTTPS_PROFILE:-}${'$'}{EXPO_PUBLIC_BUNNY_API_ORIGIN:-}${'$'}{EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN:-}" ]]
+  [[ "$*" != *qualification-https.init.gradle* ]]
 fi
 mkdir -p "app/build/outputs/apk/$variant"
 python3 ../qualification/android/archive.py "app/build/outputs/apk/$variant/app-$variant.apk" "$package" "$variant" "$ca"
@@ -161,19 +178,19 @@ with zipfile.ZipFile(apk, 'w') as archive:
     generation = Path.home() / 'generation'
     if generation.exists():
         archive.writestr(zipfile.ZipInfo('fixture-generation'), generation.read_bytes())
-    if ca or variant == 'release':
+    if package.endswith('.cryptoinitialization') or variant == 'release' or (Path.home() / 'unexpected-bundle').exists():
         marker = b'https://10.0.2.2:30443' if ca else b'Bunny Talks'
         if package.endswith('.cryptoqualification'):
             marker = b'Qualification native Argon2id'
             if (Path.home() / 'fail-isolation').exists():
                 marker += b'https://10.0.2.2:30443'
-        archive.writestr('assets/index.android.bundle', bytes.fromhex('c61fbc03c103191f') + marker)
+        archive.writestr(zipfile.ZipInfo('assets/index.android.bundle'), bytes.fromhex('c61fbc03c103191f') + marker)
     if ca:
         ca_path = Path(ca)
         ca_bytes = ca_path.read_bytes()
         if (Path.home() / 'fail-inspection').exists():
             ca_bytes = b'invalid packaged CA'
-        archive.writestr('res/raw/' + ca_path.name, ca_bytes)
+        archive.writestr(zipfile.ZipInfo('res/raw/' + ca_path.name), ca_bytes)
 `,
   );
   writeFileSync(
@@ -200,8 +217,16 @@ case "$2:${'$'}{4:-}" in
   xmltree:AndroidManifest.xml)
     echo '    A: android:networkSecurityConfig(0x01010527)=@0x7f020000'
     echo '    A: android:usesCleartextTraffic(0x010104ec)=(type 0x12)0x0'
-    echo '    A: android:name(0x01010003)="EXDevClientEmbeddedBundle" (Raw: "EXDevClientEmbeddedBundle")'
-    echo '    A: android:value(0x01010024)=(type 0x12)0xffffffff'
+    echo '    A: android:name(0x01010003)="BunnyApplicationHttpsOrigin" (Raw: "BunnyApplicationHttpsOrigin")'
+    if [[ -e "$HOME/wrong-native-origin" ]]; then
+      echo '    A: android:value(0x01010024)="https://10.0.2.2:30444"'
+    else
+      echo '    A: android:value(0x01010024)="https://10.0.2.2:30443" (Raw: "https://10.0.2.2:30443")'
+    fi
+    if [[ "$package" == *.cryptoinitialization || -e "$HOME/unexpected-marker" ]]; then
+      echo '    A: android:name(0x01010003)="EXDevClientEmbeddedBundle" (Raw: "EXDevClientEmbeddedBundle")'
+      echo '    A: android:value(0x01010024)=(type 0x12)0xffffffff'
+    fi
     ;;
   xmltree:res/xml/*)
     cat <<'POLICY'
@@ -222,6 +247,15 @@ E: network-security-config (line=1)
       E: certificates
         A: src=@0x7f030000
 POLICY
+    if [[ "$package" == fr.bunnytalks.mobile && ! -e "$HOME/missing-loopback" ]]; then
+      cat <<'LOOPBACK'
+  E: domain-config
+    A: cleartextTrafficPermitted=(type 0x12)0xffffffff
+    E: domain
+      A: includeSubdomains=(type 0x12)0x0
+      C: "127.0.0.1"
+LOOPBACK
+    fi
     ;;
   *) exit 1 ;;
 esac
@@ -258,6 +292,9 @@ esac
     if (result.status !== 0) throw new Error(result.error?.message ?? result.stderr);
   }
   cert = readFileSync(join(fixture, 'ca.pem'), 'utf8');
+  const durable = join(home, '.config/bunny-talks/qualification/tls');
+  mkdirSync(durable, { recursive: true, mode: 0o700 });
+  writeFileSync(join(durable, 'ca.pem'), cert);
 });
 
 afterAll(() => {
@@ -271,6 +308,9 @@ function buildEnvironment(): NodeJS.ProcessEnv {
     NODE_ENV: 'development',
     ANDROID_HOME: sdk,
     BUNNY_CRYPTO_QUALIFICATION: 'inherited-profile',
+    BUNNY_ANDROID_HTTPS_PROFILE: 'inherited-android-profile',
+    EXPO_PUBLIC_BUNNY_API_ORIGIN: 'https://inherited.invalid',
+    EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN: 'https://inherited.invalid',
     ENTRY_FILE: 'inherited-entry.ts',
     BUNNY_HTTPS_STANDARD_JSON: '1',
     NODE_OPTIONS: '--bad-inherited-option',
@@ -368,10 +408,44 @@ it.each([
   const result = build([profile, ...args]);
   expect(result.status, result.stderr).toBe(0);
   const { report } = candidate(result.stdout);
-  expect(report).toMatchObject({ version: 2, profile, signerSha256: 'a'.repeat(64) });
+  expect(report).toMatchObject({
+    version: profile === 'standard' ? 3 : 2,
+    profile,
+    signerSha256: 'a'.repeat(64),
+  });
   expect(Boolean(report.hermesSha256)).toBe(embedded);
-  expect(Boolean(report.caSha256)).toBe(profile === 'initialization-https');
+  expect(Boolean(report.caSha256)).toBe(profile !== 'standard-release');
+  expect(report.applicationOrigin).toBe(
+    profile === 'standard' ? 'https://10.0.2.2:30443' : undefined,
+  );
 });
+
+it.each([
+  ['wrong-native-origin', 'wrong native application origin'],
+  ['unexpected-bundle', 'unexpected embedded bundle in a Metro profile'],
+  ['unexpected-marker', 'unexpected embedded bundle marker in a Metro profile'],
+  ['missing-loopback', 'compiled network trust policy differs'],
+])('refuses Standard Debug with %s', (failure, message) => {
+  const marker = join(home, failure);
+  writeFileSync(marker, '');
+  try {
+    const result = build(['standard']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(message);
+    expect(result.stdout).not.toContain('Build report:');
+  } finally {
+    rmSync(marker);
+  }
+});
+
+it.each(['standard-release', 'synthetic-release'])(
+  'refuses a qualification CA on %s',
+  (profile) => {
+    const result = build([profile, '--ca', join(fixture, 'ca.pem')]);
+    expect(result.status).toBe(2);
+    expect(result.stdout).not.toContain('Build report:');
+  },
+);
 
 it('keeps the existing candidate and publishes nothing partial before the rename', () => {
   const first = build(['standard']);

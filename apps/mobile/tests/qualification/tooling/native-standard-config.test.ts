@@ -3,6 +3,8 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { getConfig } from 'expo/config';
+import type { ExportedConfig } from 'expo/config-plugins';
 import { afterEach, expect, it, vi } from 'vitest';
 import getAppConfig from '../../../app.config';
 import manifest from '../../../package.json';
@@ -11,9 +13,12 @@ import androidProfiles from '../../../qualification/android/profiles.json';
 const mobile = resolve(import.meta.dirname, '../../..');
 const resolveExpo = createRequire(import.meta.url).resolve;
 const profileEnvironment = {
+  BUNNY_ANDROID_HTTPS_PROFILE: undefined,
   BUNNY_IOS_INITIALIZATION: undefined,
   BUNNY_CRYPTO_QUALIFICATION: undefined,
   EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION: undefined,
+  EXPO_PUBLIC_BUNNY_API_ORIGIN: undefined,
+  EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN: undefined,
 };
 
 afterEach(() => vi.unstubAllEnvs());
@@ -95,6 +100,64 @@ it('resolves the standard Expo identity, minimum iOS and ATS settings', () => {
     _: '#182231',
   });
   expect(JSON.stringify(config.plugins)).not.toContain('qualification');
+});
+
+it('preserves the Standard identity and applies Debug preview protection with the Expo splash plugin', async () => {
+  for (const [name, value] of Object.entries(profileEnvironment)) vi.stubEnv(name, value);
+  expect((getAppConfig() as ExportedConfig).mods?.android?.mainActivity).toBeUndefined();
+  vi.stubEnv('BUNNY_ANDROID_HTTPS_PROFILE', 'standard');
+  expect(getAppConfig).toThrow('Invalid Standard Debug HTTPS profile');
+  vi.stubEnv('EXPO_PUBLIC_BUNNY_API_ORIGIN', androidProfiles.qualificationOrigin);
+  const config: ExportedConfig = getConfig(mobile, { isModdedConfig: true }).exp;
+  expect(config).toMatchObject({
+    name: 'Bunny Talks',
+    slug: 'bunny-talks',
+    scheme: 'bunnytalks',
+    android: { package: 'fr.bunnytalks.mobile' },
+  });
+  const mainActivity = config.mods?.android?.mainActivity;
+  if (!mainActivity) throw new Error('Missing Standard Debug MainActivity mod');
+  const fixture = {
+    ...config,
+    modRawConfig: config,
+    modRequest: {
+      projectRoot: mobile,
+      platformProjectRoot: join(mobile, 'android'),
+      platform: 'android' as const,
+      modName: 'mainActivity',
+      introspect: false,
+    },
+    modResults: {
+      path: 'MainActivity.kt',
+      language: 'kt' as const,
+      contents: execFileSync(
+        'tar',
+        [
+          '-xOzf',
+          resolveExpo('expo/template.tgz'),
+          'package/android/app/src/main/java/com/helloworld/MainActivity.kt',
+        ],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
+      ),
+    },
+  };
+  const generated = await mainActivity(fixture);
+  const expected = [
+    '    SplashScreenManager.registerOnActivity(this)',
+    '    // @generated end expo-splashscreen',
+    '    if (BuildConfig.DEBUG && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {',
+    '      setRecentsScreenshotEnabled(false)',
+    '    }',
+    '    super.onCreate(null)',
+  ].join('\n');
+  const contents = generated.modResults.contents;
+  expect(contents).toContain('import android.os.Build');
+  expect(contents).toContain('import expo.modules.splashscreen.SplashScreenManager');
+  expect(contents).toContain('BuildConfig.IS_NEW_ARCHITECTURE_ENABLED');
+  expect(contents).toContain(expected);
+  expect((await mainActivity(generated)).modResults.contents).toBe(contents);
+  vi.stubEnv('BUNNY_CRYPTO_QUALIFICATION', 'initialization');
+  expect(getAppConfig).toThrow('Invalid Standard Debug HTTPS profile');
 });
 
 it('resolves isolated synthetic crypto qualification identities without an Initialization origin', () => {

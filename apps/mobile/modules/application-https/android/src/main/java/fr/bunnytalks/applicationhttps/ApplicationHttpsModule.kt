@@ -6,16 +6,17 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class ApplicationHttpsModule : Module() {
-  private val calls by lazy {
-    val origin = appContext.reactContext?.let {
+  private val approvedOrigin by lazy {
+    appContext.reactContext?.let {
       it.packageManager.getApplicationInfo(it.packageName, PackageManager.GET_META_DATA)
         .metaData?.getString("BunnyApplicationHttpsOrigin")
     }
-    HttpsCalls(approvedOrigin = origin)
   }
+  private val calls by lazy { HttpsCalls(approvedOrigin = approvedOrigin) }
 
   override fun definition() = ModuleDefinition {
     Name("ApplicationHttps")
+    Function("applicationOrigin") { approvedOrigin }
     OnDestroy { calls.close() }
     // Reserve synchronously so cancellation can find the slot before Expo dispatches execute.
     Function("reserve") { timeoutMs: Int -> calls.reserve(timeoutMs) }

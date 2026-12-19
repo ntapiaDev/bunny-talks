@@ -1,0 +1,48 @@
+import groovy.json.JsonSlurper
+
+gradle.beforeProject { project ->
+  if (gradle.parent != null || project.path != ':app') return
+  project.plugins.withId('com.android.application') {
+    def mobile = project.rootDir.parentFile
+    def catalog = new JsonSlurper().parse(new File(mobile, 'qualification/android/profiles.json'))
+    def profile = System.getenv('BUNNY_ANDROID_HTTPS_PROFILE')
+    def standard = profile == 'standard'
+    def cryptoProfile = standard ? null : 'initialization'
+    if ((!standard && profile != 'initialization-https') ||
+        System.getenv('BUNNY_CRYPTO_QUALIFICATION') != cryptoProfile ||
+        System.getenv('EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION') != cryptoProfile ||
+        System.getenv('EXPO_PUBLIC_BUNNY_API_ORIGIN') != (standard ? catalog.qualificationOrigin : null) ||
+        System.getenv('EXPO_PUBLIC_BUNNY_INITIALIZATION_HTTPS_ORIGIN') != (standard ? null : catalog.qualificationOrigin)) {
+      throw new GradleException('Android Qualification HTTPS build profile is inconsistent')
+    }
+    def components = project.extensions.getByName('androidComponents')
+    components.beforeVariants(components.selector().withBuildType('release')) { variant ->
+      variant.enable = false
+    }
+    components.finalizeDsl { android ->
+      if (android.defaultConfig.applicationId != catalog.profiles[profile].package) {
+        throw new GradleException('Android Qualification HTTPS application identity mismatch')
+      }
+      def generatedPath = project.findProperty('bunnyQualificationHttpsResources')
+      if (!generatedPath) throw new GradleException('Provide the qualification HTTPS sources')
+      def generated = new File(generatedPath.toString()).canonicalFile
+      def resources = new File(generated, 'res')
+      def ca = new File(resources, 'raw/bunny_initialization_qualification_ca.pem')
+      def networkConfig = new File(resources, 'xml/bunny_initialization_qualification_network_security.xml')
+      def manifest = new File(generated, 'AndroidManifest.xml')
+      if ([ca, networkConfig, manifest].any { !it.isFile() || it.length() == 0 }) {
+        throw new GradleException('Incomplete qualification HTTPS sources')
+      }
+
+      def debug = android.sourceSets.getByName('debug')
+      debug.manifest.srcFile(manifest)
+      debug.res.srcDir(resources)
+
+      if (!standard) {
+        def react = project.extensions.getByName('react')
+        react.entryFile.set(new File(mobile, 'qualification/android/initialization-entry.tsx'))
+        react.debuggableVariants.set([])
+      }
+    }
+  }
+}

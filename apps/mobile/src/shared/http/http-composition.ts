@@ -25,6 +25,16 @@ export function createMobileApplicationHttpClient(config: {
     ) {
       throw new ApplicationHttpError('configuration');
     }
+  } else if (
+    process.env.EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION !== 'initialization' &&
+    loadNative().applicationOrigin?.() !== config.origin
+  ) {
+    if (__DEV__) {
+      console.warn(
+        'Android API origin differs from the native APK configuration. Check Metro and the installed APK.',
+      );
+    }
+    throw new ApplicationHttpError('configuration');
   }
 
   return createApplicationHttpClient({

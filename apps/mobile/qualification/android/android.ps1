@@ -164,12 +164,23 @@ try {
     if ($report -isnot [IO.FileInfo] -or $report.Length -gt 8192) { throw 'Invalid Android build report file.' }
     $record = Get-Content -LiteralPath $report.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($record.version -isnot [int] -and $record.version -isnot [long]) { throw 'Invalid Android build report version.' }
-    if ($record.version -notin @(1, 2) -or $Profile -cne $record.profile -or $package -cne $record.package -or
+    if ($record.version -notin @(1, 2, 3) -or $Profile -cne $record.profile -or $package -cne $record.package -or
         $abi -cne $record.abi -or $entry.Value.variant -cne $record.variant -or
         $ExpectedSha256 -ne $record.sha256 -or $record.signerSha256 -isnot [string] -or
         $record.signerSha256 -cnotmatch '^[0-9a-f]{64}\z') { throw 'Build report does not match the requested APK profile and digest.' }
-    $embedded = $entry.Value.https -or $entry.Value.variant -ceq 'release'
-    foreach ($pair in @(@('hermesSha256', $embedded), @('caSha256', $entry.Value.https))) {
+    $https = $entry.Value.https
+    if ($record.version -eq 3) {
+        $origin = $record.PSObject.Properties['applicationOrigin']
+        if ($Profile -cne 'standard' -or !$origin -or $origin.Value -cne $profiles.qualificationOrigin) {
+            throw 'Unexpected application origin for the APK profile.'
+        }
+    } elseif ($record.PSObject.Properties['applicationOrigin']) {
+        throw 'Unexpected application origin for the APK profile.'
+    } elseif ($Profile -ceq 'standard') {
+        if ($Qualification) { throw 'Qualification requires the HTTPS Standard Debug candidate.' }
+        $https = $false  # Historical Standard Debug reports describe the APK without HTTPS.
+    }
+    foreach ($pair in @(@('hermesSha256', $entry.Value.embeddedBundle), @('caSha256', $https))) {
         $value = $record.($pair[0])
         if (($pair[1] -and ($value -isnot [string] -or $value -cnotmatch '^[0-9a-f]{64}\z')) -or
             (!$pair[1] -and $null -ne $value)) { throw 'Unexpected Hermes or CA digest for the APK profile.' }

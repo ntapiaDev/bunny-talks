@@ -4,7 +4,7 @@ gradle.beforeProject { project ->
     project.extensions.getByName('androidComponents').finalizeDsl { android ->
       // Gradle also loads init scripts in included plugin builds, without the app's properties.
       if (System.getenv('BUNNY_CRYPTO_QUALIFICATION') != 'initialization' ||
-          !project.findProperty('bunnyInitializationHttpsResources')) {
+          !project.findProperty('bunnyQualificationHttpsResources')) {
         throw new GradleException('Argon2 context instrumentation requires the embedded Initialization HTTPS profile')
       }
       def target = 'fr.bunnytalks.mobile.cryptoinitialization'

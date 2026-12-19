@@ -4,6 +4,7 @@ type TransportResult = Awaited<ReturnType<HttpTransport>>;
 type TransportRequest = Parameters<HttpTransport>[0];
 
 export interface ApplicationHttpsModule {
+  applicationOrigin?(): string | null;
   initializationOrigin?(): string | null;
   reserve(timeoutMs: number): string | null;
   execute(

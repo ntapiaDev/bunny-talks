@@ -32,6 +32,29 @@ afterEach(() => {
 });
 
 it.each([
+  [true, 'android', 'https://10.0.2.2:30443', undefined, true],
+  [false, 'android', 'https://10.0.2.2:30443', undefined, false],
+  [true, 'ios', 'https://10.0.2.2:30443', undefined, false],
+  [true, 'android', 'https://10.0.2.2:30444', undefined, false],
+  [true, 'android', 'https://10.0.2.2:30443', 'initialization', false],
+] as const)(
+  'checks the synthetic registration gate for dev=%s, platform=%s, origin=%s and profile=%s',
+  async (dev, os, origin, profile, available) => {
+    platform.OS = os;
+    vi.stubGlobal('__DEV__', dev);
+    vi.stubEnv('EXPO_PUBLIC_BUNNY_API_ORIGIN', origin);
+    vi.stubEnv('EXPO_PUBLIC_BUNNY_CRYPTO_QUALIFICATION', profile);
+    try {
+      const { qualificationRegistrationAvailable } =
+        await import('../../../src/auth/product-authentication');
+      expect(qualificationRegistrationAvailable).toBe(available);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each([
   ['android', undefined, undefined],
   ['ios', 'https://localhost:30443', undefined],
   ['android', 'https://10.0.2.2:30443', 'initialization'],

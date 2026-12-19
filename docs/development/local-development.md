@@ -8,7 +8,7 @@ WSL et l’émulateur Windows restent le choix privilégié pour Metro, le desig
 
 ## Démarrer et arrêter une session
 
-Préparer les sorties depuis la racine avec `pnpm workspace:prepare` après installation des dépendances gelées. Démarrer PostgreSQL standard avec `pnpm db:up`. Exécuter les migrations nécessaires selon le [guide PostgreSQL](postgresql-prisma-foundation.md). Lancer `pnpm dev:api` et `pnpm dev:metro` dans deux terminaux. Chaque commande reste au premier plan et s’arrête par `Ctrl+C`. Docker conserve le volume standard entre les sessions.
+Préparer les sorties depuis la racine avec `pnpm workspace:prepare` après installation des dépendances gelées. Pour travailler sur l’API standard, démarrer PostgreSQL avec `pnpm db:up`, appliquer les migrations nécessaires, puis lancer `pnpm dev:api`. Lancer `pnpm dev:metro` pour les écrans produit. La candidate Android Standard Debug utilise le banc HTTPS de qualification lorsqu’un parcours mobile appelle l’API. Les commandes de développement restent au premier plan et s’arrêtent par `Ctrl+C`. Docker conserve le volume standard entre les sessions. [Guide PostgreSQL](postgresql-prisma-foundation.md)
 
 | Profil        | PostgreSQL                                                                              | Services au premier plan                                                                                  |
 | ------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -36,6 +36,14 @@ En développement mobile standard, Metro charge directement les sources TS et TS
 `pnpm dev:metro --initialization` ouvre Expo sur 8083 en boucle locale avec le profil Initialization HTTPS. Arrêter Metro par `Ctrl+C` avant de reconstruire les sorties partagées.
 
 Les profils générés Android et iOS partagent les schémas `bunnytalks` et `exp+bunny-talks`. Lorsque plusieurs profils cohabitent, cibler l’activité ou l’identifiant d’application dans les recettes de lancement. Les ports Metro distincts séparent les serveurs. La résolution d’une URI non ciblée sur des installations coexistantes reste à observer avant tout parcours entrant métier.
+
+### Configuration publique du mobile
+
+Le [catalogue Android](../../apps/mobile/qualification/android/profiles.json) porte l’origine locale HTTPS. Le constructeur l’inscrit dans le manifeste des profils Debug HTTPS et transmet la valeur appropriée à Expo. `pnpm dev:metro` fournit `EXPO_PUBLIC_BUNNY_API_ORIGIN` à l’entrée produit. Son mode `--initialization` fournit la variable d’origine Initialization et les sélecteurs existants. L’origine publique du produit est comparée à celle de l’APK à la première composition du client HTTP. Une absence ou une différence arrête la composition avant toute requête et laisse un diagnostic Metro en Debug. Le pont natif contrôle toujours l’origine à chaque requête. [Contrat HTTP mobile](mobile-application-http.md)
+
+L’origine littérale de `product-authentication.ts` fixe la valeur admise par le verrou d’inscription synthétique. Celui-ci exige `__DEV__`, Android, l’origine locale exacte et l’absence du sélecteur crypto public. Un changement du catalogue configure les recettes. Toute évolution de la règle d’activation exige sa propre décision. [Verrou d’inscription](../../apps/mobile/src/auth/product-authentication.ts)
+
+Les recettes Android et Metro sélectionnent explicitement leurs variables dans un environnement nettoyé et désactivent la lecture automatique des fichiers `.env` par Expo. Le réglage local actuel est commun à l’APK et à Metro. Un `.env.local` mobile introduirait une seconde valeur à synchroniser entre les checkouts. Les futures origines de distribution devront suivre la configuration explicite de leur profil et l’approbation de son transport natif. Les délais et limites du contrat HTTP, les règles de session et les verrous d’inscription restent dans leurs propriétaires. Les variables `EXPO_PUBLIC_` sont lisibles dans le bundle. Les secrets serveur restent dans les fichiers privés et les environnements de l’API. [Variables Expo](https://docs.expo.dev/guides/environment-variables/) · [Profil privé de qualification](mobile-qualification-prerequisites.md#préparation-du-profil-de-qualification)
 
 ## Validation générale et PostgreSQL
 
@@ -73,7 +81,7 @@ Le renouvellement vérifie la CA et sa clé, génère la paire serveur dans un n
 
 ## Construire un APK Android
 
-Réutiliser le client Debug déjà installé tant que ses entrées natives restent compatibles. Pour une qualification embarquée, rapprocher le SHA producteur, le rapport de build et les empreintes construites et installées. Examiner les changements touchant le profil, sa CA, les réglages natifs et les sources mobiles et packages partagés. Une modification exclusivement iOS ou hôte ne demande pas de reconstruire l’APK si ces entrées restent compatibles. Vérifier la compatibilité fonctionnelle au moyen du scénario et du récepteur retenus. Pour chaque build local, le développeur autorise la compilation et contrôle l’arrêt des services et de l’émulateur. Exécuter un seul build local à la fois, depuis un terminal Ubuntu indépendant de VS Code. Utiliser JDK 17, `platforms;android-37.0`, Build Tools 37.0.0, NDK 27.1.12297006 et CMake 3.22.1. La cible du template reste Android 36.
+Réutiliser la candidate Standard Debug tant que ses entrées natives restent compatibles. Une nouvelle compilation est requise si les dépendances natives, l’identité, la confiance ou l’origine native, les permissions, la fenêtre, les polices embarquées, les icônes ou le splash natif changent. Les sources servies par Metro peuvent évoluer indépendamment. Pour une qualification embarquée, rapprocher le SHA producteur, le rapport de build et les empreintes construites et installées. Vérifier la compatibilité fonctionnelle au moyen du scénario et du récepteur retenus. Pour chaque build local, le développeur autorise la compilation et contrôle l’arrêt des services et de l’émulateur. Exécuter un seul build local à la fois, depuis un terminal Ubuntu indépendant de VS Code. Utiliser JDK 17, `platforms;android-37.0`, Build Tools 37.0.0, NDK 27.1.12297006 et CMake 3.22.1. La cible du template reste Android 36.
 
 Le développeur prépare un checkout de compilation distinct sur disque Linux, en WSL ou en CI Linux, sans fichiers `.env` locaux. Installer des dépendances privées à la première préparation. Répéter l’installation gelée si les dépendances ou les patches changent. Le pilote compare le lockfile installé à celui du checkout et refuse un checkout préparé pour le développement ou verrouillé par une session en cours.
 
@@ -83,7 +91,7 @@ pnpm install --frozen-lockfile --ignore-scripts \
   --config.enable-global-virtual-store=false --config.package-import-method=clone-or-copy
 ```
 
-Avant chaque build, le développeur écarte le précédent projet généré `apps/mobile/android` du checkout dédié après avoir vérifié son contenu et conservé les diagnostics nécessaires. Le pilote exige l’absence de ce répertoire. Expo Prebuild régénère le projet, puis Gradle et le codegen recréent leurs sorties locales dans ce projet. Si Expo Prebuild a modifié un manifeste, vérifier sa concordance avec la révision choisie et le lockfile avant le réemploi.
+Avant chaque build, vérifier la révision approuvée et les fichiers sources du checkout dédié. Une fois les processus précédents arrêtés et le contenu du projet `apps/mobile/android` identifié, le développeur peut déplacer ce répertoire vers un emplacement privé, vacant, hors du checkout et sur le même système de fichiers Linux. Prendre le verrou `.tmp/workspace.lock` pour le déplacement, puis le libérer avant d’appeler le pilote. Ce déplacement préserve le projet et ses diagnostics. Conserver le cache Gradle utilisateur, l’installation pnpm, les APK publiés et leurs rapports. Le pilote exige que `apps/mobile/android` soit absent. Expo Prebuild régénère le projet, puis Gradle et le codegen recréent leurs sorties locales. Si Expo Prebuild a modifié un manifeste, vérifier sa concordance avec la révision choisie et le lockfile avant le réemploi.
 
 ```sh
 BUNNY_ANDROID_WORKERS=1 pnpm android:build "$ANDROID_BUILD_CHECKOUT" standard
@@ -130,14 +138,14 @@ Utiliser le client Standard Debug installé et ouvrir le produit avec Metro 8082
 
 Limiter les verdicts à cette candidate et à la session observée. Les qualifications Standard Release et iOS restent séparées.
 
-| Profil                 | Usage                                                                                                                                                                                                              |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `standard`             | Développement quotidien, application produit Debug x86_64 et JavaScript servi par Metro.                                                                                                                           |
-| `standard-release`     | Produit Release x86_64 avec Hermes embarqué pour inspection et preuve applicable à ce binaire.                                                                                                                     |
-| `initialization-https` | Candidate E, Debug x86_64, paquet de qualification distinct, Hermes embarqué et CA publique limitée à l’origine du banc. `--ca /chemin/absolu/ca-publique.pem` sélectionne une autre CA publique de qualification. |
-| `synthetic-release`    | Qualification Argon2id Release x86_64 minifiée, paquet `fr.bunnytalks.mobile.cryptoqualification`, Hermes embarqué et vecteur public.                                                                              |
+| Profil                 | Usage                                                                                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `standard`             | Développement et recette synthétique, application produit Debug x86_64, JavaScript servi par Metro et CA publique limitée à l’origine du banc. |
+| `standard-release`     | Produit Release x86_64 avec Hermes embarqué pour inspection et preuve applicable à ce binaire.                                                 |
+| `initialization-https` | Candidate E, Debug x86_64, paquet de qualification distinct, Hermes embarqué et CA publique limitée à l’origine du banc.                       |
+| `synthetic-release`    | Qualification Argon2id Release x86_64 minifiée, paquet `fr.bunnytalks.mobile.cryptoqualification`, Hermes embarqué et vecteur public.          |
 
-Le témoin intercontextes Argon2 conserve l’option `initialization-https --argon2-contexts` et les deux APK inspectés. [Preuve intercontextes](native-argon2-qualification.md#qualification-android-intercontextes-après-revue-de-dfff89a)
+Les deux profils Debug utilisent la CA locale par défaut. `--ca /chemin/absolu/ca-publique.pem` permet de fournir le certificat public de la CA du banc. Le témoin intercontextes Argon2 conserve l’option `initialization-https --argon2-contexts` et les deux APK inspectés. [Preuve intercontextes](native-argon2-qualification.md#qualification-android-intercontextes-après-revue-de-dfff89a)
 
 Le chemin publié est `$HOME/.cache/bunny-talks/android/<profil>-<sha256>/app.apk`. `report.json` accompagne le même APK et indique le paquet, la variante, l’ABI, le signataire et les empreintes utiles. Pour le banc intercontextes, le nom du dossier contient aussi le SHA-256 de `test.apk`. Pour `synthetic-release`, conserver également `configuration.txt` et `mapping.txt`, dont les empreintes figurent dans `report.json`. Rattacher la révision source au dossier de preuve. Après revue, conserver les candidates utiles et les preuves rares. Retirer manuellement les publications reproductibles devenues obsolètes après identification et accord du développeur. [Observations Release Argon2id](mobile-qualification-prerequisites.md#observer-argon2id-après-r8)
 
@@ -145,7 +153,7 @@ Le chemin publié est `$HOME/.cache/bunny-talks/android/<profil>-<sha256>/app.ap
 
 Après revue et autorisation, le développeur enregistre le même [workflow Android](../../.github/workflows/android-build.yml) sur la branche par défaut et la branche à compiler. Dans **Actions → Android build → Run workflow**, sélectionner la branche, le profil et le SHA complet approuvé de la branche. Chaque build passe par un nouveau déclenchement manuel.
 
-Pour `initialization-https`, renseigner la variable Actions `ANDROID_INITIALIZATION_CA_PEM` avec le seul certificat public de la CA utilisée par le récepteur local. Avant installation, rapprocher `caSha256` dans le relevé de l’empreinte obtenue localement avec `openssl x509 -in ca.pem -noout -fingerprint -sha256`. La recette hébergée utilise un worker Gradle et un budget initial de 30 minutes.
+Pour `standard` et `initialization-https`, renseigner la même variable Actions `ANDROID_INITIALIZATION_CA_PEM` avec le seul certificat public de la CA du banc TLS local. Le workflow prépare ce fichier temporaire pour ces deux profils et le passe au constructeur avec `--ca`. Les deux profils Release excluent cette étape et cet argument. Avant installation, rapprocher `caSha256` dans le relevé de l’empreinte obtenue localement avec `openssl x509 -in ca.pem -noout -fingerprint -sha256`. La recette hébergée utilise un worker Gradle et un budget initial de 30 minutes.
 
 Télécharger `app.apk` et `report.json` depuis l’artefact privé identifié par le profil, le SHA source et le run. Récupérer le SHA-256 de l’APK dans le journal producteur pour `-ExpectedSha256`. Avant une mise à jour, comparer le signataire à celui de l’APK installé et suivre les contrôles de remplacement ci-dessous. Les signatures Debug sont réservées au développement et à la qualification. Récupérer la candidate dans les sept jours et les diagnostics d’échec dans la journée. [Installation sur un AVD temporaire](#qualification-windows-sur-un-avd-temporaire)
 
@@ -164,17 +172,17 @@ $Serial = 'emulator-5554' # relever le serial réel
 $Transport = '1' # relever transport_id pour le même serial
 ```
 
-Sur `Pixel_8`, choisir l’APK standard inspecté et son SHA-256 de référence. `$Apk` et `$BuildInfo` désignent l’APK et son relevé d’inspection par leurs chemins Windows ou UNC. `$CandidateSha` donne l’empreinte retenue après inspection. Exécuter l’installation uniquement lorsque nécessaire et autorisée. Pour une mise à jour autorisée, ajouter `-Replace`.
+Sur `Pixel_8`, choisir l’APK standard inspecté et son SHA-256 de référence. `$Apk` et `$BuildInfo` désignent l’APK et son relevé d’inspection par leurs chemins Windows ou UNC. `$CandidateSha` donne l’empreinte retenue après inspection. Exécuter l’installation uniquement lorsque nécessaire et autorisée. Pour une mise à jour de recette, vérifier au préalable le même paquet, le même certificat signataire et un code de version compatible. Ajouter `-Replace -PreviousSha256 $PreviousSha`, où `$PreviousSha` provient du relevé de l’APK actuellement installé. Android met à jour le paquet et conserve ses données. En cas de refus, examiner l’erreur et conserver l’installation existante. L’APK historique et son rapport restent archivés par empreinte. [Mise à jour ADB](https://developer.android.com/tools/adb)
 
 ```powershell
-$Installed = & $Installer -AdbPath $Adb -Serial $Serial -Avd Pixel_8 -Profile standard -Apk $Apk -BuildInfo $BuildInfo -ExpectedSha256 $CandidateSha
+$Installed = & $Installer -AdbPath $Adb -Serial $Serial -Avd Pixel_8 -Profile standard -Qualification -Api 37 -Apk $Apk -BuildInfo $BuildInfo -ExpectedSha256 $CandidateSha
 if ($LASTEXITCODE -ne 0) { throw 'Vérifier l’état installé avant de poursuivre.' }
 $Transport = $Installed.Transport
 ```
 
 Le script vérifie le profil dans le relevé, le transport, le nom de l’AVD, l’ABI et le SHA-256 avant envoi. Le paquet attendu est transmis à Android, qui vérifie la signature et la compatibilité du signataire en mise à jour. Le relevé V1 d’une candidate historique peut être utilisé avec les octets attestés. Le script extrait l’APK installé et compare ses octets. En cas d’échec ou de délai pendant l’installation, vérifier l’état installé avant une nouvelle tentative.
 
-Lancer `pnpm dev:metro` dans le checkout quotidien. Dans PowerShell, confirmer le nom de l’AVD et son transport avant la série, puis vérifier les redirections. Créer celle de Metro si elle est absente. Ouvrir le client de développement et choisir le serveur `http://127.0.0.1:8082` dans Expo. Les changements JS/TS ordinaires passent par Fast Refresh.
+Lancer `pnpm dev:metro` dans le checkout quotidien. Dans PowerShell, confirmer le nom de l’AVD et son transport avant la série, puis vérifier les redirections. Créer celle de Metro si elle est absente. Ouvrir le client de développement et choisir le serveur `http://127.0.0.1:8082` dans Expo. La politique de Standard Debug permet le HTTP sur cette boucle locale, avec la CA de qualification limitée à l’hôte de l’API HTTPS. Les changements JS/TS ordinaires passent par Fast Refresh.
 
 ```powershell
 $Package = 'fr.bunnytalks.mobile'

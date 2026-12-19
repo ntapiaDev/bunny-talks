@@ -1,25 +1,30 @@
 {
   "abi": "x86_64",
+  "qualificationOrigin": "https://10.0.2.2:30443",
   "profiles": {
     "standard": {
       "package": "fr.bunnytalks.mobile",
       "variant": "debug",
-      "https": false
+      "https": true,
+      "embeddedBundle": false
     },
     "standard-release": {
       "package": "fr.bunnytalks.mobile",
       "variant": "release",
-      "https": false
+      "https": false,
+      "embeddedBundle": true
     },
     "synthetic-release": {
       "package": "fr.bunnytalks.mobile.cryptoqualification",
       "variant": "release",
-      "https": false
+      "https": false,
+      "embeddedBundle": true
     },
     "initialization-https": {
       "package": "fr.bunnytalks.mobile.cryptoinitialization",
       "variant": "debug",
-      "https": true
+      "https": true,
+      "embeddedBundle": true
     }
   }
 }

@@ -74,6 +74,14 @@ try {
     $previous = (Get-FileHash -LiteralPath $previousPath).Hash.ToLowerInvariant()
 
     Invoke-Case clean-install -InstallCount 1
+    Invoke-Case historical-qualification -Options @('-Qualification', '-Api', '37') -ErrorContains 'requires the HTTPS Standard Debug candidate'
+    $record.version = 3
+    $record.applicationOrigin = 'https://10.0.2.2:30444'
+    $record.caSha256 = 'b' * 64
+    $record | ConvertTo-Json | Set-Content -LiteralPath $report -Encoding UTF8
+    Invoke-Case wrong-application-origin -ErrorContains 'Unexpected application origin'
+    $record.applicationOrigin = 'https://10.0.2.2:30443'
+    $record | ConvertTo-Json | Set-Content -LiteralPath $report -Encoding UTF8
     Invoke-Case strict-update -Installed 'old bytes' -Options @('-Qualification', '-Api', '37', '-Replace', '-PreviousSha256', $previous) -InstallCount 1
     Invoke-Case different-profile-same-package -Profile standard-release -ErrorContains 'Build report does not match'
     [IO.File]::WriteAllText($apk, 'different candidate bytes')
@@ -90,6 +98,8 @@ try {
     Invoke-Case installed-digest-mismatch -Scenario pulled-mismatch -ErrorContains 'APK SHA-256 mismatch' -InstallCount 1
     Invoke-Case uncertain-install -Scenario install-fails -ErrorContains 'Verify the installed state before another attempt' -InstallCount 1
     $record.version = 1
+    $record.Remove('applicationOrigin')
+    $record.caSha256 = $null
     $record.apk = 'standard.a.apk'
     $record | ConvertTo-Json | Set-Content -LiteralPath $report -Encoding UTF8
     Invoke-Case historical-report -InstallCount 1
