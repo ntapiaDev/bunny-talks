@@ -132,11 +132,23 @@ export const fr = {
     continue: 'Continuer',
     signupUnavailable:
       'La suite de l’inscription sera disponible lorsque ce parcours sera raccordé.',
-    passwordRules:
-      '12 caractères minimum, dont une majuscule, une minuscule, un chiffre et un caractère spécial.',
-    newPasswordError: 'Vérifie les critères du mot de passe.',
-    passwordCriteria: 'Composition · {{met}}/{{total}} critères remplis',
-    passwordAdvice: 'Pour plus de robustesse, choisis une phrase de passe longue et unique.',
+    passwordFormatError:
+      'Le mot de passe doit utiliser des caractères Unicode valides et ne pas dépasser 1 024 octets.',
+    passwordCriteria: {
+      length: 'le minimum de 12 caractères',
+      uppercase: 'une majuscule',
+      lowercase: 'une minuscule',
+      digit: 'un chiffre',
+      special: 'un caractère spécial',
+    },
+    passwordRequirements: {
+      label: 'Critères du mot de passe',
+      help: 'Voir les critères du mot de passe',
+      options:
+        'De 12 à 14 caractères, utilise une majuscule, une minuscule, un chiffre et un caractère spécial.\n\nDès 15 caractères, la composition est libre.',
+      missing: 'Il manque {{criteria}}. Tu peux aussi passer à 15 caractères.',
+      accepted: 'Critères remplis',
+    },
     birthDate: 'Date de naissance',
     birthPlaceholder: 'JJ/MM/AAAA',
     birthHint: '18 ans minimum. Ta date de naissance reste privée.',
@@ -203,7 +215,6 @@ export const fr = {
     retryFinalization: 'Réessayer la même finalisation',
     retryPasswordCheck: 'Réessayer le contrôle du mot de passe',
     continueAfterWarning: 'Continuer avec ce mot de passe',
-    syntheticNotice: 'Qualification uniquement. Utilise des données synthétiques.',
     termsTitle: 'Conditions synthétiques de qualification',
     termsBody:
       'Cette version de test sert uniquement à qualifier Bunny Talks. Utilise des adresses e-mail, des dates de naissance et des mots de passe synthétiques. Elle ne donne aucun accès au service réel.',

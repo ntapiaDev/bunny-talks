@@ -8,6 +8,9 @@ const repository = path.resolve(mobile, '../..');
 const qualification = path.join(mobile, 'qualification');
 const packages = path.join(repository, 'packages');
 const entry = path.join(mobile, 'index.ts');
+const expoConfig = path.join(mobile, 'app.config.ts');
+const hostConfigurations = [expoConfig, path.join(mobile, 'metro.config.js')];
+const androidProfileCatalog = path.join(qualification, 'android/profiles.json');
 const api = path.join(repository, 'apps/api');
 const sourceRoot = path.join(mobile, 'src');
 const routeRoot = path.join(sourceRoot, 'app');
@@ -92,12 +95,7 @@ function imports(file, includeTypes = true, requireLiteral = true, inspect) {
   return result;
 }
 
-const sourceFiles = [
-  entry,
-  path.join(mobile, 'app.config.ts'),
-  path.join(mobile, 'metro.config.js'),
-  ...files(sourceRoot),
-];
+const sourceFiles = [entry, ...hostConfigurations, ...files(sourceRoot)];
 const packageFiles = packageRoots.flatMap((root) => files(path.join(root, 'src')));
 const workspaceFiles = new Set([...sourceFiles, ...packageFiles]);
 const qualificationFiles = new Set(files(qualification));
@@ -143,7 +141,9 @@ function localTarget(file, specifier) {
     if (isInside(file, packages)) expect(isInside(candidate, mobile), context).toBe(false);
     const inQualification = isInside(file, qualification);
     if (!inQualification) {
-      expect(isInside(candidate, qualification), context).toBe(false);
+      // Expo reads the Android profile data on the host when resolving the config.
+      const readsProfileCatalog = file === expoConfig && candidate === androidProfileCatalog;
+      expect(!isInside(candidate, qualification) || readsProfileCatalog, context).toBe(true);
       expect(isInside(candidate, path.join(mobile, 'tests')), context).toBe(false);
     }
     if (isInside(candidate, packages)) {
@@ -214,6 +214,13 @@ describe('mobile architecture boundaries', () => {
         }
       }
     }
+  });
+  it('limits the Expo configuration exception to the Android profile data', () => {
+    expect(localTarget(expoConfig, './qualification/android/profiles.json')).toBe(
+      androidProfileCatalog,
+    );
+    expect(() => localTarget(entry, './qualification/android/profiles.json')).toThrow();
+    expect(() => localTarget(expoConfig, './qualification/android/initialization-entry')).toThrow();
   });
   it('limits Bunny UI to its own sources and React Native presentation dependencies', () => {
     const allowed = ['react', 'react-native'];
@@ -479,6 +486,7 @@ describe('mobile architecture boundaries', () => {
     const visited = new Set();
     function visitProduct(file) {
       if (visited.has(file)) return;
+      expect(hostConfigurations, file).not.toContain(file);
       visited.add(file);
       const source = readFileSync(file, 'utf8');
       for (const marker of experimental) expect(source, file).not.toContain(marker);

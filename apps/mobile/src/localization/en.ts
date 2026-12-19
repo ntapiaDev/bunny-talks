@@ -130,11 +130,22 @@ export const en = {
     signupTitle: 'Create an account',
     continue: 'Continue',
     signupUnavailable: 'You’ll be able to continue when this sign-up flow is connected.',
-    passwordRules:
-      'At least 12 characters, including an uppercase letter, a lowercase letter, a digit and a special character.',
-    newPasswordError: 'Check the password requirements.',
-    passwordCriteria: 'Composition · {{met}}/{{total}} requirements met',
-    passwordAdvice: 'For a stronger password, choose a long, unique passphrase.',
+    passwordFormatError: 'Use valid Unicode characters and keep the password within 1,024 bytes.',
+    passwordCriteria: {
+      length: 'the 12-character minimum',
+      uppercase: 'an uppercase letter',
+      lowercase: 'a lowercase letter',
+      digit: 'a digit',
+      special: 'a special character',
+    },
+    passwordRequirements: {
+      label: 'Password requirements',
+      help: 'View password requirements',
+      options:
+        'For 12–14 characters, use an uppercase letter, a lowercase letter, a digit and a special character.\n\nFrom 15 characters, any mix is fine.',
+      missing: 'Missing {{criteria}}. Or use 15 or more characters.',
+      accepted: 'Requirements met',
+    },
     birthDate: 'Date of birth',
     birthPlaceholder: 'DD/MM/YYYY',
     birthHint: 'You must be 18 or over. Your date of birth stays private.',
@@ -200,7 +211,6 @@ export const en = {
     retryFinalization: 'Retry the same finalization',
     retryPasswordCheck: 'Retry password check',
     continueAfterWarning: 'Continue with this password',
-    syntheticNotice: 'Qualification only. Use synthetic data.',
     termsTitle: 'Synthetic terms for qualification',
     termsBody:
       'This test version applies only to qualification of Bunny Talks. Use synthetic email addresses, birth dates and passwords. It grants no access to the real service.',

@@ -4,15 +4,7 @@ import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TextInput } from 'react-native';
 import { Keyboard } from 'react-native';
-import {
-  Button,
-  FormLink,
-  Inline,
-  PasswordField,
-  spacing,
-  Text,
-  TextField,
-} from '@bunny-talks/bunny-ui';
+import { Button, FormLink, Inline, spacing, Text, TextField } from '@bunny-talks/bunny-ui';
 import {
   loginEmailSchema,
   registrationAgeStatus,
@@ -24,7 +16,8 @@ import { AccessFormScreen } from '../access/AccessFormScreen';
 import type { RegistrationOutcome } from '../auth/authentication';
 import { reportAuthenticationFailure } from '../auth/authentication';
 import { emailInput } from '../auth/email-input';
-import { acceptsNewPassword, evaluateNewPassword } from '../auth/password-policy';
+import { evaluateNewPassword } from '../auth/password-policy';
+import { PasswordRequirements } from '../auth/PasswordRequirements';
 import {
   authentication,
   createSignupPasswordCheck,
@@ -123,7 +116,7 @@ export function SignupScreen({
   const showDetails =
     phase === 'details' || (phase === 'verification' && !prepared && !detailsSubmitted);
   const showPassword = phase !== 'created' && verificationAction !== 'receipt';
-  const criteria = phase === 'details' && password ? evaluateNewPassword(password) : undefined;
+  const passwordEvaluation = showPassword ? evaluateNewPassword(password) : undefined;
 
   function apply(
     command: Promise<RegistrationOutcome | undefined>,
@@ -215,7 +208,7 @@ export function SignupScreen({
     if (!loginEmailSchema.safeParse(email).success) {
       setFieldError('email');
       emailField.current?.focus();
-    } else if (!criteria?.valid) {
+    } else if (!passwordEvaluation?.valid) {
       setFieldError('password');
       passwordField.current?.focus();
     } else if (validateDetails()) {
@@ -228,7 +221,7 @@ export function SignupScreen({
 
   function finalize() {
     if (!verificationEnabled) return;
-    if (!acceptsNewPassword(password)) {
+    if (!passwordEvaluation?.valid) {
       setFieldError('password');
       passwordField.current?.focus();
       return;
@@ -268,13 +261,12 @@ export function SignupScreen({
     apply(authentication.abandonRegistration(), { afterAbandon });
   }
 
-  const passwordInput = showPassword && (
-    <PasswordField
+  const passwordInput = passwordEvaluation && (
+    <PasswordRequirements
       ref={passwordField}
       label={t(($) => $.access.password)}
       showLabel={t(($) => $.access.showPassword)}
       hideLabel={t(($) => $.access.hidePassword)}
-      autoComplete="new-password"
       returnKeyType={showDetails ? 'next' : 'done'}
       submitBehavior={showDetails ? 'submit' : 'blurAndSubmit'}
       onSubmitEditing={showDetails ? () => birthField.current?.focus() : undefined}
@@ -287,8 +279,8 @@ export function SignupScreen({
         if (fieldError === 'password') setFieldError(undefined);
         setPassword(value);
       }}
-      hint={t(($) => $.access.passwordRules)}
-      error={fieldError === 'password' ? t(($) => $.access.newPasswordError) : undefined}
+      evaluation={passwordEvaluation}
+      showError={fieldError === 'password'}
     />
   );
   const details = showDetails && (
@@ -337,18 +329,13 @@ export function SignupScreen({
             }
       }
     >
-      {qualificationRegistrationAvailable && (
-        <Text variant="secondary" tone="textSecondary">
-          {t(($) => $.registration.syntheticNotice)}
-        </Text>
-      )}
       {message && (
-        <Text accessibilityLiveRegion="polite" tone="errorText">
+        <Text accessibilityLiveRegion="polite" variant="secondary" tone="errorText">
           {t(($) => $.registration[message])}
         </Text>
       )}
       {termsOutdated && !prepared && phase !== 'created' && (
-        <Text accessibilityLiveRegion="polite" tone="errorText">
+        <Text accessibilityLiveRegion="polite" variant="secondary" tone="errorText">
           {t(($) => $.registration.termsVersionOutdated)}
         </Text>
       )}
@@ -480,13 +467,6 @@ export function SignupScreen({
             error={fieldError === 'email' ? t(($) => $.access.emailError) : undefined}
           />
           {passwordInput}
-          {password.length > 0 && criteria && (
-            <Text variant="secondary" tone="textSecondary">
-              {t(($) => $.access.passwordCriteria, { met: criteria.met, total: criteria.total })}
-              {'\n'}
-              {t(($) => $.access.passwordAdvice)}
-            </Text>
-          )}
           {details}
           {qualificationRegistrationAvailable && session.status === 'unverified' && !busy && (
             <Button

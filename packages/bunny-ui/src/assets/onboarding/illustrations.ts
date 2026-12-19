@@ -1,7 +1,5 @@
 import type { ImageSourcePropType } from 'react-native';
 
-export const onboardingIllustrationRatio = 3 / 4;
-
 /* eslint-disable @typescript-eslint/no-require-imports -- Metro registers literal image assets. */
 export const onboardingIllustrations = {
   discover: {

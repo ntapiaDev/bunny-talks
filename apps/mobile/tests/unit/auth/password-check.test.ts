@@ -17,22 +17,25 @@ const response = (body: string) => ({
 });
 
 describe('new-password screening', () => {
-  it('validates complete input before sending only the prefix and compares padded suffixes locally', async () => {
+  it('screens a long passphrase using its exact bytes after the local policy passes', async () => {
+    const passphrase = ' brume et café au matin ';
+    const digest = bytesToHex(sha1(new TextEncoder().encode(passphrase))).toUpperCase();
     const lookup = vi.fn(async () =>
-      response([...lines, `${hex.slice(5)}:123`].join('\r\n') + '\r\n'),
+      response([...lines, `${digest.slice(5)}:123`].join('\r\n') + '\r\n'),
     );
     const check = createPasswordCheck(lookup);
-    await expect(check.check('short')).resolves.toBe('invalid');
+    await expect(check.check('ocean and sand')).resolves.toBe('invalid');
     expect(lookup).not.toHaveBeenCalled();
-    await expect(check.check(password)).resolves.toBe('compromised');
-    await expect(check.check(password)).resolves.toBe('compromised');
-    expect(lookup).toHaveBeenCalledExactlyOnceWith(hex.slice(0, 5), expect.any(AbortSignal));
-    expect(check.approved(password)).toBe(false);
-    expect(check.confirm(password.normalize('NFD'))).toBe(false);
-    expect(check.confirm(password)).toBe(true);
-    expect(check.approved(password)).toBe(true);
+    await expect(check.check(passphrase)).resolves.toBe('compromised');
+    await expect(check.check(passphrase)).resolves.toBe('compromised');
+    expect(lookup).toHaveBeenCalledExactlyOnceWith(digest.slice(0, 5), expect.any(AbortSignal));
+    expect(check.approved(passphrase)).toBe(false);
+    expect(check.confirm(passphrase.normalize('NFD'))).toBe(false);
+    expect(check.confirm(passphrase.trim())).toBe(false);
+    expect(check.confirm(passphrase)).toBe(true);
+    expect(check.approved(passphrase)).toBe(true);
     check.cancel();
-    expect(check.approved(password)).toBe(false);
+    expect(check.approved(passphrase)).toBe(false);
   });
 
   it('requires an explicit check in qualification and reuses an applicable product check', async () => {

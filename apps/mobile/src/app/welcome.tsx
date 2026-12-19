@@ -3,22 +3,19 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  Button,
-  IconButton,
-  spacing,
-  Text,
-  touchTargetSize,
-  useTheme,
-} from '@bunny-talks/bunny-ui';
+import { Button, IconButton, spacing, Text, useTheme } from '@bunny-talks/bunny-ui';
 import { welcomeIllustration } from '@bunny-talks/bunny-ui/welcome-illustration';
 import { stackedWordmark } from '@bunny-talks/bunny-ui/wordmark';
 import { accessProgress } from '../access/access-progress';
+import {
+  introductionActionInsets,
+  introductionColumnWidth,
+  minimumWelcomeActionsHeight,
+  welcomeActionsGap,
+  welcomeActionsOverlap,
+} from '../access/introduction-layout';
 
-const actionsGap = spacing.sm;
-const actionsOverlap = spacing.xxl + spacing.sm;
-// Text can grow beyond this reservation inside the scrollable page.
-const minimumActionsHeight = 2 * touchTargetSize + actionsGap + spacing.xl - actionsOverlap;
+const sceneOffset = spacing.lg + spacing.xs;
 const skyFraction = 0.3;
 // Below this point, both illustrations show the empty front of the desk.
 const sceneFraction = 0.76;
@@ -31,11 +28,9 @@ export default function Welcome() {
   const insets = useSafeAreaInsets();
   const [viewportHeight, setViewportHeight] = useState(0);
   const [introHeight, setIntroHeight] = useState(0);
-  const contentWidth = Math.min(width - insets.left - insets.right, 480);
-  // Keep the slogan centered in the clear part of the scene independently of its crop.
-  const sloganWidth = Math.min(260, Math.max(contentWidth / 2, contentWidth - 150));
+  const contentWidth = Math.min(width - insets.left - insets.right, introductionColumnWidth);
   const fullHeight = contentWidth / welcomeIllustration.aspectRatio;
-  const availableHeight = viewportHeight - introHeight - minimumActionsHeight;
+  const availableHeight = viewportHeight - introHeight - minimumWelcomeActionsHeight;
   // Keep the scene prominent on compact screens and let larger content scroll.
   const minimumHeight = fullHeight * 0.75;
   const illustrationHeight = Math.min(
@@ -74,7 +69,7 @@ export default function Welcome() {
             fadeDuration={0}
             style={styles.wordmark}
           />
-          <Text variant="emphasizedBody" style={[styles.slogan, { maxWidth: sloganWidth }]}>
+          <Text variant="emphasizedBody" style={styles.slogan}>
             {t(($) => $.welcome.slogan)}
           </Text>
         </View>
@@ -87,7 +82,7 @@ export default function Welcome() {
                 {
                   width: illustrationWidth,
                   height: visibleHeight,
-                  marginTop: -skyHeight,
+                  marginTop: sceneOffset - skyHeight,
                 },
               ]}
               pointerEvents="none"
@@ -171,14 +166,14 @@ const styles = StyleSheet.create({
     height: 'auto',
     aspectRatio: stackedWordmark.aspectRatio,
   },
-  slogan: { textAlign: 'center', width: '72%' },
+  slogan: { textAlign: 'center', maxWidth: 190 },
   artwork: { alignSelf: 'center', overflow: 'hidden' },
   skyFade: { position: 'absolute', top: 0, left: 0, right: 0 },
   deskFade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: '22%' },
   actions: {
-    marginTop: -actionsOverlap,
-    paddingHorizontal: spacing.xxl,
-    paddingBottom: spacing.xl,
-    gap: actionsGap,
+    // Keep the action group in place while the scene moves closer to it.
+    ...introductionActionInsets,
+    marginTop: -(welcomeActionsOverlap + sceneOffset),
+    gap: welcomeActionsGap,
   },
 });

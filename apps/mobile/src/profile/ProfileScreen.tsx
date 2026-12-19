@@ -102,7 +102,9 @@ export function ProfileScreen({
         <Text accessibilityLiveRegion="polite">{t(($) => $.profile.loading)}</Text>
       ) : confirmed === 'unavailable' ? (
         <>
-          <Text accessibilityLiveRegion="polite">{t(($) => $.profile.loadFailed)}</Text>
+          <Text accessibilityLiveRegion="polite" variant="secondary" tone="errorText">
+            {t(($) => $.profile.loadFailed)}
+          </Text>
           <Button
             variant="primary"
             label={t(($) => $.common.retry)}
@@ -230,7 +232,9 @@ export function ProfileScreen({
             ))}
           </View>
           {invalid('visibility') && (
-            <Text accessibilityLiveRegion="polite">{t(($) => $.profile.visibilityError)}</Text>
+            <Text accessibilityLiveRegion="polite" variant="secondary" tone="errorText">
+              {t(($) => $.profile.visibilityError)}
+            </Text>
           )}
           <Text tone="textSecondary">{t(($) => $.profile.contactsHint)}</Text>
           {submitFeedback && (

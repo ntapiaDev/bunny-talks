@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
-import { FormLink, Inline, Screen, spacing, Stack, Text, useTheme } from '@bunny-talks/bunny-ui';
+import { FormLink, Screen, spacing, Stack, Text, useTheme } from '@bunny-talks/bunny-ui';
 import { accessIllustrations } from '@bunny-talks/bunny-ui/access-illustrations';
 import { AccessHeader } from './AccessHeader';
+import { introductionActionInsets } from './introduction-layout';
 
 export function AccessFormScreen({
   illustration,
@@ -21,43 +22,47 @@ export function AccessFormScreen({
 }) {
   const { mode, colors } = useTheme();
   const artwork = accessIllustrations[illustration];
-  const edgeFade = [
-    `linear-gradient(${colors.background}, transparent 6%, transparent 94%, ${colors.background})`,
-    `linear-gradient(to right, ${colors.background}, transparent 4%, transparent 96%, ${colors.background})`,
-  ].join(', ');
-
   return (
-    <Screen keyboard="form">
-      <AccessHeader progress={progress} onBack={onBack} />
-      <View
-        style={[
-          styles.artworkSlot,
-          { aspectRatio: artwork.aspectRatio, maxWidth: 200 * artwork.aspectRatio },
-        ]}
-      >
-        <Image
-          accessible={false}
-          importantForAccessibility="no"
-          source={artwork[mode]}
-          resizeMode="contain"
-          fadeDuration={0}
-          style={styles.artwork}
-        />
+    <Screen keyboard="form" edgeToEdge>
+      <View style={styles.hero}>
+        <View pointerEvents="none" style={{ aspectRatio: artwork.aspectRatio }}>
+          <Image
+            accessible={false}
+            importantForAccessibility="no"
+            source={artwork[mode]}
+            resizeMode="contain"
+            fadeDuration={0}
+            style={styles.artwork}
+          />
+          <View
+            style={[
+              styles.formFade,
+              { backgroundImage: `linear-gradient(transparent, ${colors.background})` },
+            ]}
+          />
+        </View>
         <View
           pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { backgroundImage: edgeFade }]}
+          style={[
+            styles.navigationFade,
+            { backgroundImage: `linear-gradient(${colors.background} 42%, transparent)` },
+          ]}
         />
+        <View style={styles.navigation}>
+          <AccessHeader progress={progress} onBack={onBack} />
+        </View>
       </View>
-      <Stack gap={spacing.md} style={styles.form}>
+      <Stack gap={spacing.lg} style={styles.form}>
         <Text variant="screenHeading" align="center">
           {title}
         </Text>
         {children}
         {alternateAction && (
-          <Inline gap={spacing.xs} centered>
-            {alternateAction.prompt && <Text align="center">{alternateAction.prompt}</Text>}
-            <FormLink label={alternateAction.label} onPress={alternateAction.onPress} />
-          </Inline>
+          <FormLink
+            prompt={alternateAction.prompt}
+            label={alternateAction.label}
+            onPress={alternateAction.onPress}
+          />
         )}
       </Stack>
     </Screen>
@@ -65,7 +70,10 @@ export function AccessFormScreen({
 }
 
 const styles = StyleSheet.create({
-  artworkSlot: { width: '100%', alignSelf: 'center' },
+  hero: { paddingTop: spacing.xl },
   artwork: { width: '100%', height: '100%' },
-  form: { marginTop: spacing.md },
+  navigationFade: { position: 'absolute', top: 0, left: 0, right: 0, height: 112 },
+  navigation: { position: 'absolute', top: spacing.md, left: spacing.lg, right: spacing.lg },
+  formFade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: '16%' },
+  form: { ...introductionActionInsets, paddingTop: spacing.md },
 });

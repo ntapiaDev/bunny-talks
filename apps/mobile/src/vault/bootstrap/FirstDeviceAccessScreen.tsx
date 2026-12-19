@@ -155,7 +155,15 @@ export function FirstDeviceAccessScreen({
           />
         </>
       )}
-      {message && <Text accessibilityLiveRegion="polite">{t(($) => $.bootstrap[message])}</Text>}
+      {message && (
+        <Text
+          accessibilityLiveRegion="polite"
+          variant="secondary"
+          tone={message === 'unavailable' ? 'errorText' : 'textSecondary'}
+        >
+          {t(($) => $.bootstrap[message])}
+        </Text>
+      )}
       {message === 'committed' && (
         <Text>
           {t(($) =>

@@ -32,9 +32,9 @@ it('uses the existing scroll content for width, padding and gap without opting i
   native.useRef.mockClear();
   const ordinary: ReactElement<ScrollViewProps> = Screen({ children: 'Preferences' });
   const constrained: ReactElement<ScrollViewProps> = Screen({
-    children: 'Introduction',
+    children: 'Access form',
     gap: spacing.lg,
-    fillViewport: true,
+    edgeToEdge: true,
   });
   const contentStyle = ({ props }: ReactElement<ScrollViewProps>): ViewStyle =>
     Object.assign({}, ...(props.contentContainerStyle as (ViewStyle | false)[]));
@@ -49,9 +49,10 @@ it('uses the existing scroll content for width, padding and gap without opting i
     padding: spacing.lg,
   });
   expect(contentStyle(constrained)).toEqual({
-    ...contentStyle(ordinary),
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 480,
     rowGap: spacing.lg,
-    flexGrow: 1,
   });
   expect(ordinary.props).not.toHaveProperty('onKeyboardDidShow');
   expect(ordinary.props).not.toHaveProperty('keyboardShouldPersistTaps');

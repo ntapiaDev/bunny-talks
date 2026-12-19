@@ -96,7 +96,7 @@ export function TextField({
 
 const styles = StyleSheet.create({
   field: { gap: spacing.xs },
-  control: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: radii.lg },
+  control: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: radii.md },
   input: {
     flex: 1,
     minHeight: touchTargetSize,

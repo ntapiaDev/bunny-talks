@@ -6,12 +6,12 @@ import { spacing } from '../styles/spacing';
 
 export function Screen({
   children,
-  fillViewport = false,
+  edgeToEdge = false,
   gap,
   keyboard,
 }: {
   children: ReactNode;
-  fillViewport?: boolean;
+  edgeToEdge?: boolean;
   gap?: number;
   keyboard?: 'form';
 }) {
@@ -20,7 +20,7 @@ export function Screen({
     style: styles.viewport,
     contentContainerStyle: [
       styles.content,
-      fillViewport && styles.fillViewport,
+      !edgeToEdge && styles.contentPadding,
       gap !== undefined && { rowGap: gap },
     ],
   };
@@ -68,6 +68,6 @@ function AndroidFormScroll(
 
 const styles = StyleSheet.create({
   viewport: { flex: 1 },
-  content: { alignSelf: 'center', width: '100%', maxWidth: 480, padding: spacing.lg },
-  fillViewport: { flexGrow: 1 },
+  content: { alignSelf: 'center', width: '100%', maxWidth: 480 },
+  contentPadding: { padding: spacing.lg },
 });

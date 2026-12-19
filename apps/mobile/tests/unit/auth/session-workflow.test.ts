@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SessionDto } from '@bunny-talks/contracts';
 import { syntheticRegistrationTermsVersion } from '@bunny-talks/validation';
 import { createAuthentication } from '../../../src/auth/authentication';
-import { acceptsNewPassword } from '../../../src/auth/password-policy';
 import { createSessionPersistence } from '../../../src/auth/sessions/session-persistence';
 import {
   createSessionWorkflow,
@@ -108,14 +107,17 @@ describe('installation credentials and durable issuance journal', () => {
   };
   const retryInput = { ...proofInput, password: enrollmentPassword };
 
-  async function prepareUncertainRegistration(f: ReturnType<typeof fixture>) {
+  async function prepareUncertainRegistration(
+    f: ReturnType<typeof fixture>,
+    password = enrollmentPassword,
+  ) {
     const application = f.create();
     f.post.mockResolvedValueOnce({ status: 'accepted' });
     await application.requestRegistration({ email: enrollment.email });
     f.post.mockResolvedValueOnce(descriptor).mockRejectedValueOnce(offline);
-    await expect(application.completeRegistration(completionInput, f.approval)).rejects.toBe(
-      offline,
-    );
+    await expect(
+      application.completeRegistration({ ...completionInput, password }, f.approval),
+    ).rejects.toBe(offline);
   }
 
   it('confirms the journal before the first send and adopts a committed response after process restart', async () => {
@@ -288,15 +290,6 @@ describe('installation credentials and durable issuance journal', () => {
       '/v1/session/recover',
     ]);
     unmountAgain();
-  });
-
-  it('applies Unicode creation categories to well-formed bounded UTF-8 without normalizing', () => {
-    expect(acceptsNewPassword('ÉpreuveMix١!xyz')).toBe(true);
-    expect(acceptsNewPassword('PasswordÉÉ١ \u0301')).toBe(false);
-    expect(acceptsNewPassword('Ab1!'.repeat(2))).toBe(false);
-    expect(acceptsNewPassword('ÉpreuveMix١!xyz\uD800')).toBe(false);
-    expect(acceptsNewPassword('Password١!'.padEnd(264, '😀'))).toBe(true);
-    expect(acceptsNewPassword('Password١!' + '😀'.repeat(256))).toBe(false);
   });
 
   it('requires screening before an inscription send and still recovers its receipt after invalidation', async () => {
@@ -495,35 +488,43 @@ describe('installation credentials and durable issuance journal', () => {
     expect(f.values.journal).not.toContain('registration');
   });
 
-  it('only resends a journaled finalization after explicit confirmation and a fresh missing receipt', async () => {
-    const f = fixture();
-    await prepareUncertainRegistration(f);
-    const application = f.create();
-    const journal = f.values.journal;
-    const sent = f.post.mock.calls[2];
-    f.post.mockResolvedValueOnce({ status: 'missing' });
-    await expect(application.readRegistrationReceipt(proofInput)).resolves.toEqual({
-      status: 'missing',
-      preparationId: (sent?.[1] as { operationId: string }).operationId,
-    });
-    expect(f.post).toHaveBeenCalledTimes(4);
-    expect(f.values.journal).toBe(journal);
-    await expect(application.requestRegistration({ email: enrollment.email })).rejects.toThrow(
-      'REGISTRATION_PENDING',
-    );
-    f.post.mockRejectedValueOnce(offline);
-    await expect(application.retryRegistration(retryInput, f.approval)).rejects.toBe(offline);
-    expect(f.post).toHaveBeenCalledTimes(5);
+  it.each([
+    ['the existing composition policy', enrollmentPassword],
+    ['a long passphrase', ' brume et cafe\u0301 au matin '],
+  ])(
+    'only resends a journaled finalization after a fresh missing receipt with %s',
+    async (_description, password) => {
+      const f = fixture();
+      await prepareUncertainRegistration(f, password);
+      const application = f.create();
+      const journal = f.values.journal;
+      const sent = f.post.mock.calls[2];
+      const retry = { ...proofInput, password };
+      f.post.mockResolvedValueOnce({ status: 'missing' });
+      await expect(application.readRegistrationReceipt(proofInput)).resolves.toEqual({
+        status: 'missing',
+        preparationId: (sent?.[1] as { operationId: string }).operationId,
+      });
+      expect(f.post).toHaveBeenCalledTimes(4);
+      expect(f.values.journal).toBe(journal);
+      await expect(application.requestRegistration({ email: enrollment.email })).rejects.toThrow(
+        'REGISTRATION_PENDING',
+      );
+      f.post.mockRejectedValueOnce(offline);
+      await expect(application.retryRegistration(retry, f.approval)).rejects.toBe(offline);
+      expect(f.post).toHaveBeenCalledTimes(5);
 
-    f.post.mockResolvedValueOnce({ status: 'missing' }).mockResolvedValueOnce({
-      status: 'account-created',
-    });
-    await expect(application.retryRegistration(retryInput, f.approval)).resolves.toEqual({
-      status: 'account-created',
-    });
-    expect(f.post.mock.calls.at(-1)).toEqual(sent);
-    expect(f.values.journal).not.toContain('registration');
-  });
+      f.post.mockResolvedValueOnce({ status: 'missing' }).mockResolvedValueOnce({
+        status: 'account-created',
+      });
+      await expect(application.retryRegistration(retry, f.approval)).resolves.toEqual({
+        status: 'account-created',
+      });
+      expect(f.post.mock.calls.at(-1)).toEqual(sent);
+      expect(f.deriveCredential).toHaveBeenLastCalledWith(password, descriptor);
+      expect(f.values.journal).not.toContain('registration');
+    },
+  );
 
   it.each([409, 412, 429])(
     'retains the original journal after a refused resend (%i) so it can still recover the winner',

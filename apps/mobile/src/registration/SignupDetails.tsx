@@ -2,13 +2,12 @@ import type { TFunction } from 'i18next';
 import type { ComponentRef, Ref } from 'react';
 import { useState } from 'react';
 import type { TextInput } from 'react-native';
-import { Modal, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Checkbox,
   DateField,
   FormLink,
-  Inline,
   Screen,
   spacing,
   Stack,
@@ -59,20 +58,23 @@ export function SignupDetails({
         error={birthError && t(($) => $.access[birthError])}
       />
       <View>
-        <Inline gap={spacing.xs}>
+        <View style={styles.terms}>
           <Checkbox
-            label={t(($) => $.access.accept)}
             accessibilityLabel={t(($) => $.access.acceptTerms)}
             checked={accepted}
             disabled={!enabled}
             onChange={onAccept}
           />
           <FormLink
+            prompt={t(($) => $.access.accept)}
+            onPromptPress={() => {
+              if (enabled) onAccept(!accepted);
+            }}
             label={t(($) => $.access.terms)}
             disabled={busy}
             onPress={() => setShowTerms(true)}
           />
-        </Inline>
+        </View>
         {showTermsError && (
           <Text accessibilityLiveRegion="polite" variant="secondary" tone="errorText">
             {t(($) => $.access.termsError)}
@@ -96,3 +98,7 @@ export function SignupDetails({
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  terms: { flexDirection: 'row', alignItems: 'center' },
+});

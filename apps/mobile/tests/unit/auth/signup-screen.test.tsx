@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { isValidElement } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { RegistrationOutcome } from '../../../src/auth/authentication';
+import { PasswordRequirements } from '../../../src/auth/PasswordRequirements';
 import { en } from '../../../src/localization/en';
 import { SignupScreen } from '../../../src/registration/SignupScreen';
 
@@ -9,7 +10,8 @@ const fixture = vi.hoisted(() => ({
   slots: [] as unknown[],
   index: 0,
   blur: undefined as (() => void) | undefined,
-  stage: 'prepared' as 'prepared' | 'historical',
+  stage: 'prepared' as 'prepared' | 'historical' | 'signedOut',
+  alert: vi.fn(),
   receipt: vi.fn<() => Promise<RegistrationOutcome>>(),
   retry: vi.fn<() => Promise<RegistrationOutcome | undefined>>(),
 }));
@@ -32,17 +34,31 @@ vi.mock('expo-router', () => ({
   },
 }));
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (select: (catalog: typeof en) => string) => select(en) }),
+  useTranslation: () => ({
+    t: (select: (catalog: typeof en) => string, values?: { criteria: string }) =>
+      select(en).replace('{{criteria}}', values?.criteria ?? ''),
+  }),
 }));
-vi.mock('react-native', () => ({ Keyboard: { dismiss: vi.fn() } }));
+vi.mock('react-native', () => ({
+  Alert: { alert: fixture.alert },
+  Keyboard: { dismiss: vi.fn() },
+  Pressable: 'Pressable',
+  StyleSheet: { create: (styles: unknown) => styles },
+  View: 'View',
+}));
 vi.mock('@bunny-talks/bunny-ui', () => ({
   Button: 'Button',
   FormLink: 'FormLink',
+  Icon: 'Icon',
   Inline: 'Inline',
   PasswordField: 'PasswordField',
   Text: 'Text',
   TextField: 'TextField',
-  spacing: { xs: 4 },
+  Stack: 'Stack',
+  radii: { sm: 8, xl: 24 },
+  spacing: { xs: 4, lg: 16 },
+  touchTargetSize: 48,
+  useTheme: () => ({ colors: { primary: '#42699A', surfaceMuted: '#DCE8F5' } }),
 }));
 vi.mock('../../../src/access/AccessFormScreen', () => ({ AccessFormScreen: 'AccessFormScreen' }));
 vi.mock('../../../src/registration/SignupDetails', () => ({ SignupDetails: 'SignupDetails' }));
@@ -53,12 +69,15 @@ vi.mock('../../../src/auth/product-authentication', () => ({
   authentication: {
     observeSession: () => () => {},
     getSnapshot: () => ({
-      session: {
-        status: 'registrationPending',
-        stage: fixture.stage,
-        preparationId: 'preparation',
-        email: 'fixture@example.invalid',
-      },
+      session:
+        fixture.stage === 'signedOut'
+          ? { status: 'signedOut' }
+          : {
+              status: 'registrationPending',
+              stage: fixture.stage,
+              preparationId: 'preparation',
+              email: 'fixture@example.invalid',
+            },
     }),
     checkRegistrationReceipt: fixture.receipt,
     retryRegistration: fixture.retry,
@@ -69,6 +88,10 @@ type Control = {
   label?: string;
   children?: unknown;
   variant?: string;
+  error?: string;
+  role?: string;
+  accessibilityLabel?: string;
+  accessibilityValue?: { text?: string };
   disabled?: boolean;
   onChangeText?: (value: string) => void;
   onPress?: () => void;
@@ -81,6 +104,11 @@ function find(tree: unknown, match: (node: ReactElement<Control>) => boolean): C
       if (result) return result;
     }
   }
+  if (
+    isValidElement<Parameters<typeof PasswordRequirements>[0]>(tree) &&
+    tree.type === PasswordRequirements
+  )
+    return find(PasswordRequirements(tree.props), match);
   if (isValidElement<Control>(tree))
     return match(tree) ? tree.props : find(tree.props.children, match);
   return;
@@ -92,6 +120,12 @@ function render() {
   return {
     primary: () => find(screen, ({ props }) => props.variant === 'primary')!,
     field: (label: string) => find(screen, ({ props }) => props.label === label)!,
+    requirements: () => find(screen, ({ props }) => props.role === 'progressbar')!,
+    help: () =>
+      find(
+        screen,
+        ({ props }) => props.accessibilityLabel === en.access.passwordRequirements.help,
+      )!,
     shows: (message: string) => find(screen, ({ props }) => props.children === message),
   };
 }
@@ -101,6 +135,44 @@ beforeEach(() => {
   fixture.blur = undefined;
   fixture.stage = 'prepared';
   vi.resetAllMocks();
+});
+
+it('exposes password compliance and only makes missing requirements visible after submission', () => {
+  fixture.stage = 'signedOut';
+  const field = () => render().field(en.access.password);
+  expect(render().requirements().accessibilityLabel).toBe(en.access.passwordRequirements.label);
+  expect(render().requirements().accessibilityValue?.text).toContain('the 12-character minimum');
+  render().field(en.access.email).onChangeText!('fixture@example.invalid');
+  field().onChangeText!('ocean willow42');
+  const missing = 'Missing an uppercase letter, a special character. Or use 15 or more characters.';
+  expect(field().error).toBeUndefined();
+  expect(render().requirements().accessibilityValue?.text).toBe(missing);
+  render().primary().onPress!();
+  expect(field().error).toBe(missing);
+
+  field().onChangeText!('ocean and stone');
+  expect(field().error).toBeUndefined();
+  expect(render().requirements().accessibilityValue?.text).toBe(
+    en.access.passwordRequirements.accepted,
+  );
+
+  field().onChangeText!('ocean and stone\uD800');
+  render().primary().onPress!();
+  expect(field().error).toBe(en.access.passwordFormatError);
+  expect(render().requirements().accessibilityValue?.text).toBe(en.access.passwordFormatError);
+});
+
+it('opens both password options through an accessible help button', () => {
+  fixture.stage = 'signedOut';
+  const help = render().help();
+  expect(help.role).toBe('button');
+  help.onPress!();
+  expect(fixture.alert).toHaveBeenCalledExactlyOnceWith(
+    en.access.passwordRequirements.label,
+    en.access.passwordRequirements.options,
+    [{ text: en.common.dismiss }],
+    { cancelable: true },
+  );
 });
 
 it('preserves the full pasted proof and refuses a value over the shared bound', () => {
@@ -132,11 +204,14 @@ it.each(['prepared', 'historical'] as const)(
       expect(render().primary().label).toBe(en.registration.receipt);
     } else {
       expect(render().primary().label).toBe(en.registration.retryFinalization);
+      render().field(en.access.password).onChangeText!('ocean and sand');
+      render().primary().onPress!();
+      expect(fixture.retry).not.toHaveBeenCalled();
       fixture.retry.mockResolvedValueOnce(undefined);
-      render().field(en.access.password).onChangeText!('Example_Password42');
+      render().field(en.access.password).onChangeText!('ocean and stone');
       render().primary().onPress!();
       expect(fixture.retry).toHaveBeenCalledWith(
-        { token: 'synthetic-proof', password: 'Example_Password42' },
+        { token: 'synthetic-proof', password: 'ocean and stone' },
         expect.any(Object),
         'preparation',
       );

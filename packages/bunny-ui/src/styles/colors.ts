@@ -8,6 +8,7 @@ const palette = {
     250: '#B9CEE6',
     300: '#AAC6EB',
     350: '#87A8CE',
+    375: '#7185A0',
     400: '#42699A',
     450: '#355E92',
     500: '#354F75',
@@ -97,6 +98,9 @@ type ThemeColors = Readonly<{
   fieldOutline: string;
   errorBackground: string;
   errorText: string;
+  sageText: string;
+  pinkText: string;
+  lavenderText: string;
   accents: Readonly<Record<'sage' | 'pink' | 'lavender', string>>;
 }>;
 
@@ -110,9 +114,12 @@ export const colors = {
     primary: palette.blue[400],
     onPrimary: palette.neutral[50],
     disabledOutline: palette.blue[350],
-    fieldOutline: palette.peach[300],
+    fieldOutline: palette.blue[375],
     errorBackground: palette.red[50],
     errorText: palette.red[150],
+    sageText: palette.sage[300],
+    pinkText: palette.pink[300],
+    lavenderText: palette.lavender[300],
     accents: { sage: palette.sage[100], pink: palette.pink[100], lavender: palette.lavender[100] },
   },
   dark: {
@@ -124,9 +131,12 @@ export const colors = {
     primary: palette.blue[300],
     onPrimary: palette.neutral[400],
     disabledOutline: palette.neutral[300],
-    fieldOutline: palette.peach[250],
+    fieldOutline: palette.blue[350],
     errorBackground: palette.red[200],
     errorText: palette.red[100],
+    sageText: palette.sage[200],
+    pinkText: palette.pink[200],
+    lavenderText: palette.lavender[200],
     accents: { sage: palette.sage[350], pink: palette.pink[350], lavender: palette.lavender[350] },
   },
 } as const satisfies Readonly<Record<'light' | 'dark', ThemeColors>>;

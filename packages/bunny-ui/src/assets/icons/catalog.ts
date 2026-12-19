@@ -8,6 +8,7 @@ export const icons = {
   compass: require('./lucide/compass.png') as ImageSourcePropType,
   eye: require('./lucide/eye.png') as ImageSourcePropType,
   eyeOff: require('./lucide/eye-off.png') as ImageSourcePropType,
+  info: require('./lucide/info.png') as ImageSourcePropType,
   layers: require('./lucide/layers.png') as ImageSourcePropType,
   mail: require('./lucide/mail.png') as ImageSourcePropType,
   settings: require('./lucide/settings.png') as ImageSourcePropType,

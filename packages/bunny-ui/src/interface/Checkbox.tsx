@@ -11,9 +11,9 @@ export function Checkbox({
   checked,
   disabled = false,
   onChange,
-}: {
-  label: string;
-  accessibilityLabel?: string;
+}: (
+  { label: string; accessibilityLabel?: string } | { label?: never; accessibilityLabel: string }
+) & {
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
@@ -34,21 +34,24 @@ export function Checkbox({
       onPress={() => onChange(!checked)}
       style={({ pressed }) => [
         styles.checkbox,
+        !label && styles.markOnly,
         pressed && !disabled && { backgroundColor: colors.surfaceMuted },
       ]}
     >
       <View style={[styles.mark, markColors]}>
         {checked && <Icon name="check" tone={disabled ? 'textSecondary' : 'onPrimary'} />}
       </View>
-      <Text
-        style={[
-          typography.body,
-          styles.label,
-          { color: disabled ? colors.textSecondary : colors.text },
-        ]}
-      >
-        {label}
-      </Text>
+      {label && (
+        <Text
+          style={[
+            typography.body,
+            styles.label,
+            { color: disabled ? colors.textSecondary : colors.text },
+          ]}
+        >
+          {label}
+        </Text>
+      )}
     </Pressable>
   );
 }
@@ -61,6 +64,7 @@ const styles = StyleSheet.create({
     minHeight: touchTargetSize,
     minWidth: touchTargetSize,
   },
+  markOnly: { justifyContent: 'center' },
   mark: {
     width: iconSize,
     height: iconSize,

@@ -9,9 +9,10 @@ type IconProps = {
   name: IconName;
   tone?: 'text' | 'textSecondary' | 'primary' | 'onPrimary';
   label?: string;
+  size?: number;
 };
 
-export function Icon({ name, tone = 'text', label }: IconProps) {
+export function Icon({ name, tone = 'text', label, size = iconSize }: IconProps) {
   const { colors } = useTheme();
 
   return (
@@ -23,7 +24,7 @@ export function Icon({ name, tone = 'text', label }: IconProps) {
       accessibilityLabel={label}
       resizeMode="contain"
       fadeDuration={0}
-      style={{ width: iconSize, height: iconSize, tintColor: colors[tone] }}
+      style={{ width: size, height: size, tintColor: colors[tone] }}
     />
   );
 }

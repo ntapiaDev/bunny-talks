@@ -4,8 +4,9 @@ import { useTheme } from '../styles/theme';
 import { typography } from '../styles/typography';
 
 type BunnyTextProps = TextProps & {
-  variant?: 'body' | 'emphasizedBody' | 'secondary' | 'screenHeading';
-  tone?: 'text' | 'textSecondary' | 'errorText';
+  variant?: 'body' | 'emphasizedBody' | 'secondary' | 'metadata' | 'screenHeading';
+  tone?:
+    'text' | 'textSecondary' | 'primary' | 'errorText' | 'sageText' | 'pinkText' | 'lavenderText';
   align?: TextStyle['textAlign'];
 };
 
