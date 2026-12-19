@@ -13,7 +13,7 @@ import {
 } from '@bunny-talks/bunny-ui';
 import { welcomeIllustration } from '@bunny-talks/bunny-ui/welcome-illustration';
 import { stackedWordmark } from '@bunny-talks/bunny-ui/wordmark';
-import { accessProgress } from '../auth/access-progress';
+import { accessProgress } from '../access/access-progress';
 
 const actionsGap = spacing.sm;
 const actionsOverlap = spacing.xxl + spacing.sm;

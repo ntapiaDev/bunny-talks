@@ -4,8 +4,8 @@ import { Keyboard } from 'react-native';
 import { Button, Checkbox, PasswordField, Text } from '@bunny-talks/bunny-ui';
 import { decodeFixedBase64Url } from '@bunny-talks/crypto-backup/base64url';
 import { loginSchema } from '@bunny-talks/validation';
-import { accessProgress } from '../../auth/access-progress';
-import { AccessFormScreen } from '../../auth/AccessFormScreen';
+import { accessProgress } from '../../access/access-progress';
+import { AccessFormScreen } from '../../access/AccessFormScreen';
 import { reportAuthenticationFailure } from '../../auth/authentication';
 import type { InitialBootstrapOutcome } from './initial-device-bootstrap-workflow';
 import type { FirstDevicePhase } from './product-bootstrap';
@@ -22,6 +22,7 @@ export function FirstDeviceAccessScreen({
   eligible,
   checkingSession,
   refreshAuthorization,
+  continueToProfile,
 }: {
   onboarding: boolean;
   onBack: () => void;
@@ -31,6 +32,7 @@ export function FirstDeviceAccessScreen({
   eligible: boolean;
   checkingSession: boolean;
   refreshAuthorization: () => Promise<void>;
+  continueToProfile?: () => void;
 }) {
   const { t } = useTranslation();
   const current = 'draft' in phase ? phase.draft : undefined;
@@ -156,6 +158,14 @@ export function FirstDeviceAccessScreen({
               : $.access.localIdentityUnverified,
           )}
         </Text>
+      )}
+      {message === 'committed' && deviceState === 'authorized' && continueToProfile && (
+        <Button
+          variant="primary"
+          label={t(($) => $.profile.open)}
+          onPress={continueToProfile}
+          disabled={disabled}
+        />
       )}
       {showBackup && <Text>{t(($) => $.bootstrap.backupInstructions)}</Text>}
       {showBackup && <Text>{recoveryCode}</Text>}

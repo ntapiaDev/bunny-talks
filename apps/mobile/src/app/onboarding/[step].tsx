@@ -7,8 +7,8 @@ import {
   onboardingIllustrationRatio,
   onboardingIllustrations,
 } from '@bunny-talks/bunny-ui/onboarding-illustrations';
-import { accessProgress } from '../../auth/access-progress';
-import { AccessHeader } from '../../auth/AccessHeader';
+import { accessProgress } from '../../access/access-progress';
+import { AccessHeader } from '../../access/AccessHeader';
 
 const slides = {
   discover: { icon: 'compass', accent: 'sage' },

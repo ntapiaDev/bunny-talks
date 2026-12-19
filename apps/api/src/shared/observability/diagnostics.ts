@@ -8,7 +8,7 @@ import type { HttpErrorCode } from '@bunny-talks/contracts';
 const levels = { TRACE: 0, DEBUG: 1, INFO: 2, WARN: 3, ERROR: 4, FATAL: 5 } as const;
 type Level = keyof typeof levels;
 
-type Route = 'health' | 'login' | 'registration' | 'session' | 'bootstrap' | 'other';
+type Route = 'health' | 'login' | 'registration' | 'session' | 'bootstrap' | 'profile' | 'other';
 
 const routes = new Map<string, Route>([
   ['/health/live', 'health'],
@@ -25,6 +25,8 @@ const routes = new Map<string, Route>([
   ['/v1/session/logout-receipt', 'session'],
   ['/v1/vault/bootstrap', 'bootstrap'],
   ['/v1/vault/bootstrap/receipt', 'bootstrap'],
+  ['/v1/me/profile', 'profile'],
+  ['/v1/me/profile/handle-availability', 'profile'],
 ]);
 type RequestContext = { requestId: string; route: Route };
 

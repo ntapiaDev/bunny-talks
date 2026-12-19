@@ -39,10 +39,15 @@ type Enrollment = Extract<
 >;
 type RegistrationState = ReturnType<typeof registrationState>;
 
+export type AuthenticatedContext = Readonly<
+  Pick<SessionDto, 'accountId' | 'deviceId' | 'sessionId'>
+>;
+
 type SessionState =
   | {
       status: 'active';
       deviceState: 'pending' | 'authorized';
+      context: AuthenticatedContext;
       firstDeviceBootstrapEligible: boolean;
     }
   | RegistrationState
@@ -78,12 +83,15 @@ type Result = Awaited<ReturnType<Workflow['validateCurrent']>>;
 
 function present(result: Result): SessionState {
   switch (result.status) {
-    case 'active':
+    case 'active': {
+      const { accountId, deviceId, sessionId } = result.session;
       return {
         status: 'active',
+        context: { accountId, deviceId, sessionId },
         deviceState: result.session.deviceState,
         firstDeviceBootstrapEligible: result.session.firstDeviceBootstrapEligible,
       };
+    }
     case 'registration-pending':
       return registrationState(result);
     case 'issuance-pending':
@@ -338,8 +346,11 @@ export function createAuthentication(
       if (snapshot.session.status === 'active')
         publish({ ...snapshot, session: { status: 'validationRequired' } });
     },
-    observeSession(isForeground: () => boolean = () => true) {
-      if (++observers === 1)
+    observeSession(
+      isForeground: () => boolean = () => true,
+      options?: { readonly reuseActive?: boolean },
+    ) {
+      if (++observers === 1 && (!options?.reuseActive || snapshot.session.status !== 'active'))
         check(() => observers > 0 && isForeground()).catch(reportAuthenticationFailure);
       return () => {
         observers--;

@@ -9,8 +9,11 @@ import {
 
 export { isOwnedBootstrapCapability } from './local-crypto-initialization';
 
-export function inspectExistingBootstrap(context: BootstrapStoreContext) {
-  return inspectExistingLocalInitialization(context, { openExistingStore });
+export function inspectExistingBootstrap(
+  context: BootstrapStoreContext,
+  requireIdentity?: boolean,
+) {
+  return inspectExistingLocalInitialization(context, { openExistingStore }, requireIdentity);
 }
 
 export function openExistingBootstrapMetadata(context: BootstrapStoreContext) {

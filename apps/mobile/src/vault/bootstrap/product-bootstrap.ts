@@ -1,4 +1,5 @@
 import { encodeBase64Url } from '@bunny-talks/crypto-backup/base64url';
+import type { AuthenticatedContext } from '../../auth/authentication';
 import type { authentication } from '../../auth/product-authentication';
 import { openProductAuthentication } from '../../auth/product-authentication';
 import type { BootstrapStoreContext } from './bootstrap-store-context';
@@ -72,7 +73,31 @@ export function accessAfterDiscovery(
 export async function inspectProductDevice(signal: AbortSignal) {
   const app = await openProductBootstrap();
   if (signal.aborted) return;
-  return app.inspectCurrentDevice();
+  return app.inspectCurrentDevice(false, () => {
+    if (signal.aborted) throw new Error('Device inspection cancelled');
+  });
+}
+
+export async function verifyProductLocalIdentity(
+  expected: AuthenticatedContext,
+  signal: AbortSignal,
+  assertNeeded: () => void,
+) {
+  assertNeeded();
+  const app = await openProductBootstrap();
+  if (signal.aborted) return false;
+  assertNeeded();
+  const { local, accountId, deviceId, sessionId } = await app.inspectCurrentDevice(
+    true,
+    assertNeeded,
+  );
+  return (
+    !signal.aborted &&
+    accountId === expected.accountId &&
+    deviceId === expected.deviceId &&
+    sessionId === expected.sessionId &&
+    (local.status === 'ready-without-operation' || local.status === 'terminal-historical')
+  );
 }
 
 export async function prepareFirstDevice(

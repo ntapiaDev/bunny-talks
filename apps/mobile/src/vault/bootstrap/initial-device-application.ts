@@ -94,7 +94,10 @@ function codedError(code: string) {
 /** App-scoped composition. Bearers, SDK clients and journal mutation capabilities stay private. */
 export function createInitialDeviceApplication(config: {
   readonly http: Pick<ExpoSessionWorkflow['http'], 'requestWithStatus'>;
-  readonly sessions: Pick<ExpoSessionWorkflow['sessions'], 'bootstrapSession' | 'validateCurrent'>;
+  readonly sessions: Pick<
+    ExpoSessionWorkflow['sessions'],
+    'withValidatedSession' | 'withVerifiedLogin' | 'validateCurrent' | 'waitForSessionOperation'
+  >;
   readonly persistence: Pick<ExpoSessionWorkflow['persistence'], 'read'>;
   readonly recoveryBackupConfirmation?: CancellableRecoveryConfirmation;
 }) {
@@ -153,7 +156,7 @@ export function createInitialDeviceApplication(config: {
       createInitialDeviceBootstrapWorkflow({
         http: { requestWithStatus: (input) => http.requestWithStatus(input) },
         randomUuid: () => Crypto.randomUUID(),
-        session: sessions.bootstrapSession,
+        session: { withValidatedSession: sessions.withValidatedSession },
         recoveryBackupConfirmation: {
           confirmRecoveryBackup: (input) =>
             owner?.local
@@ -181,12 +184,13 @@ export function createInitialDeviceApplication(config: {
     return localInitializer;
   };
 
-  const readReservationForSession = async (session: {
-    readonly accountId: string;
-    readonly deviceId: string;
-  }) => {
+  const readReservationForSession = async (
+    session: { readonly accountId: string; readonly deviceId: string },
+    assertCurrent?: () => void,
+  ) => {
     const adapter = await import('./expo-local-store').catch(() => undefined);
     requireOpen();
+    assertCurrent?.();
     return (
       adapter?.discoverLocalStoreReservation(session.accountId, session.deviceId) ?? {
         status: 'unavailable' as const,
@@ -194,19 +198,27 @@ export function createInitialDeviceApplication(config: {
     );
   };
 
-  const discoverForSession = async (session: {
-    readonly accountId: string;
-    readonly deviceId: string;
-    readonly sessionId: string;
-  }): Promise<LocalBootstrapDiscovery> => {
-    const reservation = await readReservationForSession(session);
+  const discoverForSession = async (
+    session: {
+      readonly accountId: string;
+      readonly deviceId: string;
+      readonly sessionId: string;
+    },
+    requireIdentity = false,
+    assertCurrent?: () => void,
+  ): Promise<LocalBootstrapDiscovery> => {
+    const reservation = await readReservationForSession(session, assertCurrent);
     if (reservation.status !== 'reserved') return reservation;
     requireOpen();
     const runtime = await loadBootstrapRuntime().catch(() => undefined);
     requireOpen();
+    assertCurrent?.();
     if (!runtime) return { status: 'unavailable' };
     try {
-      const inspection = await runtime.inspectExistingBootstrap(reservation.context);
+      const inspection = await runtime.inspectExistingBootstrap(
+        reservation.context,
+        requireIdentity,
+      );
       if (inspection.status === 'pending') {
         return { status: 'reserved-pending', context: reservation.context };
       }
@@ -315,7 +327,7 @@ export function createInitialDeviceApplication(config: {
   };
 
   async function coldOperation(context: BootstrapStoreContext) {
-    const sessionId = await sessions.bootstrapSession.withValidatedSession(async ({ session }) => {
+    const sessionId = await sessions.withValidatedSession(async ({ session }) => {
       if (session.accountId !== context.account || session.deviceId !== context.device)
         throw codedError('ORIGINAL_SESSION_REQUIRED');
       return session.sessionId;
@@ -413,14 +425,24 @@ export function createInitialDeviceApplication(config: {
       });
     },
 
-    inspectCurrentDevice() {
-      return runOperation(() =>
-        sessions.bootstrapSession.withValidatedSession(async ({ session }) => ({
-          accountId: session.accountId,
-          deviceId: session.deviceId,
-          local: await discoverForSession(session),
-        })),
-      );
+    inspectCurrentDevice(requireIdentity = false, assertCurrent?: () => void) {
+      return runOperation(async () => {
+        assertCurrent?.();
+        const previous = sessions.waitForSessionOperation();
+        if (previous) await previous;
+        requireOpen();
+        assertCurrent?.();
+        return sessions.withValidatedSession(async ({ session }) => {
+          if (requireIdentity && session.deviceState !== 'authorized')
+            throw codedError('ORIGINAL_SESSION_REQUIRED');
+          return {
+            accountId: session.accountId,
+            deviceId: session.deviceId,
+            sessionId: session.sessionId,
+            local: await discoverForSession(session, requireIdentity, assertCurrent),
+          };
+        }, assertCurrent);
+      });
     },
 
     async discoverLocalContext(): Promise<LocalBootstrapDiscovery> {
@@ -536,10 +558,8 @@ export function createInitialDeviceApplication(config: {
             };
             let verifiedPassword =
               mode === 'create'
-                ? await sessions.bootstrapSession.withVerifiedLogin(proof!, initializeFor)
-                : await sessions.bootstrapSession.withValidatedSession(({ session }) =>
-                    initializeFor(session),
-                  );
+                ? await sessions.withVerifiedLogin(proof!, initializeFor)
+                : await sessions.withValidatedSession(({ session }) => initializeFor(session));
             if (mode === 'create')
               attempt.discardVerifiedPassword = () => {
                 verifiedPassword = undefined;

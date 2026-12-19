@@ -91,13 +91,10 @@ class FreshLogin {
 
 export type VerifiedLogin = Readonly<Pick<FreshLogin, 'discard' | 'descriptor'>>;
 
-export interface BootstrapSessionAccess {
+export interface ValidatedSessionAccess {
   withValidatedSession<T>(
     work: (current: ValidatedSession, requireRevalidation: () => void) => Promise<T>,
-  ): Promise<T>;
-  withVerifiedLogin<T>(
-    proof: VerifiedLogin,
-    work: (session: Readonly<SessionDto>, password: string) => Promise<T>,
+    assertCurrent?: () => void,
   ): Promise<T>;
 }
 
@@ -162,7 +159,7 @@ export function createSessionWorkflow(
   const requireRevalidation = () => {
     validated = undefined;
   };
-  const invalidateBootstrapValidation = () => {
+  const invalidateSessionValidation = () => {
     requireRevalidation();
     deps.onSessionValidationLost?.();
   };
@@ -442,46 +439,54 @@ export function createSessionWorkflow(
     return { status: 'active' as const, session: validated.session };
   }
 
-  const bootstrapSession: BootstrapSessionAccess = {
-    withValidatedSession(work) {
-      return exclusively(async () => {
-        try {
-          if (validated && Date.parse(validated.session.expiresAt) <= now()) await validate();
-          if (invalid) throw new SessionWorkflowError('SESSION_INVALID');
-          if (!validated || Date.parse(validated.session.expiresAt) <= now())
-            throw new SessionWorkflowError('SESSION_VALIDATION_REQUIRED');
-        } catch (error) {
-          invalidateBootstrapValidation();
-          throw error;
-        }
-        return work(validated, invalidateBootstrapValidation);
-      });
-    },
-    withVerifiedLogin(proof, work) {
-      return exclusively(async () => {
-        const generation = verifiedAccess.get(proof);
-        if (!(proof instanceof FreshLogin) || !generation)
+  const withValidatedSession: ValidatedSessionAccess['withValidatedSession'] = (
+    work,
+    assertCurrent,
+  ) => {
+    return exclusively(async () => {
+      assertCurrent?.();
+      try {
+        if (validated && Date.parse(validated.session.expiresAt) <= now()) await validate();
+        if (invalid) throw new SessionWorkflowError('SESSION_INVALID');
+        if (!validated || Date.parse(validated.session.expiresAt) <= now())
           throw new SessionWorkflowError('SESSION_VALIDATION_REQUIRED');
-        const password = consumeFreshLogin(proof);
-        const session = validated?.session;
-        if (
-          !password ||
-          !session ||
-          session !== generation.session ||
-          validated?.sessionToken !== generation.access ||
-          Date.parse(session.expiresAt) <= now() ||
-          session.deviceState !== 'pending' ||
-          !session.firstDeviceBootstrapEligible ||
-          session.credentialDescriptor.salt !== proof.descriptor.salt
-        )
-          throw new SessionWorkflowError('SESSION_VALIDATION_REQUIRED');
-        return work(session, password);
-      });
-    },
+      } catch (error) {
+        invalidateSessionValidation();
+        throw error;
+      }
+      assertCurrent?.();
+      return work(validated, invalidateSessionValidation);
+    });
   };
 
+  function withVerifiedLogin<T>(
+    proof: VerifiedLogin,
+    work: (session: Readonly<SessionDto>, password: string) => Promise<T>,
+  ) {
+    return exclusively(async () => {
+      const generation = verifiedAccess.get(proof);
+      if (!(proof instanceof FreshLogin) || !generation)
+        throw new SessionWorkflowError('SESSION_VALIDATION_REQUIRED');
+      const password = consumeFreshLogin(proof);
+      const session = validated?.session;
+      if (
+        !password ||
+        !session ||
+        session !== generation.session ||
+        validated?.sessionToken !== generation.access ||
+        Date.parse(session.expiresAt) <= now() ||
+        session.deviceState !== 'pending' ||
+        !session.firstDeviceBootstrapEligible ||
+        session.credentialDescriptor.salt !== proof.descriptor.salt
+      )
+        throw new SessionWorkflowError('SESSION_VALIDATION_REQUIRED');
+      return work(session, password);
+    });
+  }
+
   return {
-    bootstrapSession,
+    withValidatedSession,
+    withVerifiedLogin,
     waitForSessionOperation: () =>
       running?.then(
         () => undefined,

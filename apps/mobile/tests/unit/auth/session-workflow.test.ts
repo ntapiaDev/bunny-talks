@@ -199,12 +199,12 @@ describe('installation credentials and durable issuance journal', () => {
     const updated = await owner.validateCurrent();
     if (updated.status !== 'active') throw new Error('Expected a new validation');
     const createVault = vi.fn(async () => undefined);
-    await expect(
-      owner.bootstrapSession.withVerifiedLogin(checked.proof, createVault),
-    ).rejects.toMatchObject({ code: 'SESSION_VALIDATION_REQUIRED' });
-    await expect(
-      owner.bootstrapSession.withVerifiedLogin(checked.proof, createVault),
-    ).rejects.toMatchObject({ code: 'SESSION_VALIDATION_REQUIRED' });
+    await expect(owner.withVerifiedLogin(checked.proof, createVault)).rejects.toMatchObject({
+      code: 'SESSION_VALIDATION_REQUIRED',
+    });
+    await expect(owner.withVerifiedLogin(checked.proof, createVault)).rejects.toMatchObject({
+      code: 'SESSION_VALIDATION_REQUIRED',
+    });
     expect(createVault).not.toHaveBeenCalled();
     expect(f.deriveCredential).toHaveBeenCalledOnce();
   });
@@ -252,7 +252,7 @@ describe('installation credentials and durable issuance journal', () => {
     });
     f.post.mockResolvedValueOnce({ status: 'committed', receipt: committed });
     await application.check();
-    expect(application.getSnapshot().session).toEqual({
+    expect(application.getSnapshot().session).toMatchObject({
       status: 'active',
       deviceState: 'pending',
       firstDeviceBootstrapEligible: true,
@@ -265,14 +265,16 @@ describe('installation credentials and durable issuance journal', () => {
       credentialDescriptor: descriptor,
     });
     await application.check();
-    expect(application.getSnapshot().session).toEqual({
+    expect(application.getSnapshot().session).toMatchObject({
       status: 'active',
       deviceState: 'authorized',
       firstDeviceBootstrapEligible: false,
     });
     application.reconcileOnForeground();
     expect(application.getSnapshot().operation).toBeUndefined();
-    const stopObserving = application.observeSession();
+    const stopObserving = application.observeSession(() => true, { reuseActive: true });
+    expect(application.getSnapshot().operation).toBeUndefined();
+    application.reconcileOnForeground();
     const resumed = application.check();
     application.reconcileOnForeground();
     expect(application.check()).toBe(resumed);
@@ -822,7 +824,7 @@ describe('installation credentials and durable issuance journal', () => {
     });
     await application.retryRenewal();
     expect(f.read).toHaveBeenCalledOnce();
-    expect(application.getSnapshot().session).toEqual({
+    expect(application.getSnapshot().session).toMatchObject({
       status: 'active',
       deviceState: 'pending',
       firstDeviceBootstrapEligible: true,
@@ -978,9 +980,9 @@ describe('installation credentials and durable issuance journal', () => {
       status: 'needs-validation',
       session: identity,
     });
-    await expect(
-      owner.bootstrapSession.withValidatedSession(async () => undefined),
-    ).rejects.toThrow('SESSION_VALIDATION_REQUIRED');
+    await expect(owner.withValidatedSession(async () => undefined)).rejects.toThrow(
+      'SESSION_VALIDATION_REQUIRED',
+    );
     f.read.mockResolvedValueOnce({
       ...identity,
       firstDeviceBootstrapEligible: true,
@@ -1006,10 +1008,72 @@ describe('installation credentials and durable issuance journal', () => {
       credentialDescriptor: descriptor,
     });
     await expect(owner.validateCurrent()).rejects.toThrow('SESSION_MISMATCH');
-    await expect(
-      owner.bootstrapSession.withValidatedSession(async () => undefined),
-    ).rejects.toThrow('SESSION_VALIDATION_REQUIRED');
+    await expect(owner.withValidatedSession(async () => undefined)).rejects.toThrow(
+      'SESSION_VALIDATION_REQUIRED',
+    );
     expect(f.post).toHaveBeenCalledOnce();
+  });
+
+  it('does not renew an expired access when protected work is no longer needed', async () => {
+    const f = fixture();
+    const validationLost = vi.fn();
+    const owner = f.create(undefined, validationLost);
+    f.post.mockImplementationOnce(async (_path, body) => receipt(body));
+    await owner.login(credentials);
+    await owner.validateCurrent();
+    f.expireAccess();
+    const work = vi.fn(async () => undefined);
+    const abandoned = new Error('No consumer');
+    await expect(
+      owner.withValidatedSession(work, () => {
+        throw abandoned;
+      }),
+    ).rejects.toBe(abandoned);
+    expect(work).not.toHaveBeenCalled();
+    expect(validationLost).not.toHaveBeenCalled();
+    expect(f.post).toHaveBeenCalledOnce();
+    expect(f.read).toHaveBeenCalledOnce();
+    expect(f.set).toHaveBeenCalledTimes(2);
+  });
+
+  it('adopts a renewal already sent even when the protected work is cancelled', async () => {
+    const f = fixture();
+    const owner = f.create();
+    f.post.mockImplementationOnce(async (_path, body) => receipt(body));
+    await owner.login(credentials);
+    await owner.validateCurrent();
+    f.expireAccess();
+    const controller = new AbortController();
+    const expiresAt = new Date(Date.parse(identity.expiresAt) + 60_000).toISOString();
+    let access: string | undefined;
+    f.post.mockImplementationOnce(async (path, body) => {
+      expect(path).toBe('/v1/session/renew');
+      access = (body as Sent).candidates.access;
+      controller.abort();
+      return receipt(body, 2, expiresAt);
+    });
+    f.read.mockResolvedValueOnce({
+      ...identity,
+      expiresAt,
+      firstDeviceBootstrapEligible: true,
+      credentialRevision: '17',
+      credentialDescriptor: descriptor,
+    });
+    const work = vi.fn(async () => undefined);
+    const cancelled = new Error('No consumer after renewal');
+    await expect(
+      owner.withValidatedSession(work, () => {
+        if (controller.signal.aborted) throw cancelled;
+      }),
+    ).rejects.toBe(cancelled);
+    expect(work).not.toHaveBeenCalled();
+    await expect(owner.withValidatedSession(async (current) => current.sessionToken)).resolves.toBe(
+      access,
+    );
+    expect(f.post).toHaveBeenCalledTimes(2);
+    expect(f.read).toHaveBeenCalledTimes(2);
+    expect(f.set).toHaveBeenCalledTimes(4);
+    expect(f.values.journal).toContain(access);
   });
 
   it.each([
@@ -1039,9 +1103,7 @@ describe('installation credentials and durable issuance journal', () => {
       f.expireAccess();
       f.post.mockRejectedValueOnce(failure);
       const work = vi.fn(async () => undefined);
-      await expect(owner.bootstrapSession.withValidatedSession(work)).rejects.toMatchObject(
-        expected,
-      );
+      await expect(owner.withValidatedSession(work)).rejects.toMatchObject(expected);
 
       expect(application.getSnapshot().session).toEqual({ status: 'validationRequired' });
       expect(work).not.toHaveBeenCalled();

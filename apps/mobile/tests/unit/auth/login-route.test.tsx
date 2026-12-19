@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { isValidElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SessionDto } from '@bunny-talks/contracts';
+import Identity from '../../../src/app/identity';
 import Login from '../../../src/app/login';
 import { LoginScreen } from '../../../src/auth/LoginScreen';
 import {
@@ -10,6 +11,7 @@ import {
   suspendProductAuthentication,
 } from '../../../src/auth/product-authentication';
 import { en } from '../../../src/localization/en';
+import { ProfileScreen } from '../../../src/profile/ProfileScreen';
 import { FirstDeviceAccessScreen } from '../../../src/vault/bootstrap/FirstDeviceAccessScreen';
 import type { BootstrapDraft } from '../../../src/vault/bootstrap/product-bootstrap';
 
@@ -25,13 +27,20 @@ const fixture = vi.hoisted(() => ({
   inspect: vi.fn(),
   prepare: vi.fn(),
   recover: vi.fn(),
+  navigate: vi.fn(),
+  profileOpen: vi.fn(),
+  profileSubmit: vi.fn(),
+  identityEffect: undefined as (() => void) | undefined,
+  captureIdentityEffect: false,
 }));
 
 // Drive the product's handlers with the same focused hook doubles as the signup tests.
 vi.mock('react', async (original) => ({
   ...(await original<object>()),
   useCallback: (callback: unknown) => callback,
-  useEffect: () => undefined,
+  useEffect: (effect: () => void) => {
+    if (fixture.captureIdentityEffect) fixture.identityEffect = effect;
+  },
   useRef: (initial: unknown) => (fixture.slots[fixture.next++] ??= { current: initial }),
   useState: (initial: unknown) => {
     const index = fixture.next++;
@@ -50,27 +59,35 @@ vi.mock('expo-router', () => ({
   useFocusEffect: (focus: () => () => void) => {
     fixture.blur ??= focus();
   },
-  useRouter: () => ({ canGoBack: () => false, replace: vi.fn() }),
+  useRouter: () => ({ canGoBack: () => false, replace: vi.fn(), navigate: fixture.navigate }),
   useLocalSearchParams: () => ({ onboarding: '1' }),
 }));
+vi.mock('expo-crypto', () => ({ randomUUID: () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }));
+vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 vi.mock('react-native', () => ({
   Platform: { OS: 'android' },
   Keyboard: { dismiss: vi.fn() },
   StyleSheet: { create: (styles: object) => styles },
   View: 'View',
+  useWindowDimensions: () => ({ width: 390, height: 720, fontScale: 1 }),
 }));
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (select: (catalog: typeof en) => string) => select(en) }),
+  useTranslation: () => ({
+    t: (select: (catalog: typeof en) => string) => select(en),
+    i18n: { resolvedLanguage: 'en' },
+  }),
 }));
 vi.mock('@bunny-talks/bunny-ui', () => ({
   Button: 'Button',
   Checkbox: 'Checkbox',
   FormLink: 'FormLink',
   PasswordField: 'PasswordField',
+  Radio: 'Radio',
+  spacing: { sm: 8, xs: 4 },
   Text: 'Text',
   TextField: 'TextField',
 }));
-vi.mock('../../../src/auth/AccessFormScreen', () => ({ AccessFormScreen: 'AccessFormScreen' }));
+vi.mock('../../../src/access/AccessFormScreen', () => ({ AccessFormScreen: 'AccessFormScreen' }));
 vi.mock('../../../src/auth/sessions/expo-session-workflow', () => ({
   createExpoSessionWorkflow: () => ({ sessions: fixture.sessions }),
 }));
@@ -80,6 +97,38 @@ vi.mock('../../../src/vault/bootstrap/product-bootstrap', async (original) => ({
   prepareFirstDevice: fixture.prepare,
   openProductBootstrap: async () => ({ recoverReceipt: fixture.recover }),
 }));
+
+vi.mock('../../../src/profile/product-profile', () => ({
+  profile: {
+    open: fixture.profileOpen,
+    getSnapshot: () => 'missing',
+    subscribe: vi.fn(),
+    submit: fixture.profileSubmit,
+  },
+}));
+
+const identitySlots: unknown[] = [];
+const profileSlots: unknown[] = [];
+function identityRoute() {
+  fixture.slots = identitySlots;
+  fixture.next = 0;
+  fixture.captureIdentityEffect = true;
+  const view = Identity();
+  fixture.captureIdentityEffect = false;
+  fixture.identityEffect?.();
+  fixture.identityEffect = undefined;
+  return view;
+}
+function identityForm(view: ReturnType<typeof Identity>) {
+  fixture.slots = profileSlots;
+  fixture.next = 0;
+  return ProfileScreen(view.props);
+}
+
+function blurRoute() {
+  fixture.blur?.();
+  fixture.blur = undefined;
+}
 
 const loginSlots: unknown[] = [];
 const deviceSlots: unknown[] = [];
@@ -105,6 +154,8 @@ function firstDevice() {
 }
 function controls(tree: unknown): ReactElement<{
   label?: string;
+  error?: string;
+  value?: string;
   children?: unknown;
   onPress?: () => void;
   onChangeText?: (text: string) => void;
@@ -145,13 +196,20 @@ afterEach(() => {
   fixture.blur?.();
   fixture.blur = undefined;
   loginSlots.length = 0;
+  identitySlots.length = 0;
+  profileSlots.length = 0;
   deviceSlots.length = 0;
   formSlots.length = 0;
   vi.unstubAllEnvs();
 });
 
-it('keeps ordinary sign-in in the login screen without discovering or preparing a vault', async () => {
-  loginResult({ ...pending, deviceState: 'authorized', firstDeviceBootstrapEligible: false });
+it('keeps ordinary sign-in independent of vault discovery and opens the 7/7 only on request', async () => {
+  const authorized = {
+    ...pending,
+    deviceState: 'authorized',
+    firstDeviceBootstrapEligible: false,
+  } as const;
+  loginResult(authorized);
   const fields = controls(loginForm());
   fields
     .find(({ props }) => props.label === en.access.email)
@@ -171,6 +229,62 @@ it('keeps ordinary sign-in in the login screen without discovering or preparing 
   expect(fixture.sessions.validateCurrent).toHaveBeenCalledTimes(2);
   expect(fixture.inspect).not.toHaveBeenCalled();
   expect(fixture.prepare).not.toHaveBeenCalled();
+
+  controls(loginForm())
+    .find(({ props }) => props.label === en.profile.open)
+    ?.props.onPress?.();
+  expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith('/identity');
+  expect(fixture.inspect).not.toHaveBeenCalled();
+  expect(fixture.sessions.validateCurrent).toHaveBeenCalledTimes(2);
+});
+
+it('binds the real identity route to the focused lifetime and keeps manual profile input', async () => {
+  const authorized = {
+    ...pending,
+    deviceState: 'authorized',
+    firstDeviceBootstrapEligible: false,
+  } as const;
+  loginResult(authorized);
+  await route().props.onSignIn(credentials);
+  blurRoute();
+
+  identityRoute();
+  const view = identityRoute();
+  expect(view.type).toBe(ProfileScreen);
+  const firstSignal = view.props.lifetime;
+  expect(fixture.profileOpen).toHaveBeenCalledExactlyOnceWith(firstSignal);
+  expect(fixture.sessions.validateCurrent).toHaveBeenCalledTimes(2);
+
+  const field = (label: string) =>
+    controls(identityForm(view)).find(({ props }) => props.label === label)!.props;
+  field(en.access.continue).onPress?.();
+  expect(field(en.profile.nickname).error).toBe(en.profile.nicknameError);
+  expect(fixture.profileSubmit).not.toHaveBeenCalled();
+  field(en.profile.nickname).onChangeText?.('Élodie');
+  expect(field(en.profile.handle).value).toBe('@elodie');
+  field(en.profile.handle).onChangeText?.('@mon-profil');
+  field(en.profile.nickname).onChangeText?.('Autre');
+  expect(field(en.profile.handle).value).toBe('@mon-profil');
+  field(en.profile.visibilityOptions.private).onPress?.();
+  field(en.access.continue).onPress?.();
+  expect(fixture.profileSubmit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ handle: 'mon-profil', nickname: 'Autre', visibility: 'private' }),
+    firstSignal,
+  );
+  await Promise.resolve();
+
+  suspendProductAuthentication();
+  expect(firstSignal.aborted).toBe(true);
+  identityRoute();
+  expect(fixture.profileOpen).toHaveBeenCalledOnce();
+  fixture.sessions.validateCurrent.mockResolvedValueOnce({ status: 'active', session: authorized });
+  resumeProductAuthentication();
+  await authentication.check();
+  const resumed = identityRoute().props.lifetime;
+  expect(resumed.aborted).toBe(false);
+  expect(fixture.profileOpen).toHaveBeenLastCalledWith(resumed);
+  blurRoute();
+  expect(resumed.aborted).toBe(true);
 });
 
 it('shows only a fresh eligible draft and discards late navigation after leaving the route', async () => {

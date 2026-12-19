@@ -16,7 +16,7 @@ import {
   useTheme,
 } from '@bunny-talks/bunny-ui';
 import { syntheticRegistrationTermsVersion } from '@bunny-talks/validation';
-import { AccessHeader } from '../auth/AccessHeader';
+import { AccessHeader } from '../access/AccessHeader';
 
 export function SignupDetails({
   t,

@@ -91,6 +91,7 @@ export function recordKdfCallback(seconds: number): void {
 export function observeHttpRequest(request: Request, response: Response, next: NextFunction): void {
   const started = performance.now();
   const context = newRequestContext(request.path);
+  const availability = request.path === '/v1/me/profile/handle-availability';
   response.once('close', () => {
     requestContext.run(context, () => {
       const status = response.writableFinished ? response.statusCode : 0;
@@ -105,10 +106,11 @@ export function observeHttpRequest(request: Request, response: Response, next: N
       const durationMs = performance.now() - started;
       metrics.observe(context.route, result, durationMs / 1000);
       if (result === 'refused') {
-        if (status === 429)
+        if (status === 429 && !availability)
           diagnostics.emit('WARN', { event: 'admission.refused', reason: 'rate_limit' });
         return;
       }
+      if (availability && (result === 'success' || result === 'interrupted')) return;
       const level =
         status === 0 || status >= 500 ? 'WARN' : context.route === 'health' ? 'DEBUG' : 'INFO';
       diagnostics.emit(level, {
@@ -120,7 +122,7 @@ export function observeHttpRequest(request: Request, response: Response, next: N
     });
   });
   requestContext.run(context, () => {
-    diagnostics.emit('TRACE', { event: 'http.request_started' });
+    if (!availability) diagnostics.emit('TRACE', { event: 'http.request_started' });
     next();
   });
 }

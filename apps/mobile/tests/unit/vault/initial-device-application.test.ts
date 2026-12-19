@@ -60,13 +60,14 @@ vi.mock('../../../src/auth/sessions/session-workflow.js', async (importOriginal)
   createSessionWorkflow: () => ({
     login: fixture.login,
     validateCurrent: fixture.validateCurrent,
-    bootstrapSession: {
-      async withValidatedSession(callback: (current: object) => unknown) {
-        const current = await fixture.validateCurrent();
-        if (current.status !== 'active')
-          throw Object.assign(new Error(), { code: 'ORIGINAL_SESSION_REQUIRED' });
-        return callback(current);
-      },
+    waitForSessionOperation: () => undefined,
+    async withValidatedSession(callback: (current: object) => unknown, assertCurrent?: () => void) {
+      assertCurrent?.();
+      const current = await fixture.validateCurrent();
+      if (current.status !== 'active')
+        throw Object.assign(new Error(), { code: 'ORIGINAL_SESSION_REQUIRED' });
+      assertCurrent?.();
+      return callback(current);
     },
   }),
 }));

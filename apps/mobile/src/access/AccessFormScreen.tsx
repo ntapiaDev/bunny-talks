@@ -6,6 +6,7 @@ import { AccessHeader } from './AccessHeader';
 
 export function AccessFormScreen({
   illustration,
+  illustrationMaxHeight,
   title,
   progress,
   onBack,
@@ -13,6 +14,7 @@ export function AccessFormScreen({
   children,
 }: {
   illustration: keyof typeof accessIllustrations;
+  illustrationMaxHeight?: number;
   title: string;
   progress?: { current: number; total: number };
   onBack: () => void;
@@ -29,7 +31,7 @@ export function AccessFormScreen({
   return (
     <Screen keyboard="form">
       <AccessHeader progress={progress} onBack={onBack} />
-      <View style={{ aspectRatio: artwork.aspectRatio }}>
+      <View style={{ aspectRatio: artwork.aspectRatio, maxHeight: illustrationMaxHeight }}>
         <Image
           accessible={false}
           importantForAccessibility="no"

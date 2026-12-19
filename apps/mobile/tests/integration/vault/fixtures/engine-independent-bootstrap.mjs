@@ -62,6 +62,7 @@ const { createBootstrapCapabilityAuthority } =
   await import('../../../../src/vault/bootstrap/local-bootstrap-capabilities.ts');
 const { classifyOperationJournal } =
   await import('../../../../src/vault/bootstrap/bootstrap-operation-record.ts');
+const { sessionDtoSchema } = await import('@bunny-talks/validation');
 
 const vector = JSON.parse(
   readFileSync(
@@ -142,15 +143,16 @@ const context = {
   device: 'cbbbf3b9-b6e3-41a2-8c6c-bbe37186625f',
   sessionId: 'd8c49125-e0fb-4a9e-bdc2-09c57ad4382a',
 };
-const session = {
+const session = sessionDtoSchema.parse({
   accountId: context.account,
   deviceId: context.device,
   sessionId: context.sessionId,
   deviceState: 'pending',
+  firstDeviceBootstrapEligible: true,
   credentialRevision: '17',
   credentialDescriptor: descriptor,
   expiresAt: '2099-12-16T12:00:00.000Z',
-};
+});
 const binding = { ...vector.context, publicationDigest: digest };
 function attest(opened) {
   assert(opened.ok);

@@ -6,6 +6,7 @@ import { RegistrationModule } from './auth/registration/registration.module.js';
 import { PublicRoute, SessionGuard } from './auth/sessions/session.guard.js';
 import { SessionModule } from './auth/sessions/session.module.js';
 import type { HttpConfig } from './config.js';
+import { ProfileModule } from './profile/profile.module.js';
 import { DatabaseModule } from './shared/database/database.module.js';
 import { HttpInputGuard } from './shared/http/http-input.guard.js';
 import { jsonBodyPolicy, noInputPolicy } from './shared/http/http-policy.js';
@@ -44,6 +45,10 @@ export class AppModule implements NestModule {
         LoginModule.register(databaseModule, config.login),
         RegistrationModule.register(databaseModule, config.registration),
         VaultModule.register(databaseModule, config.bootstrap),
+        // Temporary integration gate. Profile admission owns a separate budget and HMAC domain.
+        ...(config.bootstrap
+          ? [ProfileModule.register(databaseModule, config.bootstrap.quotaKey)]
+          : []),
       ],
       controllers: [HealthController],
       providers: [

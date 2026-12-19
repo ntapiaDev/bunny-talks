@@ -44,7 +44,7 @@ vi.mock('@bunny-talks/bunny-ui', () => ({
   TextField: 'TextField',
   spacing: { xs: 4 },
 }));
-vi.mock('../../../src/auth/AccessFormScreen', () => ({ AccessFormScreen: 'AccessFormScreen' }));
+vi.mock('../../../src/access/AccessFormScreen', () => ({ AccessFormScreen: 'AccessFormScreen' }));
 vi.mock('../../../src/registration/SignupDetails', () => ({ SignupDetails: 'SignupDetails' }));
 vi.mock('../../../src/auth/product-authentication', () => ({
   qualificationRegistrationAvailable: true,

@@ -110,7 +110,7 @@ async function fixture(
       uuidCalls++;
       return '77c612cf-753d-455a-9862-69059bab610a';
     },
-    session: owner.bootstrapSession,
+    session: owner,
     recoveryBackupConfirmation: {
       async confirmRecoveryBackup(input: {
         account: string;

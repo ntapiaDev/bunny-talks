@@ -4,4 +4,5 @@ export const accessProgress = {
   details: 4,
   verification: 5,
   firstDevice: 6,
+  identity: 7,
 } as const;

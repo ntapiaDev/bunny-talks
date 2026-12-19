@@ -22,3 +22,4 @@ export type {
 
 export type { HttpErrorCode, HttpErrorResponse, HttpErrorStatus } from './http-error.js';
 export { httpErrorCodes, httpErrorStatus, isHttpErrorCode } from './http-error.js';
+export { profileGenders, profileVisibilities, reservedProfileHandles } from './profile.js';

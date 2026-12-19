@@ -2,7 +2,9 @@
 
 **J3-B.3 et J3-B sont définitivement clos.** Le développeur accepte le lot d’amorçage sécurisé du premier appareil après la revue indépendante favorable de `9cb6b26966ea986f0725db4d349b7b8b099a89db`. [Clôture et portée des preuves](milestone-history.md#clôture-définitive-de-j3-b3-et-de-j3-b)
 
-**J3-C attend une revue de conception et une autorisation distincte.** Le profil social et l’Accueil relèvent de ce jalon. Le texte définitif approuvé des conditions d’utilisation et les preuves propres à la cible conditionnent l’usage réel. [Découpage de J3](../product/roadmap.md#j3--première-application-et-création-de-compte) · [Verrous d’activation](technical-watchpoints.md#blocages-et-restrictions-dactivation)
+**J3-C.1 — Ton identité est définitivement clos.** Le développeur accepte le lot et ses consolidations architecturales après revue indépendante finale favorable sur `42e3403da66c3da98db0e6848bd1a1d6bf78b79d`. Le commit conservé est `feat(mobile): introduce social identity`. La cause de l’échec historique du rejeu à chaud reste indéterminée et le diagnostic reste disponible. [Clôture, preuves et réserves](milestone-history.md#clôture-définitive-de-j3-c1)
+
+**J3-C.2 attend un arbitrage de conception et une autorisation distincte.** La finition graphique du 6/7 en fait partie. Le texte définitif approuvé des conditions d’utilisation et les preuves propres à la cible conditionnent l’usage réel. Les verrous d’activation restent applicables. [Feuille de route](../product/roadmap.md#j3--première-application-et-création-de-compte) · [Verrous d’activation](technical-watchpoints.md#blocages-et-restrictions-dactivation)
 
 ## Qualifications standard en fin de J3
 

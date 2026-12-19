@@ -12,9 +12,16 @@ const api = path.join(repository, 'apps/api');
 const sourceRoot = path.join(mobile, 'src');
 const routeRoot = path.join(sourceRoot, 'app');
 const bootstrapDirectory = path.join(sourceRoot, 'vault', 'bootstrap');
+const productBootstrap = path.join(bootstrapDirectory, 'product-bootstrap.ts');
 const bootstrapFacade = path.join(bootstrapDirectory, 'initial-device-application.ts');
 const bootstrapRuntime = path.join(bootstrapDirectory, 'expo-bootstrap-runtime.ts');
 const localInitializer = path.join(bootstrapDirectory, 'local-crypto-initialization.ts');
+const signalStore = path.join(bootstrapDirectory, 'expo-local-store.ts');
+const mobileSdkAdapters = [
+  signalStore,
+  localInitializer,
+  path.join(bootstrapDirectory, 'restricted-signal-store.ts'),
+];
 const vaultNativeProvider = path.join(sourceRoot, 'shared/crypto/vault-native-provider.ts');
 const nativeAdmissionProbe = path.join(
   qualification,
@@ -59,7 +66,7 @@ function imports(file, includeTypes = true, requireLiteral = true, inspect) {
     if (!includeTypes && typeOnly) return;
     if (argument && ts.isStringLiteralLike(argument)) {
       result.push(argument.text);
-      inspect?.(argument.text, argument.parent);
+      inspect?.(argument.text, argument.parent, typeOnly);
     } else if (requireLiteral)
       throw new Error(`${path.relative(repository, file)}: expected a literal module specifier`);
   }
@@ -241,6 +248,41 @@ describe('mobile architecture boundaries', () => {
         }
         expect(specifier, file).not.toBe('@bunny-talks/crypto-backup/experimental');
         if (specifier !== '@bunny-talks/crypto-backup') return;
+        if (
+          ts.isCallExpression(declaration) &&
+          declaration.expression.kind === ts.SyntaxKind.ImportKeyword
+        ) {
+          expect(file).toBe(productBootstrap);
+          const modules = declaration.parent;
+          const all = modules.parent;
+          const awaited = all.parent;
+          const binding = awaited.parent;
+          expect(
+            ts.isArrayLiteralExpression(modules) &&
+              ts.isCallExpression(all) &&
+              all.expression.getText() === 'Promise.all' &&
+              all.arguments[0] === modules &&
+              ts.isAwaitExpression(awaited) &&
+              ts.isVariableDeclaration(binding) &&
+              ts.isArrayBindingPattern(binding.name),
+            file,
+          ).toBe(true);
+          const exports = binding.name.elements[modules.elements.indexOf(declaration)].name;
+          expect(ts.isObjectBindingPattern(exports), file).toBe(true);
+          expect(
+            exports.elements.every(
+              (element) => !element.dotDotDotToken && ts.isIdentifier(element.name),
+            ),
+            file,
+          ).toBe(true);
+          expect(
+            exports.elements
+              .map((element) => (element.propertyName ?? element.name).getText())
+              .sort(),
+            file,
+          ).toEqual(['generateRecoveryKey', 'generateVaultId']);
+          return;
+        }
         expect(ts.isImportDeclaration(declaration), file).toBe(true);
         const bindings = declaration.importClause?.namedBindings;
         expect(bindings && ts.isNamedImports(bindings), file).toBe(true);
@@ -272,6 +314,13 @@ describe('mobile architecture boundaries', () => {
     const shared = path.join(sourceRoot, 'shared');
     const auth = path.join(sourceRoot, 'auth');
     const vault = path.join(sourceRoot, 'vault');
+    const accessPresentation = ['access-progress.ts', 'AccessFormScreen.tsx'].map((name) =>
+      path.join(sourceRoot, 'access', name),
+    );
+    const accessScreens = [
+      path.join(auth, 'LoginScreen.tsx'),
+      path.join(bootstrapDirectory, 'FirstDeviceAccessScreen.tsx'),
+    ];
     for (const file of sourceFiles) {
       const allowed = isInside(file, shared)
         ? [shared]
@@ -283,6 +332,7 @@ describe('mobile architecture boundaries', () => {
       if (!allowed) continue;
       for (const specifier of imports(file)) {
         const target = localTarget(file, specifier);
+        if (accessScreens.includes(file) && accessPresentation.includes(target)) continue;
         if (target && isInside(target, mobile))
           expect(
             allowed.some((root) => isInside(target, root)),
@@ -297,7 +347,7 @@ describe('mobile architecture boundaries', () => {
       '../../src/shared/crypto/random-provider',
     );
   });
-  it('keeps the SDK and native KDF out of eager session and reservation imports', () => {
+  it('keeps the SDK and native KDF out of eager product, session and reservation imports', () => {
     const visited = new Set();
     function visit(file) {
       if (visited.has(file)) return;
@@ -315,8 +365,12 @@ describe('mobile architecture boundaries', () => {
         if (workspaceFiles.has(target)) visit(target);
       });
     }
+    visit(entry);
+    for (const route of files(routeRoot)) visit(route);
+    for (const lazy of [bootstrapFacade, bootstrapRuntime, localInitializer, signalStore])
+      expect(visited.has(lazy), lazy).toBe(false);
     visit(bootstrapFacade);
-    visit(path.join(bootstrapDirectory, 'expo-local-store.ts'));
+    visit(signalStore);
   });
   it('keeps the bootstrap workflow and raw identity validation independent of OpenE2EE', () => {
     const backup = path.join(packages, 'crypto', 'backup', 'src');
@@ -361,11 +415,16 @@ describe('mobile architecture boundaries', () => {
   it('reserves the initializer and workflow wiring for the bootstrap composition', () => {
     const workflow = path.join(bootstrapDirectory, 'initial-device-bootstrap-workflow.ts');
     for (const file of sourceFiles) {
-      imports(file, true, true, (specifier, declaration) => {
+      imports(file, true, true, (specifier, declaration, typeOnly) => {
         const target = localTarget(file, specifier);
         const context = `${file} → ${specifier}`;
-        if (target === workflow || target === bootstrapRuntime) {
+        if ((target === workflow || target === bootstrapRuntime) && !typeOnly) {
           expect(file, context).toBe(bootstrapFacade);
+          expect(
+            ts.isCallExpression(declaration) &&
+              declaration.expression.kind === ts.SyntaxKind.ImportKeyword,
+            context,
+          ).toBe(true);
         }
         if (target !== localInitializer) return;
         expect(file, context).toBe(bootstrapRuntime);
@@ -396,11 +455,6 @@ describe('mobile architecture boundaries', () => {
     }
   });
   it('limits direct SDK and engine adapter imports to the mobile crypto adapters', () => {
-    const adapters = new Set(
-      ['expo-local-store.ts', 'local-crypto-initialization.ts', 'restricted-signal-store.ts'].map(
-        (name) => path.join(bootstrapDirectory, name),
-      ),
-    );
     for (const file of sourceFiles) {
       for (const specifier of imports(file)) {
         const target = localTarget(file, specifier);
@@ -410,14 +464,13 @@ describe('mobile architecture boundaries', () => {
           ) ||
           (target && isInside(target, engineSource) && !independentEngineSources.includes(target))
         ) {
-          expect(adapters.has(file), `${file} → ${specifier}`).toBe(true);
+          expect(mobileSdkAdapters, `${file} → ${specifier}`).toContain(file);
         }
       }
     }
   });
   it('keeps qualification code outside the application import graph', () => {
     const experimental = [
-      '@open-e2ee/signal-protocol-sdk',
       'account-vault-v1.json',
       'key-envelope-recovery.json',
       'native-vault-v1.json',
@@ -429,11 +482,23 @@ describe('mobile architecture boundaries', () => {
       visited.add(file);
       const source = readFileSync(file, 'utf8');
       for (const marker of experimental) expect(source, file).not.toContain(marker);
-      expect(file.startsWith(path.join(mobile, 'src', 'vault', 'bootstrap') + path.sep), file).toBe(
-        false,
-      );
       for (const specifier of imports(file, false)) {
+        expect(specifier, file).not.toMatch(/^@bunny-talks\/open-e2ee-14-4(?:\/|$)/u);
+        if (/^@open-e2ee\/signal-protocol-sdk(?:\/|$)/u.test(specifier))
+          expect(
+            [...mobileSdkAdapters, path.join(engineSource, 'identity-import.ts')],
+            file,
+          ).toContain(file);
         const target = localTarget(file, specifier);
+        if (target && isInside(target, bootstrapDirectory) && !isInside(file, bootstrapDirectory)) {
+          const allowed =
+            file === path.join(routeRoot, 'login.tsx')
+              ? [productBootstrap, path.join(bootstrapDirectory, 'FirstDeviceAccessScreen.tsx')]
+              : file === path.join(sourceRoot, 'profile', 'product-profile.ts')
+                ? [productBootstrap]
+                : [];
+          expect(allowed, `${file} → ${specifier}`).toContain(target);
+        }
         if (workspaceFiles.has(target)) visitProduct(target);
       }
     }

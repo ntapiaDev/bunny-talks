@@ -6,8 +6,8 @@ import { Keyboard, StyleSheet, View } from 'react-native';
 import { Button, FormLink, PasswordField, Text, TextField } from '@bunny-talks/bunny-ui';
 import type { LoginInput } from '@bunny-talks/validation';
 import { loginEmailSchema, loginSchema } from '@bunny-talks/validation';
-import { accessProgress } from './access-progress';
-import { AccessFormScreen } from './AccessFormScreen';
+import { accessProgress } from '../access/access-progress';
+import { AccessFormScreen } from '../access/AccessFormScreen';
 import { acceptsCredentials, reportAuthenticationFailure } from './authentication';
 import { emailInput } from './email-input';
 import type { authentication as productAuthentication } from './product-authentication';
@@ -18,6 +18,7 @@ export function LoginScreen({
   onboarding = false,
   onSignIn,
   inspectDevice,
+  continueToProfile,
   busy = false,
   authentication,
   snapshot,
@@ -29,13 +30,14 @@ export function LoginScreen({
   onboarding?: boolean;
   onSignIn: (input: LoginInput) => Promise<unknown>;
   inspectDevice?: () => void;
+  continueToProfile?: () => void;
   busy?: boolean;
   snapshot: ReturnType<typeof productAuthentication.getSnapshot>;
   authentication: Pick<
     typeof productAuthentication,
     'check' | 'retryRenewal' | 'finishLogout' | 'abandonRegistration' | 'clearCredentialNotice'
   >;
-  lifetime: AbortSignal;
+  lifetime: AbortSignal | undefined;
   deviceNotice?: 'freshRequired' | 'ineligible' | 'unavailable' | undefined;
 }) {
   const { t } = useTranslation();
@@ -44,6 +46,7 @@ export function LoginScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   useEffect(() => {
+    if (!lifetime) return;
     const clear = () => setPassword('');
     if (lifetime.aborted) clear();
     else lifetime.addEventListener('abort', clear, { once: true });
@@ -56,7 +59,8 @@ export function LoginScreen({
   const acceptsInput =
     acceptsCredentials(session) ||
     (session.status === 'active' && session.firstDeviceBootstrapEligible);
-  const canSubmit = acceptsInput && operation === undefined && !busy;
+  const canSubmit =
+    acceptsInput && operation === undefined && !busy && Boolean(lifetime && !lifetime.aborted);
   const showForm = acceptsInput || status === 'disabled';
   const invalidEmail = !loginEmailSchema.safeParse(email).success;
   const invalidPassword = !loginSchema.shape.password.safeParse(password).success;
@@ -155,6 +159,15 @@ export function LoginScreen({
           label={t(($) => $.bootstrap.inspect)}
           disabled={operation !== undefined || busy}
           onPress={inspectDevice}
+        />
+      )}
+      {continueToProfile && (
+        <Button
+          variant="primary"
+          label={t(($) => $.profile.open)}
+          busy={busy}
+          disabled={operation !== undefined || busy}
+          onPress={continueToProfile}
         />
       )}
       {showForm && (

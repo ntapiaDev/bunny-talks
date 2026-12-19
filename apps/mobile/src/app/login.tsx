@@ -1,13 +1,10 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import type { LoginInput } from '@bunny-talks/validation';
+import { useAccessLifetime } from '../access/use-access-lifetime';
 import { reportAuthenticationFailure } from '../auth/authentication';
 import { LoginScreen } from '../auth/LoginScreen';
-import {
-  authentication,
-  isAuthenticationForeground,
-  observeFocusedAccess,
-} from '../auth/product-authentication';
+import { authentication, isAuthenticationForeground } from '../auth/product-authentication';
 import { FirstDeviceAccessScreen } from '../vault/bootstrap/FirstDeviceAccessScreen';
 import type { DeviceAccess } from '../vault/bootstrap/product-bootstrap';
 import {
@@ -23,38 +20,18 @@ export default function Login() {
   const snapshot = useSyncExternalStore(authentication.subscribe, authentication.getSnapshot);
   const { session } = snapshot;
   const [device, setDevice] = useState<DeviceAccess>();
-  const [lifetime, setLifetime] = useState(() => new AbortController());
-  const scope = useRef(lifetime);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
-  const focused = useRef(false);
-
-  const reset = useCallback((leaveDevice: boolean) => {
-    scope.current.abort();
-    scope.current = new AbortController();
-    setLifetime(scope.current);
+  const clearDevice = useCallback((reason: 'suspend' | 'blur') => {
     setDevice((previous) =>
-      !leaveDevice && previous && 'discovery' in previous ? previous : undefined,
+      reason === 'suspend' && previous && 'discovery' in previous ? previous : undefined,
     );
   }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      focused.current = true;
-      const stop = authentication.observeSession(isAuthenticationForeground);
-      const unbind = observeFocusedAccess(() => reset(false));
-      return () => {
-        focused.current = false;
-        unbind();
-        stop();
-        reset(true);
-      };
-    }, [reset]),
-  );
+  const { signal: lifetime, currentSignal, renew } = useAccessLifetime({ onEnd: clearDevice });
 
   async function run(action: (scope: AbortSignal) => Promise<DeviceAccess | undefined>) {
-    if (running.current || !focused.current || !isAuthenticationForeground()) return;
-    const signal = scope.current.signal;
+    const signal = currentSignal();
+    if (running.current || !signal || signal.aborted || !isAuthenticationForeground()) return;
     running.current = true;
     setBusy(true);
     setDevice(undefined);
@@ -90,17 +67,33 @@ export default function Login() {
     });
   }
 
-  if (device && !('notice' in device)) {
+  function continueToProfile() {
+    const current = authentication.getSnapshot().session;
+    if (
+      currentSignal() &&
+      isAuthenticationForeground() &&
+      !running.current &&
+      current.status === 'active' &&
+      current.deviceState === 'authorized'
+    )
+      router.navigate('/identity');
+  }
+
+  if (device && !('notice' in device) && lifetime) {
     return (
       <FirstDeviceAccessScreen
         phase={device}
         onboarding={onboarding}
-        onBack={() => reset(true)}
-        lifetime={lifetime.signal}
+        onBack={() => {
+          renew();
+          clearDevice('blur');
+        }}
+        lifetime={lifetime}
         deviceState={session.status === 'active' ? session.deviceState : undefined}
         eligible={session.status === 'active' && session.firstDeviceBootstrapEligible}
         checkingSession={snapshot.operation !== undefined}
         refreshAuthorization={authentication.check}
+        continueToProfile={continueToProfile}
       />
     );
   }
@@ -111,10 +104,12 @@ export default function Login() {
       snapshot={snapshot}
       onSignIn={signIn}
       busy={busy}
-      lifetime={lifetime.signal}
-      deviceNotice={device?.notice}
+      lifetime={lifetime}
+      deviceNotice={device && 'notice' in device ? device.notice : undefined}
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
       onSignup={() => router.replace('/signup')}
+      {...(session.status === 'active' &&
+        session.deviceState === 'authorized' && { continueToProfile })}
       {...(session.status === 'active' && {
         inspectDevice: () => {
           run(async (signal) => {

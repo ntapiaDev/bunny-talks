@@ -18,3 +18,5 @@ export type {
   LoginInput,
 } from './schemas/login.schema.js';
 export { requireUniqueJsonKeys } from './strict-json.js';
+export * from './schemas/profile.schema.js';
+export { profileCountries } from './profile-countries.js';

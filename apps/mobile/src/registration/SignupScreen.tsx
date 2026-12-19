@@ -18,8 +18,8 @@ import {
   registrationAgeStatus,
   syntheticRegistrationTermsVersion,
 } from '@bunny-talks/validation';
-import { accessProgress } from '../auth/access-progress';
-import { AccessFormScreen } from '../auth/AccessFormScreen';
+import { accessProgress } from '../access/access-progress';
+import { AccessFormScreen } from '../access/AccessFormScreen';
 import type { RegistrationOutcome } from '../auth/authentication';
 import { reportAuthenticationFailure } from '../auth/authentication';
 import { emailInput } from '../auth/email-input';
@@ -121,7 +121,6 @@ export function SignupScreen({
     phase === 'details' || (phase === 'verification' && !prepared && !detailsSubmitted);
   const showPassword = phase !== 'created' && verificationAction !== 'receipt';
   const criteria = phase === 'details' && password ? evaluateNewPassword(password) : undefined;
-  const birthDate = () => birthInput.split('/').reverse().join('-');
 
   function apply(
     command: Promise<RegistrationOutcome | undefined>,
@@ -193,19 +192,20 @@ export function SignupScreen({
   }
 
   function validateDetails() {
-    const age = registrationAgeStatus(birthDate(), new Date().toISOString().slice(0, 10));
+    const birthDate = birthInput.split('/').reverse().join('-');
+    const age = registrationAgeStatus(birthDate, new Date().toISOString().slice(0, 10));
     if (age !== 'valid') {
       setFieldError(age === 'underage' ? 'underage' : 'birthError');
       if (showDetails) birthField.current?.focus();
       setDetailsSubmitted(false);
-      return false;
+      return undefined;
     }
     if (acceptedTerms !== termsVersion) {
       setFieldError('terms');
-      return false;
+      return undefined;
     }
     setFieldError(undefined);
-    return true;
+    return birthDate;
   }
 
   function submitDetails() {
@@ -235,13 +235,16 @@ export function SignupScreen({
       apply(authentication.retryRegistration({ token, password }, passwordCheck, replayId), {
         forProof: true,
       });
-    } else if (validateDetails() && acceptedTerms) {
+      return;
+    }
+    const birthDate = validateDetails();
+    if (birthDate && acceptedTerms) {
       apply(
         authentication.completeRegistration(
           {
             token,
             password,
-            birthDate: birthDate(),
+            birthDate,
             termsVersion: acceptedTerms,
           },
           passwordCheck,

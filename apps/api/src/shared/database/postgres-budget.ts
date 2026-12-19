@@ -10,6 +10,7 @@ const tables = {
   ReceiptBudget: ['"ReceiptBudget"', 4],
   SessionBudget: ['"SessionBudget"', 5],
   SessionRecoveryBudget: ['"SessionRecoveryBudget"', 6],
+  ProfileAvailabilityBudget: ['"ProfileAvailabilityBudget"', 7],
 } as const;
 type BudgetTable = keyof typeof tables;
 type Counter = { key: string; windowMs: number; limit: number };

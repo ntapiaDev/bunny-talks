@@ -1,7 +1,7 @@
 import { randomFillSync, randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFailed, vi } from 'vitest';
 import type { SessionDto } from '@bunny-talks/contracts';
 import { vaultBootstrapSchema } from '@bunny-talks/validation';
 import { createAuthentication } from '../../../src/auth/authentication';
@@ -42,6 +42,7 @@ const appAdapters = vi.hoisted(() => ({
 
 vi.mock('../../../src/auth/product-authentication', () => ({
   openProductAuthentication: appAdapters.openProductAuthentication,
+  authentication: { subscribe: () => () => undefined },
 }));
 vi.mock('expo-crypto', () => ({ randomUUID }));
 vi.mock('../../../src/shared/http/http-composition.js', () => ({
@@ -107,7 +108,7 @@ async function bootstrapFixture(
   const workflow = createInitialDeviceBootstrapWorkflow({
     recognizesLocalCapability: isOwnedBootstrapCapability,
     randomUuid: () => '77c612cf-753d-455a-9862-69059bab610a',
-    session: owner.bootstrapSession,
+    session: owner,
     recoveryBackupConfirmation: {
       async confirmRecoveryBackup(input) {
         return { kind: 'user-confirmed-independent-recovery-backup', ...input };
@@ -239,7 +240,15 @@ describe('initial device façade and receipts with SQLCipher', () => {
       };
       const warmCancellation =
         outcome === 'warm replay cancelled by caller' || outcome === 'warm replay abandoned';
+      if (warmCancellation) {
+        onTestFailed(() => {
+          const failure = derive.mock.settledResults.find(({ type }) => type === 'rejected');
+          if (failure)
+            console.error('Node Argon2id rejected during synthetic bootstrap', failure.value);
+        });
+      }
       let afterJournalWrite: ((status: string) => void) | undefined;
+      let duringSessionRead: (() => Promise<void>) | undefined;
       const createSessions = (journal: typeof persistence) =>
         createSessionWorkflow(
           async ({ path, body, bearerToken }) => {
@@ -255,6 +264,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
               };
             }
             expect(bearerToken).toBe(access);
+            await duringSessionRead?.();
             return {
               ...identity,
               deviceState: authorized ? 'authorized' : 'pending',
@@ -352,7 +362,7 @@ describe('initial device façade and receipts with SQLCipher', () => {
           sessions,
           persistence,
         });
-        const { inspectProductDevice, prepareFirstDevice } =
+        const { inspectProductDevice, prepareFirstDevice, verifyProductLocalIdentity } =
           await import('../../../src/vault/bootstrap/product-bootstrap');
         const before = await inspectProductDevice(lifetime.signal);
         const stage = await prepareFirstDevice(verification!, lifetime.signal, before);
@@ -377,6 +387,97 @@ describe('initial device façade and receipts with SQLCipher', () => {
         expect(appAdapters.openFreshStore).toHaveBeenCalledOnce();
         expect(tracked?.closes).toHaveBeenCalledOnce();
         expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
+
+        // The profile entry opens SQLCipher once to confirm local access. Later commands share
+        // the validated session, even when a successful create response is lost.
+        const context = appAdapters.openFreshStore.mock.calls[0]![0];
+        appAdapters.discoverLocalStoreReservation.mockResolvedValue({
+          status: 'reserved',
+          context,
+        });
+        const routes: string[] = [];
+        const posted = {
+          nickname: 'Zoë',
+          handle: 'zoe-test',
+          visibility: 'private' as const,
+        };
+        let persistedProfile: object | null = null;
+        appAdapters.request
+          .mockReset()
+          .mockImplementation(async ({ path, method, bearerToken, body }) => {
+            expect(bearerToken).toBe(access);
+            routes.push(`${method} ${path}`);
+            if (path.endsWith('/handle-availability')) return { available: true };
+            if (method === 'GET') return { profile: persistedProfile };
+            expect(body).toEqual(posted);
+            persistedProfile = { ...posted, gender: null, country: null, city: null };
+            throw new ApplicationHttpError('timeout');
+          });
+        const { createProfileAccess } = await import('../../../src/profile/profile-access');
+        const abandoned = new AbortController();
+        const profile = createProfileAccess(
+          actor,
+          () => Promise.resolve({ http: appAdapters, sessions }),
+          async (context, signal, assertNeeded) => {
+            const verified = await verifyProductLocalIdentity(context, signal, assertNeeded);
+            abandoned.abort();
+            return verified;
+          },
+        );
+        let finishReconciliation!: () => void;
+        const held = new Promise<void>((resolve) => {
+          finishReconciliation = resolve;
+        });
+        duringSessionRead = () => held;
+        const reconciliation = actor.check();
+        let inspection: ReturnType<typeof profile.open>;
+        try {
+          await vi.waitFor(() => expect(requests.slice(5)).toEqual(['/v1/session']));
+          const wait = vi.spyOn(sessions, 'waitForSessionOperation');
+          inspection = profile.open(abandoned.signal);
+          await vi.waitFor(() => expect(wait).toHaveBeenCalledOnce());
+          expect(profile.getSnapshot()).toBe('loading');
+          expect(appAdapters.openExistingStore).not.toHaveBeenCalled();
+        } finally {
+          duringSessionRead = undefined;
+          finishReconciliation();
+        }
+        await reconciliation;
+        const reads = read.mock.calls.length;
+        const writes = write.mock.calls.length;
+        await inspection;
+        expect(routes).toEqual([]);
+        expect(appAdapters.openExistingStore).toHaveBeenCalledOnce();
+        const first = profile.open(lifetime.signal);
+        expect(profile.open(new AbortController().signal)).toBe(first);
+        await first;
+        expect(profile.getSnapshot()).toBe('missing');
+        await expect(profile.checkHandle(posted.handle, lifetime.signal)).resolves.toEqual({
+          available: true,
+        });
+        await Promise.all([
+          profile.submit(posted, lifetime.signal),
+          profile.submit(posted, lifetime.signal),
+        ]);
+        expect(profile.getSnapshot()).toEqual(persistedProfile);
+        await profile.open(lifetime.signal);
+        await profile.submit(posted, lifetime.signal);
+        expect(routes).toEqual([
+          'GET /v1/me/profile',
+          'POST /v1/me/profile/handle-availability',
+          'POST /v1/me/profile',
+          'GET /v1/me/profile',
+        ]);
+        expect(requests.slice(5)).toEqual(['/v1/session']);
+        expect(read).toHaveBeenCalledTimes(reads);
+        expect(write).toHaveBeenCalledTimes(writes);
+        expect(derive).toHaveBeenCalledTimes(3);
+        expect(appAdapters.openExistingStore).toHaveBeenCalledOnce();
+        actor.requireSessionValidation();
+        expect(profile.getSnapshot()).toBe('unobserved');
+        await profile.open(lifetime.signal);
+        expect(routes).toHaveLength(4);
+        expect(appAdapters.openExistingStore).toHaveBeenCalledOnce();
         return;
       }
 

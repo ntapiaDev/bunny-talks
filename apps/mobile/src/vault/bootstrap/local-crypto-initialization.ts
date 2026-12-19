@@ -151,6 +151,7 @@ async function withExistingBootstrapStore<T>(
 export async function inspectExistingLocalInitialization(
   expected: BootstrapStoreContext,
   dependencies: Pick<Dependencies, 'openExistingStore'>,
+  requireIdentity = false,
 ): Promise<{ readonly status: 'pending' | 'ready'; readonly operationMetadata: string | null }> {
   const context = snapshotContext(expected);
   let owned: SqliteIdentityStore | undefined;
@@ -160,6 +161,11 @@ export async function inspectExistingLocalInitialization(
     const raw = await owned.getMetadata(initializationMetadataKey);
     if (raw === null) throw new LocalCryptoInitializationError('STATE');
     const attempt = readAttempt(raw, context);
+    if (requireIdentity) {
+      const local = await owned.inspectLocalIdentity();
+      if (local.status !== 'complete' || local.identity.registrationId !== attempt.registrationId)
+        throw new LocalCryptoInitializationError('STATE');
+    }
     return {
       status: attempt.status,
       operationMetadata: await owned.getMetadata(initialBootstrapOperationMetadataKey),

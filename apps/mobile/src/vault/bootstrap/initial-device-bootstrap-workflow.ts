@@ -6,7 +6,7 @@ import type {
   VaultBootstrapReceiptInput,
 } from '@bunny-talks/validation';
 import { loginSchema, maxVaultPublicationBytes } from '@bunny-talks/validation';
-import type { BootstrapSessionAccess } from '../../auth/sessions/session-workflow';
+import type { ValidatedSessionAccess } from '../../auth/sessions/session-workflow';
 import type { ApplicationHttpResponse } from '../../shared/http/application-http';
 import { isHttpRequestNotSent, isHttpStatus } from '../../shared/http/application-http';
 import type {
@@ -123,7 +123,7 @@ function requirePasswordProof(
 export function createInitialDeviceBootstrapWorkflow(dependencies: {
   readonly http: BootstrapHttpClient;
   readonly randomUuid: () => string;
-  readonly session: BootstrapSessionAccess;
+  readonly session: ValidatedSessionAccess;
   readonly recoveryBackupConfirmation: RecoveryBackupConfirmationCapability;
   /** Bound by composition to the local owner that issued the capabilities. */
   readonly recognizesLocalCapability: (capability: object) => boolean;

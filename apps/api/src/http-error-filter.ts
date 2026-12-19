@@ -7,11 +7,13 @@ import { AuthenticationError } from './auth/authentication-error.js';
 import { PasswordVerifierError } from './auth/password-verifier.js';
 import { RegistrationError } from './auth/registration/registration-error.js';
 import { SessionError } from './auth/sessions/session-token.js';
+import { ProfileHandleUnavailable } from './profile/postgres-profile.js';
 import { databaseFailure, diagnostics } from './shared/observability/diagnostics.js';
 import { InitialBootstrapError } from './vault/bootstrap/initial-bootstrap-error.js';
 import { VaultRepositoryError } from './vault/vault-repository-error.js';
 
 function publicCodeOf(error: unknown): HttpErrorCode {
+  if (error instanceof ProfileHandleUnavailable) return 'PROFILE_HANDLE_UNAVAILABLE';
   if (error instanceof InitialBootstrapError) {
     if (error.code === 'OUTCOME_UNKNOWN') return 'OUTCOME_UNKNOWN';
     if (error.code === 'INVALID_AUTHENTICATION') return 'UNAUTHORIZED';
